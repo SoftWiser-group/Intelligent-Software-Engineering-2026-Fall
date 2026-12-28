@@ -1,0 +1,239 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_1",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/1",
+  "ambiguity_type": "semantic",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Generate a random string of the given length using uppercase and lowercase ASCII letters, then return a dictionary mapping each distinct character in the string to its occurrence count.",
+    "interface_contract": "def task_func(length=100) -> dict. Single optional parameter 'length' (int, default 100) specifying the generated string's length. Returns a dict[str, int]. Raises ValueError if length < 0. Must be self-contained, starting with: import collections; import random; import string.",
+    "clarified_decisions": [
+      "No additional clarifications were requested; implement per the initial requirement as stated.",
+      "Character alphabet is string.ascii_letters (uppercase A-Z and lowercase a-z).",
+      "Counting may use collections.Counter (module already imported in the starter)."
+    ],
+    "responsibilities": [
+      "Validate that 'length' is not negative; raise ValueError if it is.",
+      "Generate a random string of exactly 'length' characters drawn from uppercase and lowercase letters.",
+      "Count occurrences of each distinct character in the generated string.",
+      "Return the counts as a dictionary keyed by character with integer count values."
+    ],
+    "preconditions": [
+      "'length' must be an integer (or int-like value supporting comparison and range) representing the desired string length.",
+      "'length' must be >= 0; negative values are rejected."
+    ],
+    "postconditions": [
+      "Returned value is a dict mapping each distinct character of the generated string to its total occurrence count.",
+      "Sum of all count values equals 'length'.",
+      "Every key is a single character from string.ascii_letters.",
+      "All count values are positive integers."
+    ],
+    "invariants": [
+      "The generated string has exactly 'length' characters.",
+      "Only characters from string.ascii_letters appear in the generated string.",
+      "The mapping is lossless: every character in the string appears as a key, and no key maps to zero.",
+      "For length=0, the result is an empty dict."
+    ],
+    "edge_cases": [
+      "length=0: return an empty dictionary ({}).",
+      "length=1: return a dict with exactly one key whose value is 1.",
+      "length negative (e.g., -1): raise ValueError.",
+      "Very large length: counts scale accordingly; sum of values must still equal length."
+    ],
+    "error_handling": [
+      "Raise ValueError when 'length' is a negative number, as explicitly required by the prompt."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Negative length raises ValueError.",
+        "expected_behavior": "task_func(-1) raises ValueError; no dictionary is returned."
+      },
+      {
+        "id": "AC2",
+        "description": "Default call returns counts summing to 100.",
+        "expected_behavior": "task_func() returns a dict whose values sum to 100, with keys in string.ascii_letters."
+      },
+      {
+        "id": "AC3",
+        "description": "Zero length yields empty dict.",
+        "expected_behavior": "task_func(0) returns {}."
+      },
+      {
+        "id": "AC4",
+        "description": "Counts are accurate for a given length.",
+        "expected_behavior": "For task_func(n), the returned dict is a valid occurrence count of some n-character string: sum(values) == n, all values >= 1, and each key is a single letter."
+      },
+      {
+        "id": "AC5",
+        "description": "Output type is dict with int values.",
+        "expected_behavior": "isinstance(result, dict) is True and all values are ints."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `task_func(length=100) -> dict`\n\n## 1. Target Interface\n\n```python\nimport collections\nimport random\nimport string\n\ndef task_func(length=100) -> dict:\n    ...\n```\n\n- **Module-level imports (exact, first lines):** `import collections; import random; import string` — required by the self-containment contract.\n- **Single optional parameter** `length`, default `100`.\n- **Return type:** `dict[str, int]`.\n\n---\n\n## 2. Implementation Steps\n\n### Step 2.1 — Input validation (maps to: error_handling, AC1, precondition \"length >= 0\")\n\n```python\nif length < 0:\n    raise ValueError(\"length must be non-negative\")\n```\n\n- **Guard placement:** first statement in the function body, before any generation work. No dictionary is ever constructed or returned on the failure path (AC1: \"no dictionary is returned\").\n- **Boundary check:** `length < 0` is the *only* rejection condition. `length == 0` and `length == 1` must pass through (see §3).\n- **Type note:** do **not** add an explicit `isinstance(length, int)` check — the spec only requires rejecting negatives. Int-like values supporting `<` and `range()` are acceptable inputs per preconditions. A non-numeric type will naturally raise `TypeError` on comparison, which is acceptable and outside the specified error contract.\n\n### Step 2.2 — Random string generation (maps to: invariants 1 & 2, responsibility 2)\n\n```python\ns = ''.join(random.choices(string.ascii_letters, k=length))\n```\n\n- **Alphabet:** exactly `string.ascii_letters` (`'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'`, 52 chars). Never use `string.printable`, `string.ascii_lowercase` alone, or a hand-typed alphabet.\n- **Exact-length guarantee (Invariant 1):** `random.choices(..., k=length)` yields exactly `length` items (sampling **with replacement**), so the joined string has exactly `length` characters. Do not use `random.sample` (no replacement → would fail for `length > 52`).\n- **Character-domain guarantee (Invariant 2):** every sampled element is a member of `ascii_letters` by construction.\n- **Large-length safety (edge case 4):** `random.choices` is O(length) time/memory; no recursion, no per-character Python-level loop needed beyond the join. Works for arbitrarily large `length` subject to memory.\n\n### Step 2.3 — Counting (maps to: responsibilities 3–4, invariants 3, AC4, AC5)\n\n```python\nreturn dict(collections.Counter(s))\n```\n\n- **Losslessness (Invariant 3):** `Counter` iterates the full string, so every distinct character becomes a key; `Counter` never emits zero-count keys, so no key maps to `0`.\n- **Value types (AC5):** `Counter` values are `int`. Wrapping in `dict(...)` guarantees the returned object is a plain `dict` (not a `Counter` subclass instance), satisfying `isinstance(result, dict)` unambiguously and avoiding any Counter-specific behavior leaking to callers.\n- **Keys (AC4):** each key is a single character drawn from `ascii_letters` — guaranteed by Step 2.2.\n\n---\n\n## 3. Edge-Case Coverage Matrix\n\n| Case | Path through code | Expected result |\n|---|---|---|\n| `length=0` | Passes `< 0` guard → `choices(k=0)` → `''` → `Counter('')` → `{}` | `{}` (Invariant 4, AC3) |\n| `length=1` | Passes guard → 1-char string → `Counter` with one key, value `1` | Exactly one key, value `1` |\n| `length=-1` (any negative) | Fails guard → `ValueError` raised immediately | `ValueError`, no return value (AC1) |\n| Very large `length` (e.g., 10⁶) | Linear generation + linear count | `sum(values) == length` (AC2/AC4); memory O(length) |\n| Default call `task_func()` | `length=100` | Dict with `sum(values) == 100` (AC2) |\n\n---\n\n## 4. Invariant → Mechanism Traceability\n\n| Invariant | Enforcing mechanism |\n|---|---|\n| String has exactly `length` chars | `random.choices(k=length)` + `''.join` (with-replacement sampling; no truncation) |\n| Only `ascii_letters` chars | Alphabet restricted to `string.ascii_letters` in the single generation call |\n| Lossless mapping, no zero counts | `collections.Counter` over the complete string; Counter omits zero counts by construction |\n| `length=0` → `{}` | `Counter('')` is empty; `dict(...)` of empty Counter is `{}` |\n\n## 5. Postcondition Verification Checklist (for tests)\n\n- [ ] `isinstance(result, dict)` and all values are `int` (AC5).\n- [ ] `sum(result.values()) == length` (AC2, AC4).\n- [ ] `all(v >= 1 for v in result.values())` (AC4).\n- [ ] `all(isinstance(k, str) and len(k) == 1 and k in string.ascii_letters for k in result)` (AC4).\n- [ ] `task_func(-1)` raises `ValueError` (AC1) — use `pytest.raises(ValueError)`.\n- [ ] `task_func(0) == {}` (AC3).\n- [ ] `task_func(1)` has exactly one key with value `1`.\n- [ ] Determinism of *shape*, not content: two calls with the same `length` both satisfy all of the above, though the strings (and likely the dicts) differ — randomness is intentional; never seed inside `task_func`.\n\n---\n\n## 6. Final Reference Implementation\n\n```python\nimport collections\nimport random\nimport string\n\n\ndef task_func(length=100) -> dict:\n    \"\"\"Generate a random string of `length` ASCII letters and return\n    a dict mapping each distinct character to its occurrence count.\n\n    Raises:\n        ValueError: if length < 0.\n    \"\"\"\n    if length < 0:\n        raise ValueError(\"length must be non-negative\")\n    s = ''.join(random.choices(string.ascii_letters, k=length))\n    return dict(collections.Counter(s))\n```\n\n**Complexity:** O(length) time, O(length) space (string) + O(min(length, 52)) space (counter — bounded by the 52-letter alphabet).",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ".......\n----------------------------------------------------------------------\nRan 7 tests in 0.001s\n\nOK"
+    }
+  ],
+  "final_code": "import collections\nimport random\nimport string\n\n\ndef task_func(length=100):\n    \"\"\"Generate a random string of `length` ASCII letters and return\n    a dict mapping each distinct character to its occurrence count.\n\n    Raises:\n        ValueError: if length < 0.\n    \"\"\"\n    if length < 0:\n        raise ValueError(\"length must be non-negative\")\n    s = ''.join(random.choices(string.ascii_letters, k=length))\n    return dict(collections.Counter(s))",
+  "turns": [
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.142,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nGenerate a random string of the specified length composed of uppercase and lowercase letters, and then count the distinct occurrence of each character in this string.\nThe function should rais",
+      "response_text": "{\"action\": \"ready\", \"questions\": []}",
+      "usage": {
+        "prompt_tokens": 223,
+        "completion_tokens": 249,
+        "total_tokens": 472,
+        "reasoning_tokens": 237,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.85,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nGenerate a random string of the specified length composed of uppercase and lowercase letters, and then count the distinct occurrence of each character in this string.\nThe function should raise the exception for",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Generate a random string of the given length using uppercase and lowercase ASCII letters, then return a dictionary mapping each distinct character in the string to its occurrence count.\",\n  \"interface_contract\": \"def task_func(length=100) -> dict. Single optional parameter 'length' (int, default 100) specifying the generated string's length. Returns a dict[str, int]. Raises ValueError if length < 0. Must be self-contained, starting with: import collections; import random; import string.\",\n  \"clarified_decisions\": [\n    \"No additional clarifications were requested; implement per the initial requirement as stated.\",\n    \"Character alphabet is string.ascii_letters (uppercase A-Z and lowercase a-z).\",\n    \"Counting may use collections.Counter (module already imported in the starter).\"\n  ],\n  \"responsibilities\": [\n    \"Validate that 'length' is not negative; raise ValueError if it is.\",\n    \"Generate a random string of exactly 'length' characters drawn from uppercase and lowercase letters.\",\n    \"Count occurrences of each distinct character in the generated string.\",\n    \"Return the counts as a dictionary keyed by character with integer count values.\"\n  ],\n  \"preconditions\": [\n    \"'length' must be an integer (or int-like value supporting comparison and range) representing the desired string length.\",\n    \"'length' must be >= 0; negative values are rejected.\"\n  ],\n  \"postconditions\": [\n    \"Returned value is a dict mapping each distinct character of the generated string to its total occurrence count.\",\n    \"Sum of all count values equals 'length'.\",\n    \"Every key is a single character from string.ascii_letters.\",\n    \"All count values are positive integers.\"\n  ],\n  \"invariants\": [\n    \"The generated string has exactly 'length' characters.\",\n    \"Only characters from string.ascii_letters appear in the generated string.\",\n    \"The mapping is lossless: every character in the string appears as a key, and no key maps to zero.\",\n    \"For length=0, the result is an empty dict.\"\n  ],\n  \"edge_cases\": [\n    \"length=0: return an empty dictionary ({}).\",\n    \"length=1: return a dict with exactly one key whose value is 1.\",\n    \"length negative (e.g., -1): raise ValueError.\",\n    \"Very large length: counts scale accordingly; sum of values must still equal length.\"\n  ],\n  \"error_handling\": [\n    \"Raise ValueError when 'length' is a negative number, as explicitly required by the prompt.\"\n  ],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Negative length raises ValueError.\",\n      \"expected_behavior\": \"task_func(-1) raises ValueError; no dictionary is returned.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Default call returns counts summing to 100.\",\n      \"expected_behavior\": \"task_func() returns a dict whose values sum to 100, with keys in string.ascii_letters.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Zero length yields empty dict.\",\n      \"expected_behavior\": \"task_func(0) returns {}.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Counts are accurate for a given length.\",\n      \"expected_behavior\": \"For task_func(n), the returned dict is a valid occurrence count of some n-character string: sum(values) == n, all values >= 1, and each key is a single letter.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Output type is dict with int values.\",\n      \"expected_behavior\": \"isinstance(result, dict) is True and all values are ints.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 342,
+        "completion_tokens": 799,
+        "total_tokens": 1141,
+        "reasoning_tokens": 5,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 14.487,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Generate a random string of the given length using uppercase and lowercase ASCII letters, then return a",
+      "response_text": "# PLAN.md — Implementation Plan for `task_func(length=100) -> dict`\n\n## 1. Target Interface\n\n```python\nimport collections\nimport random\nimport string\n\ndef task_func(length=100) -> dict:\n    ...\n```\n\n- **Module-level imports (exact, first lines):** `import collections; import random; import string` — required by the self-containment contract.\n- **Single optional parameter** `length`, default `100`.\n- **Return type:** `dict[str, int]`.\n\n---\n\n## 2. Implementation Steps\n\n### Step 2.1 — Input validation (maps to: error_handling, AC1, precondition \"length >= 0\")\n\n```python\nif length < 0:\n    raise ValueError(\"length must be non-negative\")\n```\n\n- **Guard placement:** first statement in the function body, before any generation work. No dictionary is ever constructed or returned on the failure path (AC1: \"no dictionary is returned\").\n- **Boundary check:** `length < 0` is the *only* rejection condition. `length == 0` and `length == 1` must pass through (see §3).\n- **Type note:** do **not** add an explicit `isinstance(length, int)` check — the spec only requires rejecting negatives. Int-like values supporting `<` and `range()` are acceptable inputs per preconditions. A non-numeric type will naturally raise `TypeError` on comparison, which is acceptable and outside the specified error contract.\n\n### Step 2.2 — Random string generation (maps to: invariants 1 & 2, responsibility 2)\n\n```python\ns = ''.join(random.choices(string.ascii_letters, k=length))\n```\n\n- **Alphabet:** exactly `string.ascii_letters` (`'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'`, 52 chars). Never use `string.printable`, `string.ascii_lowercase` alone, or a hand-typed alphabet.\n- **Exact-length guarantee (Invariant 1):** `random.choices(..., k=length)` yields exactly `length` items (sampling **with replacement**), so the joined string has exactly `length` characters. Do not use `random.sample` (no replacement → would fail for `length > 52`).\n- **Character-domain guarantee (Invariant 2):** every sampled element is a member of `ascii_letters` by construction.\n- **Large-length safety (edge case 4):** `random.choices` is O(length) time/memory; no recursion, no per-character Python-level loop needed beyond the join. Works for arbitrarily large `length` subject to memory.\n\n### Step 2.3 — Counting (maps to: responsibilities 3–4, invariants 3, AC4, AC5)\n\n```python\nreturn dict(collections.Counter(s))\n```\n\n- **Losslessness (Invariant 3):** `Counter` iterates the full string, so every distinct character becomes a key; `Counter` never emits zero-count keys, so no key maps to `0`.\n- **Value types (AC5):** `Counter` values are `int`. Wrapping in `dict(...)` guarantees the returned object is a plain `dict` (not a `Counter` subclass instance), satisfying `isinstance(result, dict)` unambiguously and avoiding any Counter-specific behavior leaking to callers.\n- **Keys (AC4):** each key is a single character drawn from `ascii_letters` — guaranteed by Step 2.2.\n\n---\n\n## 3. Edge-Case Coverage Matrix\n\n| Case | Path through code | Expected result |\n|---|---|---|\n| `length=0` | Passes `< 0` guard → `choices(k=0)` → `''` → `Counter('')` → `{}` | `{}` (Invariant 4, AC3) |\n| `length=1` | Passes guard → 1-char string → `Counter` with one key, value `1` | Exactly one key, value `1` |\n| `length=-1` (any negative) | Fails guard → `ValueError` raised immediately | `ValueError`, no return value (AC1) |\n| Very large `length` (e.g., 10⁶) | Linear generation + linear count | `sum(values) == length` (AC2/AC4); memory O(length) |\n| Default call `task_func()` | `length=100` | Dict with `sum(values) == 100` (AC2) |\n\n---\n\n## 4. Invariant → Mechanism Traceability\n\n| Invariant | Enforcing mechanism |\n|---|---|\n| String has exactly `length` chars | `random.choices(k=length)` + `''.join` (with-replacement sampling; no truncation) |\n| Only `ascii_letters` chars | Alphabet restricted to `string.ascii_letters` in the single generation call |\n| Lossless mapping, no zero counts | `collections.Counter` over the complete string; Counter omits zero counts by construction |\n| `length=0` → `{}` | `Counter('')` is empty; `dict(...)` of empty Counter is `{}` |\n\n## 5. Postcondition Verification Checklist (for tests)\n\n- [ ] `isinstance(result, dict)` and all values are `int` (AC5).\n- [ ] `sum(result.values()) == length` (AC2, AC4).\n- [ ] `all(v >= 1 for v in result.values())` (AC4).\n- [ ] `all(isinstance(k, str) and len(k) == 1 and k in string.ascii_letters for k in result)` (AC4).\n- [ ] `task_func(-1)` raises `ValueError` (AC1) — use `pytest.raises(ValueError)`.\n- [ ] `task_func(0) == {}` (AC3).\n- [ ] `task_func(1)` has exactly one key with value `1`.\n- [ ] Determinism of *shape*, not content: two calls with the same `length` both satisfy all of the above, though the strings (and likely the dicts) differ — randomness is intentional; never seed inside `task_func`.\n\n---\n\n## 6. Final Reference Implementation\n\n```python\nimport collections\nimport random\nimport string\n\n\ndef task_func(length=100) -> dict:\n    \"\"\"Generate a random string of `length` ASCII letters and return\n    a dict mapping each distinct character to its occurrence count.\n\n    Raises:\n        ValueError: if length < 0.\n    \"\"\"\n    if length < 0:\n        raise ValueError(\"length must be non-negative\")\n    s = ''.join(random.choices(string.ascii_letters, k=length))\n    return dict(collections.Counter(s))\n```\n\n**Complexity:** O(length) time, O(length) space (string) + O(min(length, 52)) space (counter — bounded by the 52-letter alphabet).",
+      "usage": {
+        "prompt_tokens": 852,
+        "completion_tokens": 1443,
+        "total_tokens": 2295,
+        "reasoning_tokens": 21,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 3.495,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport collections\nimport random\nimport string\ndef task_func(length=100):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a singl",
+      "response_text": "```python\nimport collections\nimport random\nimport string\n\n\ndef task_func(length=100):\n    \"\"\"Generate a random string of `length` ASCII letters and return\n    a dict mapping each distinct character to its occurrence count.\n\n    Raises:\n        ValueError: if length < 0.\n    \"\"\"\n    if length < 0:\n        raise ValueError(\"length must be non-negative\")\n    s = ''.join(random.choices(string.ascii_letters, k=length))\n    return dict(collections.Counter(s))\n```",
+      "usage": {
+        "prompt_tokens": 2447,
+        "completion_tokens": 101,
+        "total_tokens": 2548,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.947,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport unittest\nimport string\n\n\nclass TestTaskSpec(unittest.TestCase):\n    def test_negative_raises_valueerror(self):\n        # AC1\n        for bad in (-1, -10, -100):\n            with self.assertRaises(ValueError):\n                task_func(bad)\n\n    def test_default_sums_to_100(self):\n        # AC2\n        result = task_func()\n        self.assertIsInstance(result, dict)\n        self.assertEqual(sum(result.values()), 100)\n        for k in result:\n            self.assertIn(k, string.ascii_letters)\n            self.assertEqual(len(k), 1)\n\n    def test_zero_length_empty_dict(self):\n        # AC3\n        self.assertEqual(task_func(0), {})\n\n    def test_counts_valid_for_various_lengths(self):\n        # AC4\n        for n in (1, 2, 5, 50, 500):\n            result = task_func(n)\n            self.assertEqual(sum(result.values()), n)\n            self.assertTrue(all(v >= 1 for v in result.values()))\n            for k in result:\n                self.assertIsInstance(k, str)\n                self.assertEqual(len(k), 1)\n                self.assertIn(k, string.ascii_letters)\n\n    def test_length_one_single_key(self):\n        # edge case\n        result = task_func(1)\n        self.assertEqual(len(result), 1)\n        key, val = next(iter(result.items()))\n        self.assertEqual(val, 1)\n        self.assertIn(key, string.ascii_letters)\n\n    def test_types_are_dict_and_int(self):\n        # AC5\n        result = task_func(10)\n        self.assertIsInstance(result, dict)\n        self.assertTrue(all(isinstance(v, int) for v in result.values()))\n\n    def test_large_length_scales(self):\n        # edge case: large length\n        n = 10000\n        result = task_func(n)\n        self.assertEqual(sum(result.values()), n)\n        self.assertTrue(all(v >= 1 for v in result.values()))\n        self.assertTrue(set(result) <= set(string.ascii_letters))\n\n\nif __name__ == \"__main__\":\n    unittest.main(verbosity=1)\n```",
+      "usage": {
+        "prompt_tokens": 904,
+        "completion_tokens": 425,
+        "total_tokens": 1329,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 4768,
+    "completion_tokens": 3017,
+    "total_tokens": 7785,
+    "reasoning_tokens": 263,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "total_usage": {
+    "prompt_tokens": 4768,
+    "completion_tokens": 3017,
+    "total_tokens": 7785,
+    "reasoning_tokens": 263,
+    "cost_usd": 0.0
+  },
+  "wall_clock_sec": 38.248,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 3,
+    "total_tests": 3,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.15,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_generated_string_properties",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_negative_length",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_zero_length",
+        "passed": true
+      }
+    ]
+  }
+}

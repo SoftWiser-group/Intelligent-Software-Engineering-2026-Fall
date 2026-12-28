@@ -1,0 +1,291 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_13",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/13",
+  "ambiguity_type": "semantic",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "Should the download include only files directly inside `ftp_dir`, or recurse into subdirectories as well?",
+      "answer": "The specification says to download all files from a specific directory on the FTP server, given by `ftp_dir`. It does not mention subdirectories or recursion, so this is not specified."
+    },
+    {
+      "question": "Where should downloaded files be saved, and should the returned list contain remote filenames or local paths?",
+      "answer": "The specification does not state where files are saved. It says the function returns a List[str] of filenames that were attempted to be downloaded, so the list holds filenames, not local paths."
+    },
+    {
+      "question": "For connection, login, and directory-change failures, should the specified message be raised as an exception or printed? What should happen if an individual `wget` download fails?",
+      "answer": "For connection, login, and directory-change failures, the function raises an Exception with the specified message: \"Failed to connect to FTP server {ftp_server}: {str(e)}\", \"Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}\", or \"Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}\". The specification does not state what should happen if an individual `wget` download fails."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Download files from an FTP directory using wget in a subprocess, including filenames that begin with a dot.",
+    "interface_contract": "Implement task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser', ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu', ftp_dir='/ftp/test'). Return List[str] containing filenames attempted for download.",
+    "clarified_decisions": [
+      "Raise an Exception with the specified message for connection, login, or directory-change failures.",
+      "The returned list contains filenames, not local paths.",
+      "The download destination is unspecified.",
+      "Recursion into subdirectories and behavior after an individual wget failure are unspecified."
+    ],
+    "responsibilities": [
+      "Connect to the FTP server, log in, and change to ftp_dir.",
+      "Use wget in a subprocess to attempt downloads, including dot-prefixed filenames.",
+      "Return the filenames whose downloads were attempted."
+    ],
+    "preconditions": [
+      "Arguments are supplied according to the function signature; the four parameters represent strings.",
+      "The runtime provides the required Python modules and a callable wget executable."
+    ],
+    "postconditions": [
+      "On success, return a list of attempted remote filenames.",
+      "The list does not represent local paths or guarantee successful downloads."
+    ],
+    "invariants": [
+      "Use the supplied FTP credentials and directory.",
+      "Include dot-prefixed filenames among download attempts.",
+      "Do not claim recursive traversal or a specific local destination."
+    ],
+    "edge_cases": [
+      "Connection, login, or directory-change failures must raise the corresponding specified exception.",
+      "The required behavior when an individual wget attempt fails is unspecified.",
+      "Whether subdirectories are traversed is unspecified."
+    ],
+    "error_handling": [
+      "On connection failure, raise Exception with message: Failed to connect to FTP server {ftp_server}: {str(e)}.",
+      "On login failure, raise Exception with message: Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}.",
+      "On directory-change failure, raise Exception with message: Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC-1",
+        "description": "The function uses the declared signature and defaults.",
+        "expected_behavior": "Calling without arguments uses the specified default server, username, password, and directory."
+      },
+      {
+        "id": "AC-2",
+        "description": "Files in the selected FTP directory are attempted with wget via a subprocess.",
+        "expected_behavior": "The returned list contains filenames whose download attempts were made, including dot-prefixed filenames."
+      },
+      {
+        "id": "AC-3",
+        "description": "FTP setup failures use the required exception messages.",
+        "expected_behavior": "Connection, login, and directory-change failures each raise an Exception with the corresponding specified message."
+      },
+      {
+        "id": "AC-4",
+        "description": "Unspecified behavior remains unspecified.",
+        "expected_behavior": "The contract does not require recursive traversal, prescribe a download destination, or define handling of individual wget failures."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Implementation\n\n1. **Preserve the public interface**\n   - Implement `task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser', ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu', ftp_dir='/ftp/test')`.\n   - Use the supplied values unchanged. Inputs are specified to be strings, so no coercion or additional type policy is needed.\n\n2. **Connect and establish the FTP session**\n   - Create an `ftplib.FTP` instance and connect to `ftp_server`.\n   - Isolate connection, login, and `cwd(ftp_dir)` in separate exception-handling stages so each failure raises `Exception` with exactly the required message:\n     - `Failed to connect to FTP server {ftp_server}: {str(e)}`\n     - `Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}`\n     - `Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}`\n   - Close the FTP connection in cleanup without allowing a cleanup failure to replace one of these required exceptions.\n\n3. **List names in the selected directory**\n   - After changing directory, obtain its entries with a non-recursive listing such as `nlst()`.\n   - Preserve dot-prefixed names; do not filter them out.\n   - Treat listed entries as names, not local paths. If the server returns directory-qualified entries, normalize them to the remote filename for the return value and for constructing the download URL.\n   - Do not promise recursive traversal or add behavior for distinguishing or traversing subdirectories.\n\n4. **Attempt each download with wget**\n   - For each listed filename, construct an FTP URL using `ftp_server`, `ftp_dir`, and the filename. URL-encode path components as needed while preserving path separators.\n   - Invoke `wget` through `subprocess.run` using an argument list, not a shell command; pass the supplied credentials and URL. This safely handles dot-prefixed names and shell-special characters.\n   - Record the filename as attempted when invoking wget. Return the attempted filenames, never local paths.\n   - Individual wget failure behavior is unspecified: do not report successful downloads or impose a success guarantee. A simple implementation may use `check=False` and ignore the exit status; process-launch errors need no new contract-specific mapping.\n\n## Invariants, boundaries, and error scope\n\n- Use exactly the supplied FTP credentials and directory; retain the declared defaults.\n- Include dot-prefixed entries in download attempts.\n- Map only connection, login, and directory-change failures to the specified messages, using the original exception’s `str(e)`.\n- Do not claim a particular download destination, recursive traversal, or successful download.\n- There are no numeric input bounds in the contract. The subprocess return code is numeric but does not determine whether a filename was *attempted*; no threshold or conversion is needed.\n- FTP listing failures and other unspecified failures receive no newly invented message or guarantee.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "..\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK"
+    }
+  ],
+  "final_code": "import subprocess\nimport ftplib\nimport os\nfrom urllib.parse import quote\nimport posixpath\n\n\ndef task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser', ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu', ftp_dir='/ftp/test'):\n    ftp = None\n    try:\n        try:\n            ftp = ftplib.FTP()\n            ftp.connect(ftp_server)\n        except Exception as e:\n            raise Exception(f\"Failed to connect to FTP server {ftp_server}: {str(e)}\") from e\n\n        try:\n            ftp.login(ftp_user, ftp_password)\n        except Exception as e:\n            raise Exception(\n                f\"Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}\"\n            ) from e\n\n        try:\n            ftp.cwd(ftp_dir)\n        except Exception as e:\n            raise Exception(\n                f\"Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}\"\n            ) from e\n\n        attempted = []\n        for entry in ftp.nlst():\n            filename = posixpath.basename(entry.rstrip(\"/\"))\n            remote_path = f\"{ftp_dir.rstrip('/')}/{filename}\"\n            url = f\"ftp://{ftp_server}/{quote(remote_path.lstrip('/'), safe='/')}\"\n            attempted.append(filename)\n            subprocess.run(\n                [\"wget\", f\"--user={ftp_user}\", f\"--password={ftp_password}\", url],\n                check=False,\n            )\n\n        return attempted\n    finally:\n        if ftp is not None:\n            try:\n                ftp.close()\n            except Exception:\n                pass",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.425,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nDownload all files from a specific directory on an FTP server using wget in a subprocess, including hidden files starting with a dot. Args: ftp_server (str): The FTP server address. Default i",
+      "response_text": "{\"action\":\"ask\",\"questions\":[\"Should the download include only files directly inside `ftp_dir`, or recurse into subdirectories as well?\",\"Where should downloaded files be saved, and should the returned list contain remote filenames or local paths?\",\"For connection, login, and directory-change failures, should the specified message be raised as an exception or printed? What should happen if an individual `wget` download fails?\"]}",
+      "usage": {
+        "prompt_tokens": 429,
+        "completion_tokens": 579,
+        "total_tokens": 1008,
+        "reasoning_tokens": 489,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "Should the download include only files directly inside `ftp_dir`, or recurse into subdirectories as well?",
+          "Where should downloaded files be saved, and should the returned list contain remote filenames or local paths?",
+          "For connection, login, and directory-change failures, should the specified message be raised as an exception or printed? What should happen if an individual `wget` download fails?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 4.433,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"Should the download include only files directly inside `ftp_dir`, or recurse into subdirectories as well?\", \"answer\": \"The specification says to download all files from a specific directory on the FTP server, given by `ftp_dir`. It does not mention subdirectories or recursion, so this is not specified.\"}, {\"question\": \"Where should downloaded files be saved, and should the returned list contain remote filenames or local paths?\", \"answer\": \"The specification does not state where files are saved. It says the function returns a List[str] of filenames that were attempted to be downloaded, so the list holds filenames, not local paths.\"}, {\"question\": \"For connection, login, and directory-change failures, should the specified message be raised as an exception or printed? What should happen if an individual `wget` download fails?\", \"answer\": \"For connection, login, and directory-change failures, the function raises an Exception with the specified message: \\\"Failed to connect to FTP server {ftp_server}: {str(e)}\\\", \\\"Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}\\\", or \\\"Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}\\\". The specification does not state what should happen if an individual `wget` download fails.\"}]",
+      "usage": {
+        "prompt_tokens": 910,
+        "completion_tokens": 725,
+        "total_tokens": 1635,
+        "reasoning_tokens": 303,
+        "cost_usd": 0.000448965
+      },
+      "structured_output": [
+        {
+          "question": "Should the download include only files directly inside `ftp_dir`, or recurse into subdirectories as well?",
+          "answer": "The specification says to download all files from a specific directory on the FTP server, given by `ftp_dir`. It does not mention subdirectories or recursion, so this is not specified."
+        },
+        {
+          "question": "Where should downloaded files be saved, and should the returned list contain remote filenames or local paths?",
+          "answer": "The specification does not state where files are saved. It says the function returns a List[str] of filenames that were attempted to be downloaded, so the list holds filenames, not local paths."
+        },
+        {
+          "question": "For connection, login, and directory-change failures, should the specified message be raised as an exception or printed? What should happen if an individual `wget` download fails?",
+          "answer": "For connection, login, and directory-change failures, the function raises an Exception with the specified message: \"Failed to connect to FTP server {ftp_server}: {str(e)}\", \"Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}\", or \"Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}\". The specification does not state what should happen if an individual `wget` download fails."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.88,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nDownload all files from a specific directory on an FTP server using wget in a subprocess, including hidden files starting with a dot. Args: ftp_server (str): The FTP server address. Default is 'ftp.dlptest.com'",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Download files from an FTP directory using wget in a subprocess, including filenames that begin with a dot.\",\n  \"interface_contract\": \"Implement task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser', ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu', ftp_dir='/ftp/test'). Return List[str] containing filenames attempted for download.\",\n  \"clarified_decisions\": [\n    \"Raise an Exception with the specified message for connection, login, or directory-change failures.\",\n    \"The returned list contains filenames, not local paths.\",\n    \"The download destination is unspecified.\",\n    \"Recursion into subdirectories and behavior after an individual wget failure are unspecified.\"\n  ],\n  \"responsibilities\": [\n    \"Connect to the FTP server, log in, and change to ftp_dir.\",\n    \"Use wget in a subprocess to attempt downloads, including dot-prefixed filenames.\",\n    \"Return the filenames whose downloads were attempted.\"\n  ],\n  \"preconditions\": [\n    \"Arguments are supplied according to the function signature; the four parameters represent strings.\",\n    \"The runtime provides the required Python modules and a callable wget executable.\"\n  ],\n  \"postconditions\": [\n    \"On success, return a list of attempted remote filenames.\",\n    \"The list does not represent local paths or guarantee successful downloads.\"\n  ],\n  \"invariants\": [\n    \"Use the supplied FTP credentials and directory.\",\n    \"Include dot-prefixed filenames among download attempts.\",\n    \"Do not claim recursive traversal or a specific local destination.\"\n  ],\n  \"edge_cases\": [\n    \"Connection, login, or directory-change failures must raise the corresponding specified exception.\",\n    \"The required behavior when an individual wget attempt fails is unspecified.\",\n    \"Whether subdirectories are traversed is unspecified.\"\n  ],\n  \"error_handling\": [\n    \"On connection failure, raise Exception with message: Failed to connect to FTP server {ftp_server}: {str(e)}.\",\n    \"On login failure, raise Exception with message: Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}.\",\n    \"On directory-change failure, raise Exception with message: Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}.\"\n  ],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC-1\",\n      \"description\": \"The function uses the declared signature and defaults.\",\n      \"expected_behavior\": \"Calling without arguments uses the specified default server, username, password, and directory.\"\n    },\n    {\n      \"id\": \"AC-2\",\n      \"description\": \"Files in the selected FTP directory are attempted with wget via a subprocess.\",\n      \"expected_behavior\": \"The returned list contains filenames whose download attempts were made, including dot-prefixed filenames.\"\n    },\n    {\n      \"id\": \"AC-3\",\n      \"description\": \"FTP setup failures use the required exception messages.\",\n      \"expected_behavior\": \"Connection, login, and directory-change failures each raise an Exception with the corresponding specified message.\"\n    },\n    {\n      \"id\": \"AC-4\",\n      \"description\": \"Unspecified behavior remains unspecified.\",\n      \"expected_behavior\": \"The contract does not require recursive traversal, prescribe a download destination, or define handling of individual wget failures.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 847,
+        "completion_tokens": 1196,
+        "total_tokens": 2043,
+        "reasoning_tokens": 492,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 15.676,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Download files from an FTP directory using wget in a subprocess, including filenames that begin with a ",
+      "response_text": "# PLAN.md\n\n## Implementation\n\n1. **Preserve the public interface**\n   - Implement `task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser', ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu', ftp_dir='/ftp/test')`.\n   - Use the supplied values unchanged. Inputs are specified to be strings, so no coercion or additional type policy is needed.\n\n2. **Connect and establish the FTP session**\n   - Create an `ftplib.FTP` instance and connect to `ftp_server`.\n   - Isolate connection, login, and `cwd(ftp_dir)` in separate exception-handling stages so each failure raises `Exception` with exactly the required message:\n     - `Failed to connect to FTP server {ftp_server}: {str(e)}`\n     - `Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}`\n     - `Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}`\n   - Close the FTP connection in cleanup without allowing a cleanup failure to replace one of these required exceptions.\n\n3. **List names in the selected directory**\n   - After changing directory, obtain its entries with a non-recursive listing such as `nlst()`.\n   - Preserve dot-prefixed names; do not filter them out.\n   - Treat listed entries as names, not local paths. If the server returns directory-qualified entries, normalize them to the remote filename for the return value and for constructing the download URL.\n   - Do not promise recursive traversal or add behavior for distinguishing or traversing subdirectories.\n\n4. **Attempt each download with wget**\n   - For each listed filename, construct an FTP URL using `ftp_server`, `ftp_dir`, and the filename. URL-encode path components as needed while preserving path separators.\n   - Invoke `wget` through `subprocess.run` using an argument list, not a shell command; pass the supplied credentials and URL. This safely handles dot-prefixed names and shell-special characters.\n   - Record the filename as attempted when invoking wget. Return the attempted filenames, never local paths.\n   - Individual wget failure behavior is unspecified: do not report successful downloads or impose a success guarantee. A simple implementation may use `check=False` and ignore the exit status; process-launch errors need no new contract-specific mapping.\n\n## Invariants, boundaries, and error scope\n\n- Use exactly the supplied FTP credentials and directory; retain the declared defaults.\n- Include dot-prefixed entries in download attempts.\n- Map only connection, login, and directory-change failures to the specified messages, using the original exception’s `str(e)`.\n- Do not claim a particular download destination, recursive traversal, or successful download.\n- There are no numeric input bounds in the contract. The subprocess return code is numeric but does not determine whether a filename was *attempted*; no threshold or conversion is needed.\n- FTP listing failures and other unspecified failures receive no newly invented message or guarantee.",
+      "usage": {
+        "prompt_tokens": 754,
+        "completion_tokens": 1518,
+        "total_tokens": 2272,
+        "reasoning_tokens": 890,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.059,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport subprocess\nimport ftplib\nimport os\ndef task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser', ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu', ftp_dir='/ftp/test'):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants an",
+      "response_text": "```python\nimport subprocess\nimport ftplib\nimport os\nfrom urllib.parse import quote\nimport posixpath\n\n\ndef task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser', ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu', ftp_dir='/ftp/test'):\n    ftp = None\n    try:\n        try:\n            ftp = ftplib.FTP()\n            ftp.connect(ftp_server)\n        except Exception as e:\n            raise Exception(f\"Failed to connect to FTP server {ftp_server}: {str(e)}\") from e\n\n        try:\n            ftp.login(ftp_user, ftp_password)\n        except Exception as e:\n            raise Exception(\n                f\"Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}\"\n            ) from e\n\n        try:\n            ftp.cwd(ftp_dir)\n        except Exception as e:\n            raise Exception(\n                f\"Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}\"\n            ) from e\n\n        attempted = []\n        for entry in ftp.nlst():\n            filename = posixpath.basename(entry.rstrip(\"/\"))\n            remote_path = f\"{ftp_dir.rstrip('/')}/{filename}\"\n            url = f\"ftp://{ftp_server}/{quote(remote_path.lstrip('/'), safe='/')}\"\n            attempted.append(filename)\n            subprocess.run(\n                [\"wget\", f\"--user={ftp_user}\", f\"--password={ftp_password}\", url],\n                check=False,\n            )\n\n        return attempted\n    finally:\n        if ftp is not None:\n            try:\n                ftp.close()\n            except Exception:\n                pass\n```",
+      "usage": {
+        "prompt_tokens": 2061,
+        "completion_tokens": 1093,
+        "total_tokens": 3154,
+        "reasoning_tokens": 740,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 25.432,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport ftplib\nimport inspect\nimport subprocess\nimport unittest\n\n\nFUNC = task_func\nEXPECTED_FILES = [\"visible.txt\", \".hidden\"]\nDEFAULTS = {\n    \"ftp_server\": \"ftp.dlptest.com\",\n    \"ftp_user\": \"dlpuser\",\n    \"ftp_password\": \"rNrKYTX9g7z3RgJRmxWuGHbeu\",\n    \"ftp_dir\": \"/ftp/test\",\n}\n\n\nclass FTPStub:\n    state = {}\n    failure = None\n\n    def __init__(self, *args, **kwargs):\n        self.state[\"server\"] = args[0] if args else None\n        self._fail(\"connect\")\n\n    def _fail(self, stage):\n        if self.failure and self.failure[0] == stage:\n            raise RuntimeError(self.failure[1])\n\n    def connect(self, server, *args, **kwargs):\n        self.state[\"server\"] = server\n        self._fail(\"connect\")\n\n    def login(self, user, password, *args, **kwargs):\n        self.state[\"credentials\"] = (user, password)\n        self._fail(\"login\")\n\n    def cwd(self, directory):\n        self.state[\"directory\"] = directory\n        self._fail(\"cwd\")\n\n    def nlst(self, *args, **kwargs):\n        return list(EXPECTED_FILES)\n\n    def quit(self):\n        pass\n\n    def close(self):\n        pass\n\n    def __enter__(self):\n        return self\n\n    def __exit__(self, *args):\n        pass\n\n\nclass ProcessResult:\n    returncode = 0\n    stdout = b\"\"\n    stderr = b\"\"\n\n    def wait(self, *args, **kwargs):\n        return 0\n\n    def communicate(self, *args, **kwargs):\n        return (b\"\", b\"\")\n\n\nclass AcceptanceTests(unittest.TestCase):\n    def setUp(self):\n        FTPStub.state = {}\n        FTPStub.failure = None\n        self.calls = []\n        self.old_ftp = ftplib.FTP\n        ftplib.FTP = FTPStub\n        self.globals = FUNC.__globals__\n        self.old_global_ftp = self.globals.get(\"FTP\", None)\n        self.had_global_ftp = \"FTP\" in self.globals\n        if self.had_global_ftp:\n            self.globals[\"FTP\"] = FTPStub\n\n        self.old_subprocess = {}\n        for name in (\"run\", \"call\", \"check_call\", \"check_output\", \"Popen\"):\n            original = getattr(subprocess, name, None)\n            if original is None:\n                continue\n            self.old_subprocess[name] = original\n\n            def recorder(*args, _name=name, **kwargs):\n                self.calls.append((args, kwargs))\n                return b\"\" if _name == \"check_output\" else (\n                    ProcessResult() if _name in (\"run\", \"Popen\") else 0\n                )\n\n            setattr(subprocess, name, recorder)\n            if self.globals.get(name) is original:\n                self.globals[name] = recorder\n\n    def tearDown(self):\n        ftplib.FTP = self.old_ftp\n        if self.had_global_ftp:\n            self.globals[\"FTP\"] = self.old_global_ftp\n        for name, original in self.old_subprocess.items():\n            setattr(subprocess, name, original)\n            if self.globals.get(name) is not original:\n                self.globals[name] = original\n\n    def test_signature_defaults_and_downloads(self):\n        sig = inspect.signature(FUNC)\n        self.assertEqual(list(sig.parameters), list(DEFAULTS))\n        self.assertEqual(\n            {name: parameter.default for name, parameter in sig.parameters.items()},\n            DEFAULTS,\n        )\n\n        result = FUNC()\n        self.assertEqual(FTPStub.state.get(\"server\"), DEFAULTS[\"ftp_server\"])\n        self.assertEqual(\n            FTPStub.state.get(\"credentials\"),\n            (DEFAULTS[\"ftp_user\"], DEFAULTS[\"ftp_password\"]),\n        )\n        self.assertEqual(FTPStub.state.get(\"directory\"), DEFAULTS[\"ftp_dir\"])\n        self.assertIsInstance(result, list)\n        self.assertEqual(set(result), set(EXPECTED_FILES))\n\n        self.assertTrue(self.calls, \"Expected wget attempts via subprocess\")\n        commands = \" \".join(str(item) for item in self.calls).lower()\n        self.assertIn(\"wget\", commands)\n        for filename in EXPECTED_FILES:\n            self.assertIn(filename, commands, f\"No subprocess attempt for {filename}\")\n\n    def test_setup_failures_have_required_messages(self):\n        cases = [\n            (\"connect\", \"connection refused\",\n             \"Failed to connect to FTP server example.test: connection refused\"),\n            (\"login\", \"bad credentials\",\n             \"Failed to log into FTP server example.test with user alice: bad credentials\"),\n            (\"cwd\", \"missing directory\",\n             \"Failed to change to directory /some/dir on server example.test: missing directory\"),\n        ]\n        for stage, reason, expected in cases:\n            with self.subTest(stage=stage):\n                FTPStub.failure = (stage, reason)\n                with self.assertRaises(Exception) as caught:\n                    FUNC(\"example.test\", \"alice\", \"secret\", \"/some/dir\")\n                self.assertEqual(str(caught.exception), expected)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n```",
+      "usage": {
+        "prompt_tokens": 809,
+        "completion_tokens": 2751,
+        "total_tokens": 3560,
+        "reasoning_tokens": 1650,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 4900,
+    "completion_tokens": 7137,
+    "total_tokens": 12037,
+    "reasoning_tokens": 4261,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 910,
+    "completion_tokens": 725,
+    "total_tokens": 1635,
+    "reasoning_tokens": 303,
+    "cost_usd": 0.00044897
+  },
+  "total_usage": {
+    "prompt_tokens": 5810,
+    "completion_tokens": 7862,
+    "total_tokens": 13672,
+    "reasoning_tokens": 4564,
+    "cost_usd": 0.00044897
+  },
+  "wall_clock_sec": 72.205,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 4,
+    "total_tests": 5,
+    "pass_rate": 0.8,
+    "failure_category": "RuntimeError:FileNotFoundError",
+    "failed_test_details": [
+      "ERR tests_official.TestCases.test_case_1: FileNotFoundError: [Errno 2] No such file or directory: 'wget'"
+    ],
+    "wall_clock_sec": 0.152,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": true
+      }
+    ]
+  }
+}

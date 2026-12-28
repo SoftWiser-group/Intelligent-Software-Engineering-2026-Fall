@@ -1,0 +1,312 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_10",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/10",
+  "ambiguity_type": "lexical",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "What exactly does 'Convert elements in T1 to numbers' mean? Should each element be converted with int(), or should floats and other numeric strings be accepted? What should happen when an element cannot be converted, such as 'abc' or None: raise an error, skip it, or treat it as zero?",
+      "answer": "The specification says to convert elements in T1 to integers. It does not say whether floats or numeric strings are accepted, and it does not define how unconvertible elements such as 'abc' or None are handled."
+    },
+    {
+      "question": "What is the range of the random integers? Is RANGE the upper bound, meaning values are drawn from [0, RANGE) or [0, RANGE] or [1, RANGE]? Is RANGE used at all beyond this, given the requirement never mentions it?",
+      "answer": "The specification does not define the range of the random integers or how RANGE is used. It only states that a list of random integers is created, with its size equal to the sum of the integers in T1."
+    },
+    {
+      "question": "How should the edge cases be handled? If T1 is empty, or the sum of its integers is 0 or negative, should the function raise statistics.StatisticsError, or return a result? Also, when several values tie for the mode, should the function return the first one encountered (statistics.mode behavior), or raise an error?",
+      "answer": "If T1 is empty, the function should raise statistics.StatisticsError. The specification does not address a sum of 0 or negative, nor how ties for the mode are handled, beyond stating that the mode is an integer."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Convert each element of T1 to an integer, sum the results to get N, generate a list of N random integers, and return (mean, median, mode) of that list as (float, float, int). Raise statistics.StatisticsError when T1 is empty.",
+    "interface_contract": "def task_func(T1, RANGE=100) -> tuple[float, float, int]; T1 is an iterable of values convertible to int; RANGE is an int upper bound for generated values; returns (mean, median, mode); raises statistics.StatisticsError when T1 is empty.",
+    "clarified_decisions": [
+      "Stakeholders confirmed conversion to integers only and did not specify float, numeric-string, or None handling. Implementation default: each element is converted with int(), and any exception from int() (for example ValueError or TypeError) propagates unchanged. No skipping and no zero substitution.",
+      "Stakeholders did not define the random integer range or the role of RANGE. Implementation default: values are drawn uniformly from the half-open interval [0, RANGE) via random.randrange(RANGE).",
+      "Stakeholders confirmed StatisticsError for empty T1. For a converted sum of 0 or negative, implementation default: the generated list is empty and the statistics calls raise StatisticsError.",
+      "Stakeholders did not define mode tie handling. Implementation default: statistics.mode behavior, returning the first encountered value among tied modes.",
+      "Return types: mean and median are cast to float; mode is returned as int."
+    ],
+    "responsibilities": [
+      "Convert every element of T1 to int to compute N = sum of converted values.",
+      "Generate a list of N random integers using RANGE as the exclusive upper bound.",
+      "Compute mean and median (as float) and mode (as int) of the generated list and return them as a tuple."
+    ],
+    "preconditions": [
+      "T1 is an iterable whose elements are each convertible by int(), or the caller accepts the propagated conversion exception.",
+      "RANGE is a positive integer (RANGE >= 1) so that random.randrange(RANGE) is defined.",
+      "The random module is available and seeded or unseeded as the caller chooses."
+    ],
+    "postconditions": [
+      "Returns a 3-tuple (mean: float, median: float, mode: int) computed over exactly N generated integers, where N = sum(int(x) for x in T1).",
+      "Every generated integer lies in the range [0, RANGE).",
+      "The returned mode is an element of the generated list."
+    ],
+    "invariants": [
+      "The generated list length equals the sum of the converted integers from T1.",
+      "The function does not mutate T1.",
+      "Output types are always float, float, int on success."
+    ],
+    "edge_cases": [
+      "T1 is empty: raise statistics.StatisticsError.",
+      "Converted sum is 0 or negative: generated list is empty, so statistics.StatisticsError is raised.",
+      "Multiple values tie for highest frequency: return the first encountered mode value.",
+      "An element such as 'abc' or None cannot be converted: the int() exception propagates.",
+      "Floats or numeric strings such as 2.7 or '3' are converted by int() (truncation or parsing), per the implementation default."
+    ],
+    "error_handling": [
+      "Raise statistics.StatisticsError when T1 is empty."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC-1",
+        "description": "Empty T1 raises the required exception.",
+        "expected_behavior": "task_func([]) raises statistics.StatisticsError."
+      },
+      {
+        "id": "AC-2",
+        "description": "List size equals the sum of converted integers.",
+        "expected_behavior": "For T1 = [1, 2, 3] the generated list has 6 elements; the function returns a 3-tuple of (float, float, int)."
+      },
+      {
+        "id": "AC-3",
+        "description": "Generated values respect the RANGE bound.",
+        "expected_behavior": "With RANGE=10, all generated values are integers in [0, 9]."
+      },
+      {
+        "id": "AC-4",
+        "description": "Mode tie-breaking returns the first encountered value.",
+        "expected_behavior": "Given a generated list [5, 2, 5, 2], the mode is 5, which is the first value encountered among the tied modes."
+      },
+      {
+        "id": "AC-5",
+        "description": "Converted-sum of zero or negative yields StatisticsError.",
+        "expected_behavior": "task_func([0]) and task_func([-3, 1]) raise statistics.StatisticsError because the generated list is empty."
+      },
+      {
+        "id": "AC-6",
+        "description": "Unconvertible elements propagate the conversion error.",
+        "expected_behavior": "task_func(['abc']) raises ValueError from int(); task_func([None]) raises TypeError from int()."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md: `task_func` Implementation Plan\n\n## 1. Scope\n\n- **Deliverables:** one module `task_func.py` containing `task_func(T1, RANGE=100)`, and `tests/test_task_func.py` covering AC-1 through AC-6.\n- **Dependencies:** standard library only (`random`, `statistics`).\n- **Python floor:** 3.8+. `statistics.mode` returns the first-encountered mode only from 3.8 onward, which AC-4 depends on.\n\n## 2. Algorithm (ordered steps)\n\n| Step | Action | Maps to |\n|---|---|---|\n| S0 | Validate `RANGE`: reject non-int and `bool`, reject `RANGE < 1`. | P2, G1 |\n| S1 | Materialize `values = list(T1)` exactly once. Work only on this local copy. | P1, I2, single-pass iterator safety |\n| S2 | If `values` is empty, raise `statistics.StatisticsError`. | E1, AC-1, error_handling |\n| S3 | Compute `N = sum(int(x) for x in values)`. Do not catch exceptions. | P1, E4, E5, AC-6 |\n| S4 | If `N <= 0`, raise `statistics.StatisticsError` explicitly. | E2, AC-5 |\n| S5 | Build `samples = [random.randrange(RANGE) for _ in range(N)]`. | Q2, I1, AC-2, AC-3 |\n| S6 | `mean = float(statistics.mean(samples))` | Q1, I3 |\n| S7 | `median = float(statistics.median(samples))` | Q1, I3 |\n| S8 | `mode = int(statistics.mode(samples))`. Use the stdlib directly; do not reimplement tie-breaking. | Q3, E3, AC-4, I3 |\n| S9 | Return `(mean, median, mode)`. | Q1 |\n\n## 3. Traceability Matrix\n\n| Spec ID | Requirement | Implementation Point | Verification |\n|---|---|---|---|\n| P1 | Elements convertible by `int()` or the exception propagates | S3 (no try/except) | AC-6 |\n| P2 | `RANGE >= 1` | S0 guard | Unit test: `RANGE=0`, `RANGE=-5`, `RANGE=2.0`, `RANGE=True` |\n| P3 | `random` available | Import at module top | Import test |\n| Q1 | Returns `(float, float, int)` over exactly N samples | S5–S9 | AC-2 type assertions |\n| Q2 | Each sample in `[0, RANGE)` | `randrange(RANGE)` | AC-3: 10k draws with RANGE=10, all in `[0,9]` |\n| Q3 | Mode is an element of samples | `statistics.mode` over samples | Property test: `mode in samples` |\n| I1 | `len(samples) == N` | S5 range is exactly N | AC-2: spy on `randrange` call count, or assert length via an internal helper |\n| I2 | No mutation of `T1` | S1 copy; no sort/in-place ops | Test: snapshot `T1` (deep copy) before and compare after |\n| I3 | Output types always `(float, float, int)` on success | Explicit `float()`/`int()` casts in S6–S8 | Type assertions incl. even-length median and integer mean |\n| E1 | Empty T1 raises `StatisticsError` | S2 | AC-1 |\n| E2 | Sum ≤ 0 raises `StatisticsError` | S4 | AC-5 with `[0]` and `[-3, 1]` |\n| E3 | Mode tie → first encountered | Stdlib behavior via S8 | AC-4: `[5,2,5,2]` → 5 |\n| E4 | Non-convertible (`'abc'`, `None`) propagates | No wrapping | AC-6: `ValueError` and `TypeError` |\n| E5 | Floats/numeric strings truncate or parse | `int()` semantics | `int(2.7)==2`, `int('3')==3`, `int(-2.7)==-2` gives negative sum → E2 |\n\n## 4. Numerical and Type Boundary Guards\n\n1. **RANGE type and bounds (S0):**\n   - `isinstance(RANGE, bool)` or `not isinstance(RANGE, int)` → `TypeError`.\n   - `RANGE < 1` → `ValueError`.\n   - Rationale: `randrange` raises at call time, but only when `N > 0`. Validating up front ensures a bad `RANGE` is caught even when the sum is 0.\n2. **Conversion edge values:** `int(float('nan'))` raises `ValueError` and `int(float('inf'))` raises `OverflowError`. Both propagate unchanged per the spec. Document, do not catch.\n3. **Negative element sums:** Negatives reduce N. The sum can be ≤ 0 even with a non-empty `T1` (E2).\n4. **Sample count magnitude:** N can be arbitrarily large (for example `T1=[10**9]`), which means large allocation. See open decision D2.\n5. **Float cast bounds:** Samples are in `[0, RANGE)`, so the mean and median are bounded by `RANGE`. `float()` overflows only if `RANGE` exceeds `sys.float_info.max` (about 1.8e308). Such an overflow propagates as `OverflowError`, which is acceptable.\n6. **Integer exactness:** `statistics.mean` on ints uses exact arithmetic before the float cast, so no intermediate float loss occurs for the mean computation itself.\n7. **Median even length:** `statistics.median` returns the average of two middle values, which can be a `.5`. The float cast handles this.\n\n## 5. Test Plan\n\n- **Unit tests:** one test per AC-1 through AC-6 with the exact inputs listed in the spec.\n- **Boundary tests:** `RANGE` in {1, 2, bool, float, 0, negative}; `T1` in {`[]`, `[0]`, `[1]`, `[-1, 2]`, `[2.7]`, `['3']`, `['3.0']`, `[None]`, `[float('nan')]`}.\n- **Invariant tests:**\n  - Length equals N (spy `random.randrange`).\n  - Deep-copy comparison proves `T1` is unchanged.\n  - Output types checked on every successful run.\n- **Determinism test:** with `random.seed(s)` fixed, two calls return identical tuples.\n- **Iterator test:** pass `iter([1,2])` and confirm it works exactly once without error.\n- **Statistical sanity (optional):** large N with RANGE=10 gives mean ≈ 4.5 within tolerance.\n\n## 6. Open Decisions (require stakeholder confirmation before coding)\n\n- **D1: Validation order.** The plan validates `RANGE` before the empty check. This means `task_func([], RANGE=0)` raises `ValueError`, not `StatisticsError`. The spec does not define this combination. Confirm or reverse.\n- **D2: Memory guard.** No cap on N is specified. Options: (a) no cap, document the risk; (b) add a configurable `MAX_SAMPLES` that raises `ValueError` before allocation; (c) use counting-based statistics with O(RANGE) memory. Option (c) preserves exact results, including first-encountered tie-breaking if first-seen order is tracked. Recommend (b) or (c).\n- **D3: Bool rejection.** The plan rejects `RANGE=True`. The spec says \"positive integer,\" and `bool` is technically an `int` subclass. Confirm the rejection is wanted.\n- **D4: Negative-sum behavior.** The plan raises `StatisticsError` explicitly (S4) rather than relying on the `statistics.mean([])` error. Both produce the same exception type, so this is a clarity choice, not a behavior change.\n\n## 7. Definition of Done\n\n- All AC-1 through AC-6 tests pass.\n- Every row in the traceability matrix has a passing verification.\n- Guards S0 and S2–S4 are covered by tests in both branches.\n- No `try/except` wraps the `int()` conversion.\n- `T1` is verified unchanged by test.\n- D1–D3 are resolved and reflected in code and tests.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "----------------------------------------------------------------------\nRan 8 tests in 0.001s\n\nOK"
+    }
+  ],
+  "final_code": "import numpy as np\nimport itertools\nimport random\nimport statistics\ndef task_func(T1, RANGE=100):\n    # S0: Validate RANGE (bool is rejected explicitly, since bool subclasses int)\n    if isinstance(RANGE, bool) or not isinstance(RANGE, int):\n        raise TypeError(\"RANGE must be an int (bool is not accepted)\")\n    if RANGE < 1:\n        raise ValueError(\"RANGE must be >= 1\")\n\n    # S1: Materialize the input exactly once; work only on this local copy\n    values = list(T1)\n\n    # S2: Empty input\n    if not values:\n        raise statistics.StatisticsError(\"T1 is empty\")\n\n    # S3: Convert each element with int(); exceptions propagate unchanged\n    N = sum(int(x) for x in values)\n\n    # S4: Non-positive sum yields an empty sample, which is an error\n    if N <= 0:\n        raise statistics.StatisticsError(\"Converted sum of T1 is not positive; no samples to compute statistics on\")\n\n    # S5: Generate N integers uniformly from the half-open range [0, RANGE)\n    samples = [random.randrange(RANGE) for _ in range(N)]\n\n    # S6-S7: Mean and median cast to float\n    mean = float(statistics.mean(samples))\n    median = float(statistics.median(samples))\n\n    # S8: Mode cast to int; statistics.mode returns the first-encountered mode on 3.8+\n    mode = int(statistics.mode(samples))\n\n    # S9: Return the result tuple\n    return (mean, median, mode)",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.092,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nConvert elements in 'T1' to numbers and create a list of random integers. The size of the list is the sum of the integers in `T1`. Calculate and return the mean, median, and mode of the list.",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"What exactly does 'Convert elements in T1 to numbers' mean? Should each element be converted with int(), or should floats and other numeric strings be accepted? What should happen when an element cannot be converted, such as 'abc' or None: raise an error, skip it, or treat it as zero?\", \"What is the range of the random integers? Is RANGE the upper bound, meaning values are drawn from [0, RANGE) or [0, RANGE] or [1, RANGE]? Is RANGE used at all beyond this, given the requirement never mentions it?\", \"How should the edge cases be handled? If T1 is empty, or the sum of its integers is 0 or negative, should the function raise statistics.StatisticsError, or return a result? Also, when several values tie for the mode, should the function return the first one encountered (statistics.mode behavior), or raise an error?\"]}",
+      "usage": {
+        "prompt_tokens": 418,
+        "completion_tokens": 634,
+        "total_tokens": 1052,
+        "reasoning_tokens": 340,
+        "cost_usd": 0.000355212
+      },
+      "structured_output": {
+        "questions": [
+          "What exactly does 'Convert elements in T1 to numbers' mean? Should each element be converted with int(), or should floats and other numeric strings be accepted? What should happen when an element cannot be converted, such as 'abc' or None: raise an error, skip it, or treat it as zero?",
+          "What is the range of the random integers? Is RANGE the upper bound, meaning values are drawn from [0, RANGE) or [0, RANGE] or [1, RANGE]? Is RANGE used at all beyond this, given the requirement never mentions it?",
+          "How should the edge cases be handled? If T1 is empty, or the sum of its integers is 0 or negative, should the function raise statistics.StatisticsError, or return a result? Also, when several values tie for the mode, should the function return the first one encountered (statistics.mode behavior), or raise an error?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 4.199,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"What exactly does 'Convert elements in T1 to numbers' mean? Should each element be converted with int(), or should floats and other numeric strings be accepted? What should happen when an element cannot be converted, such as 'abc' or None: raise an error, skip it, or treat it as zero?\", \"answer\": \"The specification says to convert elements in T1 to integers. It does not say whether floats or numeric strings are accepted, and it does not define how unconvertible elements such as 'abc' or None are handled.\"}, {\"question\": \"What is the range of the random integers? Is RANGE the upper bound, meaning values are drawn from [0, RANGE) or [0, RANGE] or [1, RANGE]? Is RANGE used at all beyond this, given the requirement never mentions it?\", \"answer\": \"The specification does not define the range of the random integers or how RANGE is used. It only states that a list of random integers is created, with its size equal to the sum of the integers in T1.\"}, {\"question\": \"How should the edge cases be handled? If T1 is empty, or the sum of its integers is 0 or negative, should the function raise statistics.StatisticsError, or return a result? Also, when several values tie for the mode, should the function return the first one encountered (statistics.mode behavior), or raise an error?\", \"answer\": \"If T1 is empty, the function should raise statistics.StatisticsError. The specification does not address a sum of 0 or negative, nor how ties for the mode are handled, beyond stating that the mode is an integer.\"}]",
+      "usage": {
+        "prompt_tokens": 859,
+        "completion_tokens": 794,
+        "total_tokens": 1653,
+        "reasoning_tokens": 288,
+        "cost_usd": 0.000478071
+      },
+      "structured_output": [
+        {
+          "question": "What exactly does 'Convert elements in T1 to numbers' mean? Should each element be converted with int(), or should floats and other numeric strings be accepted? What should happen when an element cannot be converted, such as 'abc' or None: raise an error, skip it, or treat it as zero?",
+          "answer": "The specification says to convert elements in T1 to integers. It does not say whether floats or numeric strings are accepted, and it does not define how unconvertible elements such as 'abc' or None are handled."
+        },
+        {
+          "question": "What is the range of the random integers? Is RANGE the upper bound, meaning values are drawn from [0, RANGE) or [0, RANGE] or [1, RANGE]? Is RANGE used at all beyond this, given the requirement never mentions it?",
+          "answer": "The specification does not define the range of the random integers or how RANGE is used. It only states that a list of random integers is created, with its size equal to the sum of the integers in T1."
+        },
+        {
+          "question": "How should the edge cases be handled? If T1 is empty, or the sum of its integers is 0 or negative, should the function raise statistics.StatisticsError, or return a result? Also, when several values tie for the mode, should the function return the first one encountered (statistics.mode behavior), or raise an error?",
+          "answer": "If T1 is empty, the function should raise statistics.StatisticsError. The specification does not address a sum of 0 or negative, nor how ties for the mode are handled, beyond stating that the mode is an integer."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 12.717,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nConvert elements in 'T1' to numbers and create a list of random integers. The size of the list is the sum of the integers in `T1`. Calculate and return the mean, median, and mode of the list.\nThe function shoul",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Convert each element of T1 to an integer, sum the results to get N, generate a list of N random integers, and return (mean, median, mode) of that list as (float, float, int). Raise statistics.StatisticsError when T1 is empty.\",\n  \"interface_contract\": \"def task_func(T1, RANGE=100) -> tuple[float, float, int]; T1 is an iterable of values convertible to int; RANGE is an int upper bound for generated values; returns (mean, median, mode); raises statistics.StatisticsError when T1 is empty.\",\n  \"clarified_decisions\": [\n    \"Stakeholders confirmed conversion to integers only and did not specify float, numeric-string, or None handling. Implementation default: each element is converted with int(), and any exception from int() (for example ValueError or TypeError) propagates unchanged. No skipping and no zero substitution.\",\n    \"Stakeholders did not define the random integer range or the role of RANGE. Implementation default: values are drawn uniformly from the half-open interval [0, RANGE) via random.randrange(RANGE).\",\n    \"Stakeholders confirmed StatisticsError for empty T1. For a converted sum of 0 or negative, implementation default: the generated list is empty and the statistics calls raise StatisticsError.\",\n    \"Stakeholders did not define mode tie handling. Implementation default: statistics.mode behavior, returning the first encountered value among tied modes.\",\n    \"Return types: mean and median are cast to float; mode is returned as int.\"\n  ],\n  \"responsibilities\": [\n    \"Convert every element of T1 to int to compute N = sum of converted values.\",\n    \"Generate a list of N random integers using RANGE as the exclusive upper bound.\",\n    \"Compute mean and median (as float) and mode (as int) of the generated list and return them as a tuple.\"\n  ],\n  \"preconditions\": [\n    \"T1 is an iterable whose elements are each convertible by int(), or the caller accepts the propagated conversion exception.\",\n    \"RANGE is a positive integer (RANGE >= 1) so that random.randrange(RANGE) is defined.\",\n    \"The random module is available and seeded or unseeded as the caller chooses.\"\n  ],\n  \"postconditions\": [\n    \"Returns a 3-tuple (mean: float, median: float, mode: int) computed over exactly N generated integers, where N = sum(int(x) for x in T1).\",\n    \"Every generated integer lies in the range [0, RANGE).\",\n    \"The returned mode is an element of the generated list.\"\n  ],\n  \"invariants\": [\n    \"The generated list length equals the sum of the converted integers from T1.\",\n    \"The function does not mutate T1.\",\n    \"Output types are always float, float, int on success.\"\n  ],\n  \"edge_cases\": [\n    \"T1 is empty: raise statistics.StatisticsError.\",\n    \"Converted sum is 0 or negative: generated list is empty, so statistics.StatisticsError is raised.\",\n    \"Multiple values tie for highest frequency: return the first encountered mode value.\",\n    \"An element such as 'abc' or None cannot be converted: the int() exception propagates.\",\n    \"Floats or numeric strings such as 2.7 or '3' are converted by int() (truncation or parsing), per the implementation default.\"\n  ],\n  \"error_handling\": [\n    \"Raise statistics.StatisticsError when T1 is empty.\"\n  ],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC-1\",\n      \"description\": \"Empty T1 raises the required exception.\",\n      \"expected_behavior\": \"task_func([]) raises statistics.StatisticsError.\"\n    },\n    {\n      \"id\": \"AC-2\",\n      \"description\": \"List size equals the sum of converted integers.\",\n      \"expected_behavior\": \"For T1 = [1, 2, 3] the generated list has 6 elements; the function returns a 3-tuple of (float, float, int).\"\n    },\n    {\n      \"id\": \"AC-3\",\n      \"description\": \"Generated values respect the RANGE bound.\",\n      \"expected_behavior\": \"With RANGE=10, all generated values are integers in [0, 9].\"\n    },\n    {\n      \"id\": \"AC-4\",\n      \"description\": \"Mode tie-breaking returns the first encountered value.\",\n      \"expected_behavior\": \"Given a generated list [5, 2, 5, 2], the mode is 5, which is the first value encountered among the tied modes.\"\n    },\n    {\n      \"id\": \"AC-5\",\n      \"description\": \"Converted-sum of zero or negative yields StatisticsError.\",\n      \"expected_behavior\": \"task_func([0]) and task_func([-3, 1]) raise statistics.StatisticsError because the generated list is empty.\"\n    },\n    {\n      \"id\": \"AC-6\",\n      \"description\": \"Unconvertible elements propagate the conversion error.\",\n      \"expected_behavior\": \"task_func(['abc']) raises ValueError from int(); task_func([None]) raises TypeError from int().\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 1098,
+        "completion_tokens": 2643,
+        "total_tokens": 3741,
+        "reasoning_tokens": 971,
+        "cost_usd": 0.001416987
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 28.444,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Convert each element of T1 to an integer, sum the results to get N, generate a list of N random integer",
+      "response_text": "# PLAN.md: `task_func` Implementation Plan\n\n## 1. Scope\n\n- **Deliverables:** one module `task_func.py` containing `task_func(T1, RANGE=100)`, and `tests/test_task_func.py` covering AC-1 through AC-6.\n- **Dependencies:** standard library only (`random`, `statistics`).\n- **Python floor:** 3.8+. `statistics.mode` returns the first-encountered mode only from 3.8 onward, which AC-4 depends on.\n\n## 2. Algorithm (ordered steps)\n\n| Step | Action | Maps to |\n|---|---|---|\n| S0 | Validate `RANGE`: reject non-int and `bool`, reject `RANGE < 1`. | P2, G1 |\n| S1 | Materialize `values = list(T1)` exactly once. Work only on this local copy. | P1, I2, single-pass iterator safety |\n| S2 | If `values` is empty, raise `statistics.StatisticsError`. | E1, AC-1, error_handling |\n| S3 | Compute `N = sum(int(x) for x in values)`. Do not catch exceptions. | P1, E4, E5, AC-6 |\n| S4 | If `N <= 0`, raise `statistics.StatisticsError` explicitly. | E2, AC-5 |\n| S5 | Build `samples = [random.randrange(RANGE) for _ in range(N)]`. | Q2, I1, AC-2, AC-3 |\n| S6 | `mean = float(statistics.mean(samples))` | Q1, I3 |\n| S7 | `median = float(statistics.median(samples))` | Q1, I3 |\n| S8 | `mode = int(statistics.mode(samples))`. Use the stdlib directly; do not reimplement tie-breaking. | Q3, E3, AC-4, I3 |\n| S9 | Return `(mean, median, mode)`. | Q1 |\n\n## 3. Traceability Matrix\n\n| Spec ID | Requirement | Implementation Point | Verification |\n|---|---|---|---|\n| P1 | Elements convertible by `int()` or the exception propagates | S3 (no try/except) | AC-6 |\n| P2 | `RANGE >= 1` | S0 guard | Unit test: `RANGE=0`, `RANGE=-5`, `RANGE=2.0`, `RANGE=True` |\n| P3 | `random` available | Import at module top | Import test |\n| Q1 | Returns `(float, float, int)` over exactly N samples | S5–S9 | AC-2 type assertions |\n| Q2 | Each sample in `[0, RANGE)` | `randrange(RANGE)` | AC-3: 10k draws with RANGE=10, all in `[0,9]` |\n| Q3 | Mode is an element of samples | `statistics.mode` over samples | Property test: `mode in samples` |\n| I1 | `len(samples) == N` | S5 range is exactly N | AC-2: spy on `randrange` call count, or assert length via an internal helper |\n| I2 | No mutation of `T1` | S1 copy; no sort/in-place ops | Test: snapshot `T1` (deep copy) before and compare after |\n| I3 | Output types always `(float, float, int)` on success | Explicit `float()`/`int()` casts in S6–S8 | Type assertions incl. even-length median and integer mean |\n| E1 | Empty T1 raises `StatisticsError` | S2 | AC-1 |\n| E2 | Sum ≤ 0 raises `StatisticsError` | S4 | AC-5 with `[0]` and `[-3, 1]` |\n| E3 | Mode tie → first encountered | Stdlib behavior via S8 | AC-4: `[5,2,5,2]` → 5 |\n| E4 | Non-convertible (`'abc'`, `None`) propagates | No wrapping | AC-6: `ValueError` and `TypeError` |\n| E5 | Floats/numeric strings truncate or parse | `int()` semantics | `int(2.7)==2`, `int('3')==3`, `int(-2.7)==-2` gives negative sum → E2 |\n\n## 4. Numerical and Type Boundary Guards\n\n1. **RANGE type and bounds (S0):**\n   - `isinstance(RANGE, bool)` or `not isinstance(RANGE, int)` → `TypeError`.\n   - `RANGE < 1` → `ValueError`.\n   - Rationale: `randrange` raises at call time, but only when `N > 0`. Validating up front ensures a bad `RANGE` is caught even when the sum is 0.\n2. **Conversion edge values:** `int(float('nan'))` raises `ValueError` and `int(float('inf'))` raises `OverflowError`. Both propagate unchanged per the spec. Document, do not catch.\n3. **Negative element sums:** Negatives reduce N. The sum can be ≤ 0 even with a non-empty `T1` (E2).\n4. **Sample count magnitude:** N can be arbitrarily large (for example `T1=[10**9]`), which means large allocation. See open decision D2.\n5. **Float cast bounds:** Samples are in `[0, RANGE)`, so the mean and median are bounded by `RANGE`. `float()` overflows only if `RANGE` exceeds `sys.float_info.max` (about 1.8e308). Such an overflow propagates as `OverflowError`, which is acceptable.\n6. **Integer exactness:** `statistics.mean` on ints uses exact arithmetic before the float cast, so no intermediate float loss occurs for the mean computation itself.\n7. **Median even length:** `statistics.median` returns the average of two middle values, which can be a `.5`. The float cast handles this.\n\n## 5. Test Plan\n\n- **Unit tests:** one test per AC-1 through AC-6 with the exact inputs listed in the spec.\n- **Boundary tests:** `RANGE` in {1, 2, bool, float, 0, negative}; `T1` in {`[]`, `[0]`, `[1]`, `[-1, 2]`, `[2.7]`, `['3']`, `['3.0']`, `[None]`, `[float('nan')]`}.\n- **Invariant tests:**\n  - Length equals N (spy `random.randrange`).\n  - Deep-copy comparison proves `T1` is unchanged.\n  - Output types checked on every successful run.\n- **Determinism test:** with `random.seed(s)` fixed, two calls return identical tuples.\n- **Iterator test:** pass `iter([1,2])` and confirm it works exactly once without error.\n- **Statistical sanity (optional):** large N with RANGE=10 gives mean ≈ 4.5 within tolerance.\n\n## 6. Open Decisions (require stakeholder confirmation before coding)\n\n- **D1: Validation order.** The plan validates `RANGE` before the empty check. This means `task_func([], RANGE=0)` raises `ValueError`, not `StatisticsError`. The spec does not define this combination. Confirm or reverse.\n- **D2: Memory guard.** No cap on N is specified. Options: (a) no cap, document the risk; (b) add a configurable `MAX_SAMPLES` that raises `ValueError` before allocation; (c) use counting-based statistics with O(RANGE) memory. Option (c) preserves exact results, including first-encountered tie-breaking if first-seen order is tracked. Recommend (b) or (c).\n- **D3: Bool rejection.** The plan rejects `RANGE=True`. The spec says \"positive integer,\" and `bool` is technically an `int` subclass. Confirm the rejection is wanted.\n- **D4: Negative-sum behavior.** The plan raises `StatisticsError` explicitly (S4) rather than relying on the `statistics.mean([])` error. Both produce the same exception type, so this is a clarity choice, not a behavior change.\n\n## 7. Definition of Done\n\n- All AC-1 through AC-6 tests pass.\n- Every row in the traceability matrix has a passing verification.\n- Guards S0 and S2–S4 are covered by tests in both branches.\n- No `try/except` wraps the `int()` conversion.\n- `T1` is verified unchanged by test.\n- D1–D3 are resolved and reflected in code and tests.",
+      "usage": {
+        "prompt_tokens": 1779,
+        "completion_tokens": 6204,
+        "total_tokens": 7983,
+        "reasoning_tokens": 3380,
+        "cost_usd": 0.003247101
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.978,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport numpy as np\nimport itertools\nimport random\nimport statistics\ndef task_func(T1, RANGE=100):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executabl",
+      "response_text": "```python\nimport numpy as np\nimport itertools\nimport random\nimport statistics\ndef task_func(T1, RANGE=100):\n    # S0: Validate RANGE (bool is rejected explicitly, since bool subclasses int)\n    if isinstance(RANGE, bool) or not isinstance(RANGE, int):\n        raise TypeError(\"RANGE must be an int (bool is not accepted)\")\n    if RANGE < 1:\n        raise ValueError(\"RANGE must be >= 1\")\n\n    # S1: Materialize the input exactly once; work only on this local copy\n    values = list(T1)\n\n    # S2: Empty input\n    if not values:\n        raise statistics.StatisticsError(\"T1 is empty\")\n\n    # S3: Convert each element with int(); exceptions propagate unchanged\n    N = sum(int(x) for x in values)\n\n    # S4: Non-positive sum yields an empty sample, which is an error\n    if N <= 0:\n        raise statistics.StatisticsError(\"Converted sum of T1 is not positive; no samples to compute statistics on\")\n\n    # S5: Generate N integers uniformly from the half-open range [0, RANGE)\n    samples = [random.randrange(RANGE) for _ in range(N)]\n\n    # S6-S7: Mean and median cast to float\n    mean = float(statistics.mean(samples))\n    median = float(statistics.median(samples))\n\n    # S8: Mode cast to int; statistics.mode returns the first-encountered mode on 3.8+\n    mode = int(statistics.mode(samples))\n\n    # S9: Return the result tuple\n    return (mean, median, mode)\n```",
+      "usage": {
+        "prompt_tokens": 5416,
+        "completion_tokens": 1106,
+        "total_tokens": 6522,
+        "reasoning_tokens": 571,
+        "cost_usd": 0.001083654
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 12.293,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport random\nimport statistics\nimport unittest\nfrom unittest import mock\n\n\nclass TestTaskFuncSpec(unittest.TestCase):\n\n    def setUp(self):\n        random.seed(12345)\n\n    # AC-1 / error_handling: empty T1 raises StatisticsError\n    def test_empty_input_raises_statistics_error(self):\n        with self.assertRaises(statistics.StatisticsError):\n            task_func([])\n\n    # AC-2: list size equals sum of converted ints; return types are (float, float, int)\n    def test_list_size_and_return_types(self):\n        with mock.patch.object(random, \"randrange\", wraps=random.randrange) as rr:\n            result = task_func([1, 2, 3])\n        self.assertEqual(rr.call_count, 6, \"generated list must have N = 1+2+3 = 6 elements\")\n        self.assertIsInstance(result, tuple)\n        self.assertEqual(len(result), 3)\n        mean, median, mode = result\n        self.assertIs(type(mean), float)\n        self.assertIs(type(median), float)\n        self.assertIs(type(mode), int)\n\n    # AC-3: generated values respect RANGE bound (randrange(RANGE) => [0, RANGE))\n    def test_range_bound_respected(self):\n        with mock.patch.object(random, \"randrange\", wraps=random.randrange) as rr:\n            mean, median, mode = task_func([2, 3], RANGE=10)\n        self.assertGreater(rr.call_count, 0)\n        for c in rr.call_args_list:\n            self.assertEqual(c.args, (10,), \"randrange must be called with RANGE as exclusive bound\")\n        self.assertTrue(0 <= mode <= 9)\n        self.assertTrue(0.0 <= mean <= 9.0)\n        self.assertTrue(0.0 <= median <= 9.0)\n\n    # AC-4: mode tie-breaking returns first encountered value\n    def test_mode_tie_breaking_first_encountered(self):\n        self.assertEqual(statistics.mode([5, 2, 5, 2]), 5)\n        with mock.patch.object(random, \"randrange\", side_effect=[5, 2, 5, 2]):\n            mean, median, mode = task_func([4], RANGE=10)\n        self.assertEqual(mode, 5)\n        self.assertIs(type(mode), int)\n        self.assertAlmostEqual(mean, 3.5)\n        self.assertAlmostEqual(median, 3.5)\n\n    # AC-5: converted sum of zero or negative yields StatisticsError\n    def test_zero_and_negative_sum_raise_statistics_error(self):\n        with self.assertRaises(statistics.StatisticsError):\n            task_func([0])\n        with self.assertRaises(statistics.StatisticsError):\n            task_func([-3, 1])\n\n    # AC-6: unconvertible elements propagate conversion errors\n    def test_unconvertible_elements_propagate(self):\n        with self.assertRaises(ValueError):\n            task_func([\"abc\"])\n        with self.assertRaises(TypeError):\n            task_func([None])\n\n    # edge_cases: floats and numeric strings are converted via int()\n    def test_float_and_numeric_string_conversion(self):\n        with mock.patch.object(random, \"randrange\", wraps=random.randrange) as rr:\n            result = task_func([2.7, \"3\"], RANGE=5)\n        self.assertEqual(rr.call_count, 2 + 3, \"2.7 -> 2 and '3' -> 3, so N = 5\")\n        self.assertEqual(len(result), 3)\n        self.assertIs(type(result[2]), int)\n\n    # invariant: function does not mutate T1\n    def test_input_not_mutated(self):\n        t1 = [1, \"2\", 3.9]\n        snapshot = list(t1)\n        task_func(t1)\n        self.assertEqual(t1, snapshot)\n        self.assertEqual(len(t1), 3)\n        for orig, now in zip(snapshot, t1):\n            self.assertIs(type(orig), type(now))\n\n\nif __name__ == \"__main__\":\n    unittest.main(verbosity=0)\n```",
+      "usage": {
+        "prompt_tokens": 1864,
+        "completion_tokens": 2851,
+        "total_tokens": 4715,
+        "reasoning_tokens": 1448,
+        "cost_usd": 0.001595781
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 10575,
+    "completion_tokens": 13438,
+    "total_tokens": 24013,
+    "reasoning_tokens": 6710,
+    "cost_usd": 0.00769873
+  },
+  "oracle_usage": {
+    "prompt_tokens": 859,
+    "completion_tokens": 794,
+    "total_tokens": 1653,
+    "reasoning_tokens": 288,
+    "cost_usd": 0.00047807
+  },
+  "total_usage": {
+    "prompt_tokens": 11434,
+    "completion_tokens": 14232,
+    "total_tokens": 25666,
+    "reasoning_tokens": 6998,
+    "cost_usd": 0.0081768
+  },
+  "wall_clock_sec": 70.751,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 1,
+    "total_tests": 6,
+    "pass_rate": 0.1667,
+    "failure_category": "RuntimeError:TypeError",
+    "failed_test_details": [
+      "ERR tests_official.TestCases.test_case_1: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'",
+      "ERR tests_official.TestCases.test_case_2: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'",
+      "ERR tests_official.TestCases.test_case_3: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'",
+      "ERR tests_official.TestCases.test_case_4: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'",
+      "ERR tests_official.TestCases.test_case_5: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'"
+    ],
+    "wall_clock_sec": 0.157,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_empty_input",
+        "passed": true
+      }
+    ]
+  }
+}

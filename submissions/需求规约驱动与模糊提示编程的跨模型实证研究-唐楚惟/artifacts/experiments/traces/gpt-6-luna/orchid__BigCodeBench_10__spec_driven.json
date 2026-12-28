@@ -1,0 +1,292 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_10",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/10",
+  "ambiguity_type": "lexical",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "How should elements of `T1` be converted, must they be integer-convertible, and what should happen for invalid or non-integral values?",
+      "answer": "Elements of `T1` are converted to integers. The specification does not state what happens to invalid or non-integral values."
+    },
+    {
+      "question": "What bounds should `RANGE` define for generated integers, and are the bounds inclusive?",
+      "answer": "The specification does not define bounds for `RANGE` or whether they are inclusive. `RANGE` appears only as a parameter with a default of 100."
+    },
+    {
+      "question": "What should happen when the sum of converted values is zero or negative, so it cannot be the size of a list?",
+      "answer": "The specification does not address this case. It only states that the function raises statistics.StatisticsError if `T1` is empty."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Convert elements of T1 to integers, generate a list of random integers whose size is the sum of those converted values, and return its mean, median, and mode.",
+    "interface_contract": "import numpy as np\nimport itertools\nimport random\nimport statistics\ndef task_func(T1, RANGE=100):\nThe function accepts T1 and optional RANGE, whose default expression is 100, and returns a tuple of mean, median, and mode.",
+    "clarified_decisions": [
+      "Elements of T1 are converted to integers; behavior for invalid or non-integral values is unspecified.",
+      "RANGE is a parameter with default 100; its effect and any generated-integer bounds or inclusivity are unspecified.",
+      "Behavior when the sum of converted values is zero or negative is unspecified."
+    ],
+    "responsibilities": [
+      "Convert T1 elements to integers and use their sum as the generated list size.",
+      "Generate random integers and calculate the generated list's mean, median, and mode.",
+      "Return the statistics as a tuple with float mean and median and integer mode."
+    ],
+    "preconditions": [
+      "T1 is supplied to the function; it may be empty.",
+      "Successful calculation presupposes that conversion succeeds and the sum can be used to produce a list for which the requested statistics are defined."
+    ],
+    "postconditions": [
+      "For a successful call, the returned value is a three-element tuple: mean, median, and mode, in that order.",
+      "The mean and median are floats, and the mode is an integer.",
+      "The statistics are calculated from the generated list, whose size is the sum of the converted T1 elements."
+    ],
+    "invariants": [
+      "The generated list size is determined by the sum of converted T1 values.",
+      "The returned statistics describe the generated list, not T1.",
+      "No particular random-integer bounds or deterministic output are specified."
+    ],
+    "edge_cases": [
+      "An empty T1 must raise statistics.StatisticsError.",
+      "Invalid or non-integral elements have unspecified behavior.",
+      "A zero or negative converted sum has unspecified behavior."
+    ],
+    "error_handling": [
+      "Raise statistics.StatisticsError if T1 is empty."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC-1",
+        "description": "Call the function with empty T1.",
+        "expected_behavior": "The call raises statistics.StatisticsError."
+      },
+      {
+        "id": "AC-2",
+        "description": "Call the function with elements that convert to integers and a sum permitting the requested statistics.",
+        "expected_behavior": "The function generates a list of that summed size and returns a three-element tuple of mean, median, and mode, with float mean and median and integer mode."
+      },
+      {
+        "id": "AC-3",
+        "description": "Consider RANGE, invalid conversions, or a nonpositive converted sum.",
+        "expected_behavior": "No behavior beyond the explicitly specified default RANGE value and empty-T1 exception is stipulated."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Implementation outline\n\nImplement `task_func(T1, RANGE=100)` in these stages:\n\n1. **Materialize and check `T1`.** Convert the input iterable to a list so emptiness is detectable for both sequences and one-shot iterables. If it is empty, raise `statistics.StatisticsError` explicitly, as required.\n2. **Convert and total.** Apply `int(value)` to each element and compute `count = sum(converted_values)`. Do not round, clamp, take an absolute value, or otherwise alter the total.\n3. **Generate the data.** Use a small helper, such as `_generate_random_ints(count, RANGE)`, to generate exactly `count` integer values. Keep random generation isolated so tests can replace it.\n4. **Calculate and return statistics.** Use `statistics.mean`, `statistics.median`, and `statistics.mode` on the generated list, then return `(float(mean), float(median), int(mode))`.\n\n## Traceability\n\n| Requirement / case | Implementation step and guard |\n|---|---|\n| Generated-list size equals the sum of converted `T1` values | Convert every element first; use the resulting integer sum directly as `count`. Generate `count` items—never use the length of `T1` as the size. |\n| Statistics describe the generated list, not `T1` | Pass only the generated list to all three statistics functions. |\n| Empty `T1` raises `statistics.StatisticsError` | Check the materialized input before conversion and explicitly raise that exception. |\n| Successful result is a three-element tuple in mean, median, mode order | Construct and return exactly `(mean, median, mode)` after calculating each from the generated list. |\n| Mean and median are floats; mode is an integer | Explicitly cast the returned mean and median to `float` and mode to `int`. Generated values must be integers. |\n| Random values have no specified bounds or deterministic output | Do not seed the RNG or assert exact values in tests. Isolate generation in a helper. The bounds policy must be chosen and documented as an implementation detail; do not present it as specified behavior. |\n| `RANGE` defaults to `100`; its effect is unspecified | Preserve the signature and default exactly. Keep any chosen use of `RANGE` inside the generation helper; do not infer a required bound, inclusivity rule, or behavior for unusual `RANGE` values. |\n| Invalid or non-integral elements | Use `int(value)` as the conversion operation. Do not add validation or exception translation: conversion failures propagate, and no additional behavior is promised by the spec. |\n| Converted sum is zero or negative | Do not clamp or rewrite the sum. No behavior is contractually required for this case; avoid adding a promised exception or result. A zero-sized generated list cannot yield the requested statistics, and a negative size cannot produce a list. |\n| Large sums and numeric boundaries | Keep `count` as a Python integer; do not convert it to float. Do not impose an arbitrary size cap. Allocation, RNG, or float-conversion failures for impractical or unrepresentable values may propagate; successful calls must still meet the stated return types. |\n| Mode ties | Use `statistics.mode` and its runtime behavior. The spec defines no tie-breaking requirement. |\n\n## Verification plan\n\n- **Empty input:** assert that `task_func([])` raises `statistics.StatisticsError`.\n- **Successful positive total:** replace or mock the generation helper with a deterministic integer-producing helper; assert it is called with a count equal to `sum(int(x) for x in T1)`, and verify the returned tuple’s values and types.\n- **Statistics source:** use test data where statistics of the generated list differ from statistics of `T1`, confirming the generated list is used.\n- **Unspecified behavior:** do not assert exact random values, bounds, invalid-conversion behavior, or results for nonpositive totals. Test `RANGE` only for signature/default compatibility unless an implementation-specific bounds policy is separately approved.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import numpy as np\nimport itertools\nimport random\nimport statistics\n\n\ndef _generate_random_ints(count, RANGE):\n    return [random.randint(0, RANGE) for _ in range(count)]\n\n\ndef task_func(T1, RANGE=100):\n    values = list(T1)\n    if not values:\n        raise statistics.StatisticsError(\"cannot calculate statistics on empty input\")\n\n    count = sum(int(value) for value in values)\n    generated = _generate_random_ints(count, RANGE)\n\n    return (\n        float(statistics.mean(generated)),\n        float(statistics.median(generated)),\n        int(statistics.mode(generated)),\n    )",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.69,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nConvert elements in 'T1' to numbers and create a list of random integers. The size of the list is the sum of the integers in `T1`. Calculate and return the mean, median, and mode of the list.",
+      "response_text": "{\"action\":\"ask\",\"questions\":[\"How should elements of `T1` be converted—must they be integer-convertible, and what should happen for invalid or non-integral values?\",\"What bounds should `RANGE` define for generated integers, and are the bounds inclusive?\",\"What should happen when the sum of converted values is zero or negative, so it cannot be the size of a list?\"]}",
+      "usage": {
+        "prompt_tokens": 269,
+        "completion_tokens": 419,
+        "total_tokens": 688,
+        "reasoning_tokens": 329,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "How should elements of `T1` be converted—must they be integer-convertible, and what should happen for invalid or non-integral values?",
+          "What bounds should `RANGE` define for generated integers, and are the bounds inclusive?",
+          "What should happen when the sum of converted values is zero or negative, so it cannot be the size of a list?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 3.791,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"How should elements of `T1` be converted, must they be integer-convertible, and what should happen for invalid or non-integral values?\", \"answer\": \"Elements of `T1` are converted to integers. The specification does not state what happens to invalid or non-integral values.\"}, {\"question\": \"What bounds should `RANGE` define for generated integers, and are the bounds inclusive?\", \"answer\": \"The specification does not define bounds for `RANGE` or whether they are inclusive. `RANGE` appears only as a parameter with a default of 100.\"}, {\"question\": \"What should happen when the sum of converted values is zero or negative, so it cannot be the size of a list?\", \"answer\": \"The specification does not address this case. It only states that the function raises statistics.StatisticsError if `T1` is empty.\"}]",
+      "usage": {
+        "prompt_tokens": 687,
+        "completion_tokens": 521,
+        "total_tokens": 1208,
+        "reasoning_tokens": 251,
+        "cost_usd": 0.000325908
+      },
+      "structured_output": [
+        {
+          "question": "How should elements of `T1` be converted, must they be integer-convertible, and what should happen for invalid or non-integral values?",
+          "answer": "Elements of `T1` are converted to integers. The specification does not state what happens to invalid or non-integral values."
+        },
+        {
+          "question": "What bounds should `RANGE` define for generated integers, and are the bounds inclusive?",
+          "answer": "The specification does not define bounds for `RANGE` or whether they are inclusive. `RANGE` appears only as a parameter with a default of 100."
+        },
+        {
+          "question": "What should happen when the sum of converted values is zero or negative, so it cannot be the size of a list?",
+          "answer": "The specification does not address this case. It only states that the function raises statistics.StatisticsError if `T1` is empty."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.409,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nConvert elements in 'T1' to numbers and create a list of random integers. The size of the list is the sum of the integers in `T1`. Calculate and return the mean, median, and mode of the list.\nThe function shoul",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Convert elements of T1 to integers, generate a list of random integers whose size is the sum of those converted values, and return its mean, median, and mode.\",\n  \"interface_contract\": \"import numpy as np\\nimport itertools\\nimport random\\nimport statistics\\ndef task_func(T1, RANGE=100):\\nThe function accepts T1 and optional RANGE, whose default expression is 100, and returns a tuple of mean, median, and mode.\",\n  \"clarified_decisions\": [\n    \"Elements of T1 are converted to integers; behavior for invalid or non-integral values is unspecified.\",\n    \"RANGE is a parameter with default 100; its effect and any generated-integer bounds or inclusivity are unspecified.\",\n    \"Behavior when the sum of converted values is zero or negative is unspecified.\"\n  ],\n  \"responsibilities\": [\n    \"Convert T1 elements to integers and use their sum as the generated list size.\",\n    \"Generate random integers and calculate the generated list's mean, median, and mode.\",\n    \"Return the statistics as a tuple with float mean and median and integer mode.\"\n  ],\n  \"preconditions\": [\n    \"T1 is supplied to the function; it may be empty.\",\n    \"Successful calculation presupposes that conversion succeeds and the sum can be used to produce a list for which the requested statistics are defined.\"\n  ],\n  \"postconditions\": [\n    \"For a successful call, the returned value is a three-element tuple: mean, median, and mode, in that order.\",\n    \"The mean and median are floats, and the mode is an integer.\",\n    \"The statistics are calculated from the generated list, whose size is the sum of the converted T1 elements.\"\n  ],\n  \"invariants\": [\n    \"The generated list size is determined by the sum of converted T1 values.\",\n    \"The returned statistics describe the generated list, not T1.\",\n    \"No particular random-integer bounds or deterministic output are specified.\"\n  ],\n  \"edge_cases\": [\n    \"An empty T1 must raise statistics.StatisticsError.\",\n    \"Invalid or non-integral elements have unspecified behavior.\",\n    \"A zero or negative converted sum has unspecified behavior.\"\n  ],\n  \"error_handling\": [\n    \"Raise statistics.StatisticsError if T1 is empty.\"\n  ],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC-1\",\n      \"description\": \"Call the function with empty T1.\",\n      \"expected_behavior\": \"The call raises statistics.StatisticsError.\"\n    },\n    {\n      \"id\": \"AC-2\",\n      \"description\": \"Call the function with elements that convert to integers and a sum permitting the requested statistics.\",\n      \"expected_behavior\": \"The function generates a list of that summed size and returns a three-element tuple of mean, median, and mode, with float mean and median and integer mode.\"\n    },\n    {\n      \"id\": \"AC-3\",\n      \"description\": \"Consider RANGE, invalid conversions, or a nonpositive converted sum.\",\n      \"expected_behavior\": \"No behavior beyond the explicitly specified default RANGE value and empty-T1 exception is stipulated.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 569,
+        "completion_tokens": 1383,
+        "total_tokens": 1952,
+        "reasoning_tokens": 710,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 23.392,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Convert elements of T1 to integers, generate a list of random integers whose size is the sum of those c",
+      "response_text": "# PLAN.md\n\n## Implementation outline\n\nImplement `task_func(T1, RANGE=100)` in these stages:\n\n1. **Materialize and check `T1`.** Convert the input iterable to a list so emptiness is detectable for both sequences and one-shot iterables. If it is empty, raise `statistics.StatisticsError` explicitly, as required.\n2. **Convert and total.** Apply `int(value)` to each element and compute `count = sum(converted_values)`. Do not round, clamp, take an absolute value, or otherwise alter the total.\n3. **Generate the data.** Use a small helper, such as `_generate_random_ints(count, RANGE)`, to generate exactly `count` integer values. Keep random generation isolated so tests can replace it.\n4. **Calculate and return statistics.** Use `statistics.mean`, `statistics.median`, and `statistics.mode` on the generated list, then return `(float(mean), float(median), int(mode))`.\n\n## Traceability\n\n| Requirement / case | Implementation step and guard |\n|---|---|\n| Generated-list size equals the sum of converted `T1` values | Convert every element first; use the resulting integer sum directly as `count`. Generate `count` items—never use the length of `T1` as the size. |\n| Statistics describe the generated list, not `T1` | Pass only the generated list to all three statistics functions. |\n| Empty `T1` raises `statistics.StatisticsError` | Check the materialized input before conversion and explicitly raise that exception. |\n| Successful result is a three-element tuple in mean, median, mode order | Construct and return exactly `(mean, median, mode)` after calculating each from the generated list. |\n| Mean and median are floats; mode is an integer | Explicitly cast the returned mean and median to `float` and mode to `int`. Generated values must be integers. |\n| Random values have no specified bounds or deterministic output | Do not seed the RNG or assert exact values in tests. Isolate generation in a helper. The bounds policy must be chosen and documented as an implementation detail; do not present it as specified behavior. |\n| `RANGE` defaults to `100`; its effect is unspecified | Preserve the signature and default exactly. Keep any chosen use of `RANGE` inside the generation helper; do not infer a required bound, inclusivity rule, or behavior for unusual `RANGE` values. |\n| Invalid or non-integral elements | Use `int(value)` as the conversion operation. Do not add validation or exception translation: conversion failures propagate, and no additional behavior is promised by the spec. |\n| Converted sum is zero or negative | Do not clamp or rewrite the sum. No behavior is contractually required for this case; avoid adding a promised exception or result. A zero-sized generated list cannot yield the requested statistics, and a negative size cannot produce a list. |\n| Large sums and numeric boundaries | Keep `count` as a Python integer; do not convert it to float. Do not impose an arbitrary size cap. Allocation, RNG, or float-conversion failures for impractical or unrepresentable values may propagate; successful calls must still meet the stated return types. |\n| Mode ties | Use `statistics.mode` and its runtime behavior. The spec defines no tie-breaking requirement. |\n\n## Verification plan\n\n- **Empty input:** assert that `task_func([])` raises `statistics.StatisticsError`.\n- **Successful positive total:** replace or mock the generation helper with a deterministic integer-producing helper; assert it is called with a count equal to `sum(int(x) for x in T1)`, and verify the returned tuple’s values and types.\n- **Statistics source:** use test data where statistics of the generated list differ from statistics of `T1`, confirming the generated list is used.\n- **Unspecified behavior:** do not assert exact random values, bounds, invalid-conversion behavior, or results for nonpositive totals. Test `RANGE` only for signature/default compatibility unless an implementation-specific bounds policy is separately approved.",
+      "usage": {
+        "prompt_tokens": 723,
+        "completion_tokens": 2679,
+        "total_tokens": 3402,
+        "reasoning_tokens": 1834,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.948,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport numpy as np\nimport itertools\nimport random\nimport statistics\ndef task_func(T1, RANGE=100):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executabl",
+      "response_text": "```python\nimport numpy as np\nimport itertools\nimport random\nimport statistics\n\n\ndef _generate_random_ints(count, RANGE):\n    return [random.randint(0, RANGE) for _ in range(count)]\n\n\ndef task_func(T1, RANGE=100):\n    values = list(T1)\n    if not values:\n        raise statistics.StatisticsError(\"cannot calculate statistics on empty input\")\n\n    count = sum(int(value) for value in values)\n    generated = _generate_random_ints(count, RANGE)\n\n    return (\n        float(statistics.mean(generated)),\n        float(statistics.median(generated)),\n        int(statistics.mode(generated)),\n    )\n```",
+      "usage": {
+        "prompt_tokens": 1968,
+        "completion_tokens": 462,
+        "total_tokens": 2430,
+        "reasoning_tokens": 321,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.155,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport inspect\nimport statistics\n\nassert inspect.signature(task_func).parameters[\"RANGE\"].default == 100\n\ntry:\n    task_func([])\nexcept statistics.StatisticsError:\n    pass\nelse:\n    raise AssertionError(\"Empty T1 must raise statistics.StatisticsError\")\n\nresult = task_func([\"1\", \"1\"])\nassert isinstance(result, tuple) and len(result) == 3\nmean, median, mode = result\nassert isinstance(mean, float)\nassert isinstance(median, float)\nassert isinstance(mode, int)\n```",
+      "usage": {
+        "prompt_tokens": 778,
+        "completion_tokens": 853,
+        "total_tokens": 1631,
+        "reasoning_tokens": 738,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 4307,
+    "completion_tokens": 5796,
+    "total_tokens": 10103,
+    "reasoning_tokens": 3932,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 687,
+    "completion_tokens": 521,
+    "total_tokens": 1208,
+    "reasoning_tokens": 251,
+    "cost_usd": 0.00032591
+  },
+  "total_usage": {
+    "prompt_tokens": 4994,
+    "completion_tokens": 6317,
+    "total_tokens": 11311,
+    "reasoning_tokens": 4183,
+    "cost_usd": 0.00032591
+  },
+  "wall_clock_sec": 55.681,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 1,
+    "total_tests": 6,
+    "pass_rate": 0.1667,
+    "failure_category": "RuntimeError:TypeError",
+    "failed_test_details": [
+      "ERR tests_official.TestCases.test_case_1: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'",
+      "ERR tests_official.TestCases.test_case_2: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'",
+      "ERR tests_official.TestCases.test_case_3: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'",
+      "ERR tests_official.TestCases.test_case_4: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'",
+      "ERR tests_official.TestCases.test_case_5: TypeError: int() argument must be a string, a bytes-like object or a real number, not 'tuple'"
+    ],
+    "wall_clock_sec": 0.143,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_empty_input",
+        "passed": true
+      }
+    ]
+  }
+}

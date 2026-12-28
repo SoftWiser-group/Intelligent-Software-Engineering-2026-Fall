@@ -1,0 +1,437 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_107_abc393_e",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_107 (abc393_e)",
+  "ambiguity_type": "Behavior,Output Format,Edge Cases",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "For each index i, should the output be the maximum or the minimum GCD achievable by choosing K elements that include A_i?",
+      "answer": "For each i, the task is to find the maximum possible GCD among all selections of K elements that include A_i.",
+      "matched_key_idx": 1,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 1,
+    "key_questions_hit": 1,
+    "hit_sequence": [
+      1
+    ],
+    "tkqr": 0.613147,
+    "ora": 0.292206
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "For every array index, compute the maximum GCD obtainable by selecting exactly K elements, including the element at that index.",
+    "interface_contract": "Read N and K, followed by N integers A_1 through A_N, from stdin. Write N integer results to stdout in index order, separated by whitespace.",
+    "clarified_decisions": [
+      "For each index, return the maximum possible GCD, not the minimum.",
+      "Selections contain K distinct array positions and must include the position being evaluated."
+    ],
+    "responsibilities": [
+      "Compute one result for each index i from 1 through N.",
+      "Consider only selections of exactly K positions that include i.",
+      "Print results in the same order as the input elements, with no extra output."
+    ],
+    "preconditions": [
+      "Input provides integers N and K with 1 <= K <= N <= 1,200,000.",
+      "Input provides exactly N array values, each an integer in the range 1 to 1,000,000.",
+      "The program is invoked as a stdin/stdout CLI script named solution.py."
+    ],
+    "postconditions": [
+      "Exactly N result integers are written, one corresponding to each input position.",
+      "For each i, the result is the maximum GCD over all valid K-position selections containing i.",
+      "Each result is a positive divisor of A_i."
+    ],
+    "invariants": [
+      "Every candidate selection contains exactly K distinct positions, including the current index.",
+      "The GCD of every candidate selection is positive and divides every selected value."
+    ],
+    "edge_cases": [
+      "When K = 1, the result for each index is A_i.",
+      "When K = N, every result is the GCD of the entire array.",
+      "Repeated values are separate selectable elements when they occur at different positions.",
+      "All array values are positive, so no zero or negative-value GCD behavior is needed."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC-1",
+        "description": "Single-element selections",
+        "expected_behavior": "For input N=3, K=1, A=(6,10,15), output the three values 6 10 15 in order."
+      },
+      {
+        "id": "AC-2",
+        "description": "Maximum GCD with required position",
+        "expected_behavior": "For input N=3, K=2, A=(6,10,15), output 3 5 5."
+      },
+      {
+        "id": "AC-3",
+        "description": "Selection of the entire array",
+        "expected_behavior": "For input N=3, K=3, A=(6,10,15), output 1 1 1."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Approach\n\nLet `freq[x]` be the number of input positions whose value is `x`. For each positive divisor `d`, compute the number of positions whose values are divisible by `d`:\n\n`multiple_count[d] = sum(freq[x] for x = d, 2d, 3d, ...)`\n\nA divisor `d` is feasible for an index with value `A[i]` exactly when `d` divides `A[i]` and `multiple_count[d] >= K`. The count includes the current position; therefore at least `K` distinct positions can be selected, including it.\n\nProcess `d` in descending order. For each feasible `d`, assign it to each still-unassigned multiple `x` in the value domain. The first assignment to `x` is its largest feasible divisor. Output that result for every input position.\n\n## Implementation steps and helpers\n\n1. **Parse input**\n   - Use a byte-based integer scanner to avoid building a large list of token strings.\n   - Read `N`, `K`, and exactly `N` values; store values in a compact unsigned array and build `freq`.\n   - Set `M = max(A)`.\n\n2. **Find best divisors**\n   - Allocate a zero-initialized `best` array indexed from `0` to `M`; zero means “unassigned.”\n   - For `d` from `M` down to `1`, sum `freq[d], freq[2d], ...` to obtain `multiple_count[d]`.\n   - If the count is at least `K`, visit those multiples again and set `best[x] = d` only where `best[x] == 0`.\n\n3. **Produce output**\n   - For each stored input value `x`, emit `best[x]`.\n   - Join results with whitespace; write only the result integers, in input order.\n\nExpected work is `O(M log M + N)` and storage is `O(M + N)`, with `M <= 1,000,000`.\n\n## Correctness invariants\n\n- **Exactly `K` distinct positions, including the current one:** `multiple_count[d]` counts array positions, not distinct values. Repeated values therefore contribute once per position. If it is at least `K`, a size-`K` selection of positions divisible by `d` can include any particular position whose value is divisible by `d`.\n- **GCD feasibility:** A selection has GCD at least `d` precisely when all selected values are divisible by `d`. Thus the feasible divisors for a value are exactly its divisors with `multiple_count[d] >= K`; the largest such divisor is the maximum achievable GCD.\n- **Positive GCD and divisibility:** Inputs are positive, and only positive `d` are considered. Every assigned result divides its indexed value and is positive.\n- **Maximum selection:** Descending processing plus “assign only if unassigned” ensures `best[x]` is the largest feasible divisor, not merely a feasible one.\n\n## Edge cases\n\n- `K = 1`: each present value `x` has feasible divisor `x`, so its result is `x`.\n- `K = N`: a divisor is feasible only if it divides every array value; the result for every position is the array-wide GCD.\n- Repeated values remain separate selectable positions through their frequency counts.\n- No zero- or negative-value GCD handling is needed under the input contract.\n\n## Input, type, and boundary guards\n\n- Check `1 <= K <= N <= 1,200,000`, exactly `N` values, and `1 <= A[i] <= 1,000,000` while parsing.\n- Use integer types capable of holding values through `1,000,000` and counts through `1,200,000`; a 32-bit unsigned storage type suffices for these arrays.\n- Keep index `0` reserved as the unassigned sentinel; iterate divisors only from `1` through `M`.\n- Bound each multiples loop by `x <= M` to prevent out-of-range access.\n- The specification defines no invalid-input recovery or error output. For input outside the preconditions, fail fast without writing diagnostics to stdout.\n\n## Acceptance checks\n\n- `N=3, K=1, A=(6,10,15)` → `6 10 15`\n- `N=3, K=2, A=(6,10,15)` → `3 5 5`\n- `N=3, K=3, A=(6,10,15)` → `1 1 1`",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmps10m5wvd/accept_test.py\", line 26, in <module>\n    check(3, 1, [6, 10, 15], [6, 10, 15])\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmps10m5wvd/accept_test.py\", line 13, in check\n    assert result.returncode == 0, (\n           ^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Non-zero exit (1): Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmps10m5wvd/solution.py\", line 54, in <module>\n    chunk.append(str(best_values[x]))\n                     ~~~~~~~~~~~^^^\nIndexError: array index out of range"
+    },
+    {
+      "round": 1,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import sys\nfrom array import array\n\ndata = sys.stdin.buffer.read()\npos = 0\nlength = len(data)\n\ndef read_int():\n    global pos\n    while pos < length and data[pos] <= 32:\n        pos += 1\n    value = 0\n    while pos < length and data[pos] > 32:\n        value = value * 10 + data[pos] - 48\n        pos += 1\n    return value\n\nn = read_int()\nk = read_int()\n\nvalues = array('I')\nfreq = array('I', [0]) * 1_000_001\nmaximum = 0\n\nfor _ in range(n):\n    x = read_int()\n    values.append(x)\n    freq[x] += 1\n    if x > maximum:\n        maximum = x\n\nif k != 1:\n    best = array('I', [0]) * (maximum + 1)\n\n    for d in range(maximum, 0, -1):\n        count = 0\n        for x in range(d, maximum + 1, d):\n            count += freq[x]\n            if count >= k:\n                break\n\n        if count >= k:\n            for x in range(d, maximum + 1, d):\n                if best[x] == 0:\n                    best[x] = d\n\nout = sys.stdout\nchunk = []\n\nfor x in values:\n    result = x if k == 1 else best[x]\n    chunk.append(str(result))\n    if len(chunk) == 65536:\n        out.write(\" \".join(chunk) + \"\\n\")\n        chunk.clear()\n\nif chunk:\n    out.write(\" \".join(chunk) + \"\\n\")",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 2.546,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\":\"ask\",\"question\":\"For each index i, should the output be the maximum or the minimum GCD achievable by choosing K elements that include A_i?\"}",
+      "usage": {
+        "prompt_tokens": 323,
+        "completion_tokens": 115,
+        "total_tokens": 438,
+        "reasoning_tokens": 75,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "For each index i, should the output be the maximum or the minimum GCD achievable by choosing K elements that include A_i?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 9.396,
+      "prompt_excerpt": "For each index i, should the output be the maximum or the minimum GCD achievable by choosing K elements that include A_i?",
+      "response_text": "For each i, the task is to find the maximum possible GCD among all selections of K elements that include A_i.",
+      "usage": {
+        "prompt_tokens": 1096,
+        "completion_tokens": 736,
+        "total_tokens": 1832,
+        "reasoning_tokens": 722,
+        "cost_usd": 0.00047283
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 5.851,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\":\"ready\",\"reason\":\"The maximum GCD is defined for each index, and choosing K elements from the sequence conventionally means choosing K distinct positions, with the required element at index i included. The answers correspond to indices 1 through N; whitespace formatting does not affect their interpretation.\"}",
+      "usage": {
+        "prompt_tokens": 408,
+        "completion_tokens": 531,
+        "total_tokens": 939,
+        "reasoning_tokens": 465,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.546,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nYou are given a sequence A = (A_1, A_2, \\dots, A_N) of length N and a positive integer K. \nFor each i = 1, 2, \\dots, N, solve the following problem:\n- When you choose K elements from A that include A_i, find th",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For every array index, compute the maximum GCD obtainable by selecting exactly K elements, including the element at that index.\",\n  \"interface_contract\": \"Read N and K, followed by N integers A_1 through A_N, from stdin. Write N integer results to stdout in index order, separated by whitespace.\",\n  \"clarified_decisions\": [\n    \"For each index, return the maximum possible GCD, not the minimum.\",\n    \"Selections contain K distinct array positions and must include the position being evaluated.\"\n  ],\n  \"responsibilities\": [\n    \"Compute one result for each index i from 1 through N.\",\n    \"Consider only selections of exactly K positions that include i.\",\n    \"Print results in the same order as the input elements, with no extra output.\"\n  ],\n  \"preconditions\": [\n    \"Input provides integers N and K with 1 <= K <= N <= 1,200,000.\",\n    \"Input provides exactly N array values, each an integer in the range 1 to 1,000,000.\",\n    \"The program is invoked as a stdin/stdout CLI script named solution.py.\"\n  ],\n  \"postconditions\": [\n    \"Exactly N result integers are written, one corresponding to each input position.\",\n    \"For each i, the result is the maximum GCD over all valid K-position selections containing i.\",\n    \"Each result is a positive divisor of A_i.\"\n  ],\n  \"invariants\": [\n    \"Every candidate selection contains exactly K distinct positions, including the current index.\",\n    \"The GCD of every candidate selection is positive and divides every selected value.\"\n  ],\n  \"edge_cases\": [\n    \"When K = 1, the result for each index is A_i.\",\n    \"When K = N, every result is the GCD of the entire array.\",\n    \"Repeated values are separate selectable elements when they occur at different positions.\",\n    \"All array values are positive, so no zero or negative-value GCD behavior is needed.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC-1\",\n      \"description\": \"Single-element selections\",\n      \"expected_behavior\": \"For input N=3, K=1, A=(6,10,15), output the three values 6 10 15 in order.\"\n    },\n    {\n      \"id\": \"AC-2\",\n      \"description\": \"Maximum GCD with required position\",\n      \"expected_behavior\": \"For input N=3, K=2, A=(6,10,15), output 3 5 5.\"\n    },\n    {\n      \"id\": \"AC-3\",\n      \"description\": \"Selection of the entire array\",\n      \"expected_behavior\": \"For input N=3, K=3, A=(6,10,15), output 1 1 1.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 433,
+        "completion_tokens": 1203,
+        "total_tokens": 1636,
+        "reasoning_tokens": 582,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 16.516,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For every array index, compute the maximum GCD obtainable by selecting exactly K elements, including th",
+      "response_text": "# PLAN.md\n\n## Approach\n\nLet `freq[x]` be the number of input positions whose value is `x`. For each positive divisor `d`, compute the number of positions whose values are divisible by `d`:\n\n`multiple_count[d] = sum(freq[x] for x = d, 2d, 3d, ...)`\n\nA divisor `d` is feasible for an index with value `A[i]` exactly when `d` divides `A[i]` and `multiple_count[d] >= K`. The count includes the current position; therefore at least `K` distinct positions can be selected, including it.\n\nProcess `d` in descending order. For each feasible `d`, assign it to each still-unassigned multiple `x` in the value domain. The first assignment to `x` is its largest feasible divisor. Output that result for every input position.\n\n## Implementation steps and helpers\n\n1. **Parse input**\n   - Use a byte-based integer scanner to avoid building a large list of token strings.\n   - Read `N`, `K`, and exactly `N` values; store values in a compact unsigned array and build `freq`.\n   - Set `M = max(A)`.\n\n2. **Find best divisors**\n   - Allocate a zero-initialized `best` array indexed from `0` to `M`; zero means “unassigned.”\n   - For `d` from `M` down to `1`, sum `freq[d], freq[2d], ...` to obtain `multiple_count[d]`.\n   - If the count is at least `K`, visit those multiples again and set `best[x] = d` only where `best[x] == 0`.\n\n3. **Produce output**\n   - For each stored input value `x`, emit `best[x]`.\n   - Join results with whitespace; write only the result integers, in input order.\n\nExpected work is `O(M log M + N)` and storage is `O(M + N)`, with `M <= 1,000,000`.\n\n## Correctness invariants\n\n- **Exactly `K` distinct positions, including the current one:** `multiple_count[d]` counts array positions, not distinct values. Repeated values therefore contribute once per position. If it is at least `K`, a size-`K` selection of positions divisible by `d` can include any particular position whose value is divisible by `d`.\n- **GCD feasibility:** A selection has GCD at least `d` precisely when all selected values are divisible by `d`. Thus the feasible divisors for a value are exactly its divisors with `multiple_count[d] >= K`; the largest such divisor is the maximum achievable GCD.\n- **Positive GCD and divisibility:** Inputs are positive, and only positive `d` are considered. Every assigned result divides its indexed value and is positive.\n- **Maximum selection:** Descending processing plus “assign only if unassigned” ensures `best[x]` is the largest feasible divisor, not merely a feasible one.\n\n## Edge cases\n\n- `K = 1`: each present value `x` has feasible divisor `x`, so its result is `x`.\n- `K = N`: a divisor is feasible only if it divides every array value; the result for every position is the array-wide GCD.\n- Repeated values remain separate selectable positions through their frequency counts.\n- No zero- or negative-value GCD handling is needed under the input contract.\n\n## Input, type, and boundary guards\n\n- Check `1 <= K <= N <= 1,200,000`, exactly `N` values, and `1 <= A[i] <= 1,000,000` while parsing.\n- Use integer types capable of holding values through `1,000,000` and counts through `1,200,000`; a 32-bit unsigned storage type suffices for these arrays.\n- Keep index `0` reserved as the unassigned sentinel; iterate divisors only from `1` through `M`.\n- Bound each multiples loop by `x <= M` to prevent out-of-range access.\n- The specification defines no invalid-input recovery or error output. For input outside the preconditions, fail fast without writing diagnostics to stdout.\n\n## Acceptance checks\n\n- `N=3, K=1, A=(6,10,15)` → `6 10 15`\n- `N=3, K=2, A=(6,10,15)` → `3 5 5`\n- `N=3, K=3, A=(6,10,15)` → `1 1 1`",
+      "usage": {
+        "prompt_tokens": 671,
+        "completion_tokens": 2062,
+        "total_tokens": 2733,
+        "reasoning_tokens": 1097,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.89,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nYou are given a sequence A = (A_1, A_2, \\dots, A_N) of length N and a positive integer K. \nFor each i = 1, 2, \\dots, N",
+      "response_text": "```python\nimport sys\nfrom array import array\n\ndata = sys.stdin.buffer.read()\npos = 0\nlength = len(data)\n\ndef read_int():\n    global pos\n    while pos < length and data[pos] <= 32:\n        pos += 1\n    value = 0\n    while pos < length and data[pos] > 32:\n        value = value * 10 + data[pos] - 48\n        pos += 1\n    return value\n\nn = read_int()\nk = read_int()\n\nvalues = array('I')\nfreq = array('I', [0]) * 1_000_001\nmaximum = 0\n\nfor _ in range(n):\n    x = read_int()\n    values.append(x)\n    freq[x] += 1\n    if x > maximum:\n        maximum = x\n\nif k == 1:\n    best_values = values\nelse:\n    best = array('I', [0]) * (maximum + 1)\n\n    for d in range(maximum, 0, -1):\n        count = 0\n        for x in range(d, maximum + 1, d):\n            count += freq[x]\n            if count >= k:\n                break\n\n        if count >= k:\n            for x in range(d, maximum + 1, d):\n                if best[x] == 0:\n                    best[x] = d\n\n    best_values = best\n\nout = sys.stdout\nchunk = []\nfor i, x in enumerate(values, 1):\n    chunk.append(str(best_values[x]))\n    if len(chunk) == 65536:\n        out.write(\" \".join(chunk) + \"\\n\")\n        chunk.clear()\n\nif chunk:\n    out.write(\" \".join(chunk))\n    out.write(\"\\n\")\n```",
+      "usage": {
+        "prompt_tokens": 1871,
+        "completion_tokens": 1394,
+        "total_tokens": 3265,
+        "reasoning_tokens": 1022,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.779,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport subprocess\nimport sys\n\n\ndef check(n, k, values, expected):\n    data = f\"{n} {k}\\n{' '.join(map(str, values))}\\n\"\n    result = subprocess.run(\n        [sys.executable, \"solution.py\"],\n        input=data,\n        text=True,\n        capture_output=True,\n    )\n    assert result.returncode == 0, (\n        f\"Non-zero exit ({result.returncode}): {result.stderr}\"\n    )\n\n    tokens = result.stdout.split()\n    assert all(token.lstrip(\"+-\").isdigit() for token in tokens), (\n        f\"Output contains a non-integer token: {result.stdout!r}\"\n    )\n    actual = list(map(int, tokens))\n    assert actual == expected, f\"Expected {expected}, got {actual}\"\n\n\n# Acceptance criteria\ncheck(3, 1, [6, 10, 15], [6, 10, 15])\ncheck(3, 2, [6, 10, 15], [3, 5, 5])\ncheck(3, 3, [6, 10, 15], [1, 1, 1])\n\n# Edge and boundary cases\ncheck(1, 1, [1_000_000], [1_000_000])\ncheck(4, 3, [6, 6, 10, 15], [3, 3, 2, 3])  # Repeated positions are distinct.\ncheck(4, 2, [12, 12, 18, 25], [12, 12, 6, 1])\ncheck(4, 4, [12, 18, 24, 30], [6, 6, 6, 6])\n```",
+      "usage": {
+        "prompt_tokens": 727,
+        "completion_tokens": 1453,
+        "total_tokens": 2180,
+        "reasoning_tokens": 1070,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.352,
+      "prompt_excerpt": "Stage 5 Repair (Round 1/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For every array index, compute the maximum GCD obtainable by selecting exactly K elements, including the element at that index.\",\n  \"interface_contract\": \"Read N and K, followed by N integers A_1 through A_N, from stdin. Write N integer result",
+      "response_text": "```python\nimport sys\nfrom array import array\n\ndata = sys.stdin.buffer.read()\npos = 0\nlength = len(data)\n\ndef read_int():\n    global pos\n    while pos < length and data[pos] <= 32:\n        pos += 1\n    value = 0\n    while pos < length and data[pos] > 32:\n        value = value * 10 + data[pos] - 48\n        pos += 1\n    return value\n\nn = read_int()\nk = read_int()\n\nvalues = array('I')\nfreq = array('I', [0]) * 1_000_001\nmaximum = 0\n\nfor _ in range(n):\n    x = read_int()\n    values.append(x)\n    freq[x] += 1\n    if x > maximum:\n        maximum = x\n\nif k != 1:\n    best = array('I', [0]) * (maximum + 1)\n\n    for d in range(maximum, 0, -1):\n        count = 0\n        for x in range(d, maximum + 1, d):\n            count += freq[x]\n            if count >= k:\n                break\n\n        if count >= k:\n            for x in range(d, maximum + 1, d):\n                if best[x] == 0:\n                    best[x] = d\n\nout = sys.stdout\nchunk = []\n\nfor x in values:\n    result = x if k == 1 else best[x]\n    chunk.append(str(result))\n    if len(chunk) == 65536:\n        out.write(\" \".join(chunk) + \"\\n\")\n        chunk.clear()\n\nif chunk:\n    out.write(\" \".join(chunk) + \"\\n\")\n```",
+      "usage": {
+        "prompt_tokens": 1302,
+        "completion_tokens": 809,
+        "total_tokens": 2111,
+        "reasoning_tokens": 448,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 5735,
+    "completion_tokens": 7567,
+    "total_tokens": 13302,
+    "reasoning_tokens": 4759,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1096,
+    "completion_tokens": 736,
+    "total_tokens": 1832,
+    "reasoning_tokens": 722,
+    "cost_usd": 0.00047283
+  },
+  "total_usage": {
+    "prompt_tokens": 6831,
+    "completion_tokens": 8303,
+    "total_tokens": 15134,
+    "reasoning_tokens": 5481,
+    "cost_usd": 0.00047283
+  },
+  "wall_clock_sec": 84.366,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 11.284,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

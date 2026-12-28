@@ -1,0 +1,383 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_138_abc394_f",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_138 (abc394_f)",
+  "ambiguity_type": "Terminology,Output Format,Collection Semantics",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 0,
+    "key_questions_hit": 0,
+    "hit_sequence": [],
+    "tkqr": 0.0,
+    "ora": 0.062777
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Given an undirected tree T with N vertices, determine whether any subgraph of T is an alkane (a tree where every vertex has degree 1 or 4), and if so, output the maximum number of vertices in such a subgraph; otherwise output -1.",
+    "interface_contract": "stdin/stdout CLI script `solution.py`. Input format: first line N; then N-1 lines each with 'A_i B_i' (1-indexed vertices of an undirected edge). Output: a single integer — the maximum vertex count of an alkane subgraph, or -1 if none exists. No extra output, no prompts.",
+    "clarified_decisions": [
+      "No additional clarifications were requested; the original statement is authoritative.",
+      "A subgraph of T means a connected subgraph that is itself a tree (an alkane must be a tree), formed by choosing a subset of vertices and a subset of edges of T.",
+      "N=1 has no edges; a single vertex has degree 0, which is neither 1 nor 4, so the answer is -1."
+    ],
+    "responsibilities": [
+      "Parse N and the N-1 edges from standard input.",
+      "Determine, via tree DP, whether an alkane subgraph exists and compute the maximum number of vertices over all alkane subgraphs.",
+      "Print the computed maximum, or -1 if no alkane subgraph exists, to standard output."
+    ],
+    "preconditions": [
+      "1 <= N <= 2*10^5.",
+      "1 <= A_i, B_i <= N for all edges.",
+      "The given edges form a single undirected tree on N vertices (connected, acyclic, exactly N-1 edges).",
+      "All input values are integers."
+    ],
+    "postconditions": [
+      "Exactly one integer is printed to stdout followed by a newline.",
+      "If the printed value is not -1, it equals the maximum number of vertices over all subgraphs of T that are alkanes.",
+      "If the printed value is -1, no subgraph of T is an alkane."
+    ],
+    "invariants": [
+      "The DP state at each vertex v considers whether v has degree 1 or degree 4 within the chosen subgraph, aggregating over children of v in a rooted version of T.",
+      "A vertex chosen with degree 4 in the subgraph must have exactly 4 chosen neighbors; a vertex chosen with degree 1 must have exactly 1 chosen neighbor.",
+      "The chosen subgraph is always a connected tree, so vertex count = (chosen edges) + 1.",
+      "The algorithm runs in O(N) time (or O(N log N)) and O(N) memory, suitable for N up to 2*10^5."
+    ],
+    "edge_cases": [
+      "N = 1: no edges, single vertex has degree 0, output -1.",
+      "N = 2: the only possible subgraph is the single edge (both endpoints degree 1), which is an alkane; output 2.",
+      "Star graphs: a center with k leaves is an alkane iff k = 4 (center degree 4, leaves degree 1), giving 5 vertices; otherwise smaller alkanes may exist (e.g., any single edge gives 2).",
+      "Path graphs: any single edge is an alkane (2 vertices); longer paths fail since internal vertices have degree 2.",
+      "Deep recursion risk: use iterative DFS or increased recursion limit to avoid stack overflow on path-like trees with N = 2*10^5."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Basic alkane exists (e.g., a star with 4 leaves).",
+        "expected_behavior": "For N=5 with edges forming a star centered at one vertex, output 5."
+      },
+      {
+        "id": "AC2",
+        "description": "No alkane subgraph exists.",
+        "expected_behavior": "For N=1 (single vertex, no edges), output -1."
+      },
+      {
+        "id": "AC3",
+        "description": "Single edge tree.",
+        "expected_behavior": "For N=2 with one edge, output 2 (both vertices have degree 1)."
+      },
+      {
+        "id": "AC4",
+        "description": "Maximum is taken over all alkane subgraphs, not necessarily spanning.",
+        "expected_behavior": "If T contains a large alkane subgraph plus extra pendant structure, the output equals the largest alkane subgraph's vertex count, ignoring vertices/edges not part of it."
+      },
+      {
+        "id": "AC5",
+        "description": "Performance on maximum-size input.",
+        "expected_behavior": "For N = 2*10^5 (e.g., a long path or large random tree), the program completes within typical time limits using an O(N) tree DP with iterative traversal."
+      },
+      {
+        "id": "AC6",
+        "description": "Output format.",
+        "expected_behavior": "Exactly one integer is printed to stdout with no additional text."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan: Maximum Alkane Subgraph of a Tree\n\n## 1. Algorithm Selection\n\nTree DP on a rooted version of T, computed with an **iterative** post-order traversal.\n\n**Key structural fact:** any connected subgraph of T is a subtree; if it is an alkane, it has a unique *topmost* vertex `v` (closest to the root) whose parent-edge is not used. So the answer is:\n\n```\nanswer = max over all v, over d ∈ {1, 4} of f[v][d]\n```\n\n**DP definition (maps directly to invariant \"DP state considers degree 1 or 4\"):**\n\n- `f[v][k]` for `k ∈ {0,1,3,4}` = max vertex count of a connected subgraph lying inside `v`'s rooted subtree, containing `v`, where `v` has **exactly k chosen children** (parent edge of `v` not counted).\n- A chosen child `u` is connected to `v`, so `u`'s subgraph degree = (its own chosen children) + 1 (parent edge) must be 1 or 4 ⇒ `u` may have **0 or 3** chosen children. Define:\n\n```\ng[u] = max(f[u][0], f[u][3])        # best \"child hanging below u\" value\nf[v][0] = 1\nf[v][k] = 1 + (sum of k largest g[u] over children u of v)   for k ∈ {1,3,4}\n          (0 / impossible if v has fewer than k children)\n```\n\nChoosing the k largest `g[u]` is optimal because `f[v][k] = 1 + Σ` and every `g[u] ≥ 1`.\n\n**Answer extraction (maps to invariant \"connected tree ⇒ vertices = edges + 1\" and AC4):**\n- `f[v][1]`: `v` topmost, degree 1 (one child, no parent) — valid alkane.\n- `f[v][4]`: `v` topmost, degree 4 (four children, no parent) — valid alkane.\n- Vertex count is stored directly; no separate edge counting needed.\n- Non-spanning optima (AC4) are handled automatically: unchosen branches simply contribute nothing.\n\n**Sanity invariant:** every tree with N ≥ 2 contains an edge, and a single edge is an alkane ⇒ answer ≥ 2 whenever N ≥ 2; `-1` occurs **only** for N = 1. Use this as a self-check in testing.\n\n## 2. Spec → Implementation Mapping\n\n| Spec item | Concrete step |\n|---|---|\n| Parse N, N−1 edges (interface contract) | `data = sys.stdin.buffer.read().split()`; `n = int(data[0])`; edge tokens `data[1 : 1+2*(n-1)]` |\n| Invariant: DP over rooted tree, degree 1/4 | Arrays `f1, f3, f4, g` indexed 1..N (`f0 ≡ 1`, constant) |\n| Invariant: degree-4 vertex has exactly 4 chosen neighbors | `f4[v]` requires exactly 4 children; `f3[v]` covers \"4th neighbor is the parent\" |\n| Invariant: degree-1 vertex has exactly 1 chosen neighbor | `f1[v] = 1 + largest g[child]`; `f0[v] = 1` covers \"1st neighbor is the parent\" |\n| Invariant: connectivity / count = edges + 1 | DP only extends through chosen child edges; count stored directly |\n| Invariant: O(N) time / memory | Each vertex processed once; per-vertex top-4 selection is O(deg(v)); total O(N) |\n| Edge case: N = 1 | No children anywhere ⇒ `f1 = f4 = 0` ⇒ print `-1` (early return also acceptable) |\n| Edge case: N = 2 | `f1[root] = 1 + g[child] = 2` |\n| Edge case: star graphs | Center as root: `f4[center] = 5` iff exactly 4 leaves; center as leaf's child: `f3[center] = 4`, `f1[leaf] = 5`; k ≠ 4 degrades gracefully to smaller alkanes (e.g., 2) |\n| Edge case: path graphs | Internal vertices can only reach `f2` (never queried); only `f1 = 2` candidates survive ⇒ output 2 |\n| Edge case: deep recursion | **Iterative DFS only** (explicit stack); do not rely on `sys.setrecursionlimit` |\n| Postcondition: single integer + newline | `print(ans)` — exactly one line, no prompts |\n| Error handling: none required | Preconditions guarantee a valid tree; no validation branches (keeps hot loop fast) |\n\n## 3. Implementation Steps (pseudocode)\n\n```python\nimport sys\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    n = int(data[0])\n    if n == 1:\n        sys.stdout.write(\"-1\\n\")\n        return\n\n    # --- Build CSR adjacency (memory-lean for N = 2e5) ---\n    m = n - 1\n    deg = [0] * (n + 1)\n    edges = data[1:1 + 2 * m]\n    for t in edges:                  # count degrees\n        deg[int(t)] += 1\n    start = [0] * (n + 2)            # prefix sums -> CSR offsets\n    for v in range(1, n + 1):\n        start[v + 1] = start[v] + deg[v]\n    adj = [0] * (2 * m)\n    pos = start[1:n+1].copy()        # fill positions... (standard CSR fill)\n    it = iter(edges)\n    for a in it:\n        b = next(it)\n        a_i, b_i = int(a), int(b)    # (hoist conversions; fill both directions)\n        adj[pos[a_i]] = b_i; pos[a_i] += 1\n        adj[pos[b_i]] = a_i; pos[b_i] += 1\n\n    # --- Iterative DFS from vertex 1: parent[] and preorder order[] ---\n    parent = [0] * (n + 1)\n    parent[1] = -1\n    order = []\n    stack = [1]\n    while stack:\n        v = stack.pop()\n        order.append(v)\n        for i in range(start[v], start[v + 1]):\n            u = adj[i]\n            if u != parent[v]:\n                parent[u] = v\n                stack.append(u)\n\n    # --- Post-order DP (reverse preorder) ---\n    f1 = [0] * (n + 1); f3 = [0] * (n + 1); f4 = [0] * (n + 1)\n    g = [0] * (n + 1)\n    ans = 0\n    for v in reversed(order):\n        top = []                              # keep ≤ 4 largest child g-values\n        for i in range(start[v], start[v + 1]):\n            u = adj[i]\n            if u != parent[v]:\n                gu = g[u]\n                # insert gu into `top`, evicting smallest when len > 4\n                if len(top) < 4:\n                    top.append(gu)\n                elif gu > min(top):\n                    top[top.index(min(top))] = gu\n        top.sort(reverse=True)\n        s = [0, 0, 0, 0]\n        acc = 0\n        for i, val in enumerate(top):\n            acc += val; s[i] = acc\n        if len(top) >= 1: f1[v] = 1 + s[0]\n        if len(top) >= 3: f3[v] = 1 + s[2]\n        if len(top) >= 4: f4[v] = 1 + s[3]\n        g[v] = f3[v] if f3[v] > 1 else 1      # g = max(f0=1, f3)\n        if f1[v] > ans: ans = f1[v]\n        if f4[v] > ans: ans = f4[v]\n\n    sys.stdout.write(f\"{ans if ans > 0 else -1}\\n\")\n\nmain()\n```\n\n## 4. Numerical / Type Boundary Guards\n\n| Guard | Rationale |\n|---|---|\n| `0` sentinel for impossible DP states | Real `f1/f4 ≥ 2`, `g ≥ 1`, so `0` is never confusable with a valid value |\n| Final output guard `ans if ans > 0 else -1` | Prevents printing `0` when no state was achievable (N = 1 path through general code) |\n| Arrays sized `n + 1`, vertices used as-is (1-indexed) | Matches input contract; no offset bugs |\n| `parent[1] = -1` (not a vertex id) | Root's parent check `u != parent[v]` never falsely skips a real neighbor |\n| Token slice `data[1 : 1+2*(n-1)]` | Correctly yields zero edge tokens when N = 1 |\n| Python ints for counts | Answer ≤ N = 2·10⁵ — no overflow concerns; avoid floats entirely |\n| Iterative DFS, no recursion | Path of 2·10⁵ vertices must not hit Python's recursion limit |\n| CSR adjacency + buffer I/O | Keeps constant factors low for AC5 (N = 2·10⁵) |\n\n## 5. Correctness Checkpoints (per invariant)\n\n1. **Degree exactness:** a non-topmost subgraph vertex `u` contributes via `g[u]`, which forces its total degree (children + parent edge) to be 0+1=1 or 3+1=4 — never 2 or ≥5. The topmost vertex contributes via `f1`/`f4` (degree 1 or 4, no parent edge). No vertex can end up with an invalid degree.\n2. **Connectivity:** every DP extension attaches whole child subgraphs via a real edge; the subgraph is always connected and acyclic (subtree of T).\n3. **Completeness:** every alkane subgraph, viewed from its topmost vertex `v`, is exactly counted by `f[v][deg(v)]`, so the max over all `v, d ∈ {1,4}` is the true maximum (AC4).\n4. **Complexity:** each edge examined O(1) times in DFS + O(1) in DP; top-4 maintenance is O(deg(v)); total O(N) time, O(N) memory (AC5).\n\n## 6. Test Plan (mapped to acceptance criteria)\n\n| Test | Input shape | Expected | AC |\n|---|---|---|---|\n| Star, center + 4 leaves (N=5) | `1-2,1-3,1-4,1-5` | `5` | AC1 |\n| Single vertex (N=1) | no edges | `-1` | AC2 |\n| Single edge (N=2) | `1-2` | `2` | AC3 |\n| Large alkane + pendant junk | star(4 leaves) with extra leaves/paths hanging off | still `5` (or larger if structure allows) | AC4 |\n| Path of 2·10⁵ vertices | `i — i+1` | `2`, fast | AC5, edge case |\n| Random tree 2·10⁵ | generated | completes in time; single line out | AC5, AC6 |\n| Star with 5 leaves (N=6) | center + 5 leaves | `5` (drop one leaf) | edge case |\n| Two 4-leaf stars joined by an edge (N=10) | A—B, 3 spare leaves each side of the bridge | `8` (A: 3 leaves + B; B: 3 leaves + A) | AC4 |\n| Caterpillar / broom mixes | various | cross-check | robustness |\n| Brute-force cross-check | all trees N ≤ 10 (or random small trees): enumerate vertex+edge subsets, verify alkane, take max | matches DP on every case | full correctness |\n\n**Output-format check (AC6):** capture stdout for every test; assert exactly one line matching `^-?\\d+\\n$`.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "PASS AC1 star4: output = 5\nPASS AC2 single vertex: output = -1\nPASS AC3 single edge: output = 2\nPASS edge path3: output = 2\nPASS edge star3: output = 2\nPASS AC4 two joined stars: output = 8\nPASS AC5 large path: output = 2\nINFO large path (N=200000) completed in 0.16s\nPASS AC5 large star: output = 5\nINFO large star (N=200000) completed in 0.14s\nAll acceptance tests passed."
+    }
+  ],
+  "final_code": "import sys\n\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    n = int(data[0])\n    if n <= 1:\n        # Single vertex has degree 0 -> not an alkane.\n        sys.stdout.write(\"-1\\n\")\n        return\n\n    m = n - 1\n    vals = list(map(int, data[1:1 + 2 * m]))\n\n    # --- Build CSR adjacency (memory-lean for N = 2e5) ---\n    deg = [0] * (n + 1)\n    for x in vals:\n        deg[x] += 1\n\n    start = [0] * (n + 2)\n    for v in range(1, n + 1):\n        start[v + 1] = start[v] + deg[v]\n\n    adj = [0] * (2 * m)\n    pos = start[:]  # pos[v] = current fill position for vertex v\n    it = iter(vals)\n    for a in it:\n        b = next(it)\n        adj[pos[a]] = b\n        pos[a] += 1\n        adj[pos[b]] = a\n        pos[b] += 1\n\n    # --- Iterative DFS from vertex 1: parent[] and preorder order[] ---\n    parent = [0] * (n + 1)\n    parent[1] = -1  # sentinel, never a real vertex id\n    order = []\n    stack = [1]\n    while stack:\n        v = stack.pop()\n        order.append(v)\n        pv = parent[v]\n        for i in range(start[v], start[v + 1]):\n            u = adj[i]\n            if u != pv:\n                parent[u] = v\n                stack.append(u)\n\n    # --- Post-order DP (reverse preorder) ---\n    # f1[v]: v topmost with exactly 1 chosen child (degree 1)\n    # f3[v]: v has exactly 3 chosen children (degree 4 if parent edge used)\n    # f4[v]: v topmost with exactly 4 chosen children (degree 4)\n    # g[v] = max(f0=1, f3[v]): best value of u as a chosen child of its parent\n    f1 = [0] * (n + 1)\n    f3 = [0] * (n + 1)\n    f4 = [0] * (n + 1)\n    g = [0] * (n + 1)\n    ans = 0\n    for v in reversed(order):\n        pv = parent[v]\n        top = []  # keep up to 4 largest child g-values\n        for i in range(start[v], start[v + 1]):\n            u = adj[i]\n            if u != pv:\n                gu = g[u]\n                if len(top) < 4:\n                    top.append(gu)\n                elif gu > min(top):\n                    top[top.index(min(top))] = gu\n        top.sort(reverse=True)\n        acc = 0\n        s = []\n        for val in top:\n            acc += val\n            s.append(acc)\n        if len(top) >= 1:\n            f1[v] = 1 + s[0]\n        if len(top) >= 3:\n            f3[v] = 1 + s[2]\n        if len(top) >= 4:\n            f4[v] = 1 + s[3]\n        # g[v] = max(f0[v]=1, f3[v]); f3 is 0 (impossible) or >= 4\n        g[v] = f3[v] if f3[v] > 1 else 1\n        if f1[v] > ans:\n            ans = f1[v]\n        if f4[v] > ans:\n            ans = f4[v]\n\n    sys.stdout.write(f\"{ans if ans > 0 else -1}\\n\")\n\n\nmain()",
+  "turns": [
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 22.177,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 391,
+        "completion_tokens": 4096,
+        "total_tokens": 4487,
+        "reasoning_tokens": 4096,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "parse_error",
+        "parse_error": "Could not parse valid JSON object from model output"
+      },
+      "error": "Could not parse valid JSON object from model output",
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 13.076,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge connecting vertices A_i and B_i.\nA graph is defined to be an alkane if and only if it satisfies ",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given an undirected tree T with N vertices, determine whether any subgraph of T is an alkane (a tree where every vertex has degree 1 or 4), and if so, output the maximum number of vertices in such a subgraph; otherwise output -1.\",\n  \"interface_contract\": \"stdin/stdout CLI script `solution.py`. Input format: first line N; then N-1 lines each with 'A_i B_i' (1-indexed vertices of an undirected edge). Output: a single integer — the maximum vertex count of an alkane subgraph, or -1 if none exists. No extra output, no prompts.\",\n  \"clarified_decisions\": [\n    \"No additional clarifications were requested; the original statement is authoritative.\",\n    \"A subgraph of T means a connected subgraph that is itself a tree (an alkane must be a tree), formed by choosing a subset of vertices and a subset of edges of T.\",\n    \"N=1 has no edges; a single vertex has degree 0, which is neither 1 nor 4, so the answer is -1.\"\n  ],\n  \"responsibilities\": [\n    \"Parse N and the N-1 edges from standard input.\",\n    \"Determine, via tree DP, whether an alkane subgraph exists and compute the maximum number of vertices over all alkane subgraphs.\",\n    \"Print the computed maximum, or -1 if no alkane subgraph exists, to standard output.\"\n  ],\n  \"preconditions\": [\n    \"1 <= N <= 2*10^5.\",\n    \"1 <= A_i, B_i <= N for all edges.\",\n    \"The given edges form a single undirected tree on N vertices (connected, acyclic, exactly N-1 edges).\",\n    \"All input values are integers.\"\n  ],\n  \"postconditions\": [\n    \"Exactly one integer is printed to stdout followed by a newline.\",\n    \"If the printed value is not -1, it equals the maximum number of vertices over all subgraphs of T that are alkanes.\",\n    \"If the printed value is -1, no subgraph of T is an alkane.\"\n  ],\n  \"invariants\": [\n    \"The DP state at each vertex v considers whether v has degree 1 or degree 4 within the chosen subgraph, aggregating over children of v in a rooted version of T.\",\n    \"A vertex chosen with degree 4 in the subgraph must have exactly 4 chosen neighbors; a vertex chosen with degree 1 must have exactly 1 chosen neighbor.\",\n    \"The chosen subgraph is always a connected tree, so vertex count = (chosen edges) + 1.\",\n    \"The algorithm runs in O(N) time (or O(N log N)) and O(N) memory, suitable for N up to 2*10^5.\"\n  ],\n  \"edge_cases\": [\n    \"N = 1: no edges, single vertex has degree 0, output -1.\",\n    \"N = 2: the only possible subgraph is the single edge (both endpoints degree 1), which is an alkane; output 2.\",\n    \"Star graphs: a center with k leaves is an alkane iff k = 4 (center degree 4, leaves degree 1), giving 5 vertices; otherwise smaller alkanes may exist (e.g., any single edge gives 2).\",\n    \"Path graphs: any single edge is an alkane (2 vertices); longer paths fail since internal vertices have degree 2.\",\n    \"Deep recursion risk: use iterative DFS or increased recursion limit to avoid stack overflow on path-like trees with N = 2*10^5.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Basic alkane exists (e.g., a star with 4 leaves).\",\n      \"expected_behavior\": \"For N=5 with edges forming a star centered at one vertex, output 5.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"No alkane subgraph exists.\",\n      \"expected_behavior\": \"For N=1 (single vertex, no edges), output -1.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Single edge tree.\",\n      \"expected_behavior\": \"For N=2 with one edge, output 2 (both vertices have degree 1).\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Maximum is taken over all alkane subgraphs, not necessarily spanning.\",\n      \"expected_behavior\": \"If T contains a large alkane subgraph plus extra pendant structure, the output equals the largest alkane subgraph's vertex count, ignoring vertices/edges not part of it.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Performance on maximum-size input.\",\n      \"expected_behavior\": \"For N = 2*10^5 (e.g., a long path or large random tree), the program completes within typical time limits using an O(N) tree DP with iterative traversal.\"\n    },\n    {\n      \"id\": \"AC6\",\n      \"description\": \"Output format.\",\n      \"expected_behavior\": \"Exactly one integer is printed to stdout with no additional text.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 453,
+        "completion_tokens": 1134,
+        "total_tokens": 1587,
+        "reasoning_tokens": 5,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 71.227,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given an undirected tree T with N vertices, determine whether any subgraph of T is an alkane (a tree wh",
+      "response_text": "# PLAN.md — Implementation Plan: Maximum Alkane Subgraph of a Tree\n\n## 1. Algorithm Selection\n\nTree DP on a rooted version of T, computed with an **iterative** post-order traversal.\n\n**Key structural fact:** any connected subgraph of T is a subtree; if it is an alkane, it has a unique *topmost* vertex `v` (closest to the root) whose parent-edge is not used. So the answer is:\n\n```\nanswer = max over all v, over d ∈ {1, 4} of f[v][d]\n```\n\n**DP definition (maps directly to invariant \"DP state considers degree 1 or 4\"):**\n\n- `f[v][k]` for `k ∈ {0,1,3,4}` = max vertex count of a connected subgraph lying inside `v`'s rooted subtree, containing `v`, where `v` has **exactly k chosen children** (parent edge of `v` not counted).\n- A chosen child `u` is connected to `v`, so `u`'s subgraph degree = (its own chosen children) + 1 (parent edge) must be 1 or 4 ⇒ `u` may have **0 or 3** chosen children. Define:\n\n```\ng[u] = max(f[u][0], f[u][3])        # best \"child hanging below u\" value\nf[v][0] = 1\nf[v][k] = 1 + (sum of k largest g[u] over children u of v)   for k ∈ {1,3,4}\n          (0 / impossible if v has fewer than k children)\n```\n\nChoosing the k largest `g[u]` is optimal because `f[v][k] = 1 + Σ` and every `g[u] ≥ 1`.\n\n**Answer extraction (maps to invariant \"connected tree ⇒ vertices = edges + 1\" and AC4):**\n- `f[v][1]`: `v` topmost, degree 1 (one child, no parent) — valid alkane.\n- `f[v][4]`: `v` topmost, degree 4 (four children, no parent) — valid alkane.\n- Vertex count is stored directly; no separate edge counting needed.\n- Non-spanning optima (AC4) are handled automatically: unchosen branches simply contribute nothing.\n\n**Sanity invariant:** every tree with N ≥ 2 contains an edge, and a single edge is an alkane ⇒ answer ≥ 2 whenever N ≥ 2; `-1` occurs **only** for N = 1. Use this as a self-check in testing.\n\n## 2. Spec → Implementation Mapping\n\n| Spec item | Concrete step |\n|---|---|\n| Parse N, N−1 edges (interface contract) | `data = sys.stdin.buffer.read().split()`; `n = int(data[0])`; edge tokens `data[1 : 1+2*(n-1)]` |\n| Invariant: DP over rooted tree, degree 1/4 | Arrays `f1, f3, f4, g` indexed 1..N (`f0 ≡ 1`, constant) |\n| Invariant: degree-4 vertex has exactly 4 chosen neighbors | `f4[v]` requires exactly 4 children; `f3[v]` covers \"4th neighbor is the parent\" |\n| Invariant: degree-1 vertex has exactly 1 chosen neighbor | `f1[v] = 1 + largest g[child]`; `f0[v] = 1` covers \"1st neighbor is the parent\" |\n| Invariant: connectivity / count = edges + 1 | DP only extends through chosen child edges; count stored directly |\n| Invariant: O(N) time / memory | Each vertex processed once; per-vertex top-4 selection is O(deg(v)); total O(N) |\n| Edge case: N = 1 | No children anywhere ⇒ `f1 = f4 = 0` ⇒ print `-1` (early return also acceptable) |\n| Edge case: N = 2 | `f1[root] = 1 + g[child] = 2` |\n| Edge case: star graphs | Center as root: `f4[center] = 5` iff exactly 4 leaves; center as leaf's child: `f3[center] = 4`, `f1[leaf] = 5`; k ≠ 4 degrades gracefully to smaller alkanes (e.g., 2) |\n| Edge case: path graphs | Internal vertices can only reach `f2` (never queried); only `f1 = 2` candidates survive ⇒ output 2 |\n| Edge case: deep recursion | **Iterative DFS only** (explicit stack); do not rely on `sys.setrecursionlimit` |\n| Postcondition: single integer + newline | `print(ans)` — exactly one line, no prompts |\n| Error handling: none required | Preconditions guarantee a valid tree; no validation branches (keeps hot loop fast) |\n\n## 3. Implementation Steps (pseudocode)\n\n```python\nimport sys\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    n = int(data[0])\n    if n == 1:\n        sys.stdout.write(\"-1\\n\")\n        return\n\n    # --- Build CSR adjacency (memory-lean for N = 2e5) ---\n    m = n - 1\n    deg = [0] * (n + 1)\n    edges = data[1:1 + 2 * m]\n    for t in edges:                  # count degrees\n        deg[int(t)] += 1\n    start = [0] * (n + 2)            # prefix sums -> CSR offsets\n    for v in range(1, n + 1):\n        start[v + 1] = start[v] + deg[v]\n    adj = [0] * (2 * m)\n    pos = start[1:n+1].copy()        # fill positions... (standard CSR fill)\n    it = iter(edges)\n    for a in it:\n        b = next(it)\n        a_i, b_i = int(a), int(b)    # (hoist conversions; fill both directions)\n        adj[pos[a_i]] = b_i; pos[a_i] += 1\n        adj[pos[b_i]] = a_i; pos[b_i] += 1\n\n    # --- Iterative DFS from vertex 1: parent[] and preorder order[] ---\n    parent = [0] * (n + 1)\n    parent[1] = -1\n    order = []\n    stack = [1]\n    while stack:\n        v = stack.pop()\n        order.append(v)\n        for i in range(start[v], start[v + 1]):\n            u = adj[i]\n            if u != parent[v]:\n                parent[u] = v\n                stack.append(u)\n\n    # --- Post-order DP (reverse preorder) ---\n    f1 = [0] * (n + 1); f3 = [0] * (n + 1); f4 = [0] * (n + 1)\n    g = [0] * (n + 1)\n    ans = 0\n    for v in reversed(order):\n        top = []                              # keep ≤ 4 largest child g-values\n        for i in range(start[v], start[v + 1]):\n            u = adj[i]\n            if u != parent[v]:\n                gu = g[u]\n                # insert gu into `top`, evicting smallest when len > 4\n                if len(top) < 4:\n                    top.append(gu)\n                elif gu > min(top):\n                    top[top.index(min(top))] = gu\n        top.sort(reverse=True)\n        s = [0, 0, 0, 0]\n        acc = 0\n        for i, val in enumerate(top):\n            acc += val; s[i] = acc\n        if len(top) >= 1: f1[v] = 1 + s[0]\n        if len(top) >= 3: f3[v] = 1 + s[2]\n        if len(top) >= 4: f4[v] = 1 + s[3]\n        g[v] = f3[v] if f3[v] > 1 else 1      # g = max(f0=1, f3)\n        if f1[v] > ans: ans = f1[v]\n        if f4[v] > ans: ans = f4[v]\n\n    sys.stdout.write(f\"{ans if ans > 0 else -1}\\n\")\n\nmain()\n```\n\n## 4. Numerical / Type Boundary Guards\n\n| Guard | Rationale |\n|---|---|\n| `0` sentinel for impossible DP states | Real `f1/f4 ≥ 2`, `g ≥ 1`, so `0` is never confusable with a valid value |\n| Final output guard `ans if ans > 0 else -1` | Prevents printing `0` when no state was achievable (N = 1 path through general code) |\n| Arrays sized `n + 1`, vertices used as-is (1-indexed) | Matches input contract; no offset bugs |\n| `parent[1] = -1` (not a vertex id) | Root's parent check `u != parent[v]` never falsely skips a real neighbor |\n| Token slice `data[1 : 1+2*(n-1)]` | Correctly yields zero edge tokens when N = 1 |\n| Python ints for counts | Answer ≤ N = 2·10⁵ — no overflow concerns; avoid floats entirely |\n| Iterative DFS, no recursion | Path of 2·10⁵ vertices must not hit Python's recursion limit |\n| CSR adjacency + buffer I/O | Keeps constant factors low for AC5 (N = 2·10⁵) |\n\n## 5. Correctness Checkpoints (per invariant)\n\n1. **Degree exactness:** a non-topmost subgraph vertex `u` contributes via `g[u]`, which forces its total degree (children + parent edge) to be 0+1=1 or 3+1=4 — never 2 or ≥5. The topmost vertex contributes via `f1`/`f4` (degree 1 or 4, no parent edge). No vertex can end up with an invalid degree.\n2. **Connectivity:** every DP extension attaches whole child subgraphs via a real edge; the subgraph is always connected and acyclic (subtree of T).\n3. **Completeness:** every alkane subgraph, viewed from its topmost vertex `v`, is exactly counted by `f[v][deg(v)]`, so the max over all `v, d ∈ {1,4}` is the true maximum (AC4).\n4. **Complexity:** each edge examined O(1) times in DFS + O(1) in DP; top-4 maintenance is O(deg(v)); total O(N) time, O(N) memory (AC5).\n\n## 6. Test Plan (mapped to acceptance criteria)\n\n| Test | Input shape | Expected | AC |\n|---|---|---|---|\n| Star, center + 4 leaves (N=5) | `1-2,1-3,1-4,1-5` | `5` | AC1 |\n| Single vertex (N=1) | no edges | `-1` | AC2 |\n| Single edge (N=2) | `1-2` | `2` | AC3 |\n| Large alkane + pendant junk | star(4 leaves) with extra leaves/paths hanging off | still `5` (or larger if structure allows) | AC4 |\n| Path of 2·10⁵ vertices | `i — i+1` | `2`, fast | AC5, edge case |\n| Random tree 2·10⁵ | generated | completes in time; single line out | AC5, AC6 |\n| Star with 5 leaves (N=6) | center + 5 leaves | `5` (drop one leaf) | edge case |\n| Two 4-leaf stars joined by an edge (N=10) | A—B, 3 spare leaves each side of the bridge | `8` (A: 3 leaves + B; B: 3 leaves + A) | AC4 |\n| Caterpillar / broom mixes | various | cross-check | robustness |\n| Brute-force cross-check | all trees N ≤ 10 (or random small trees): enumerate vertex+edge subsets, verify alkane, take max | matches DP on every case | full correctness |\n\n**Output-format check (AC6):** capture stdout for every test; assert exactly one line matching `^-?\\d+\\n$`.",
+      "usage": {
+        "prompt_tokens": 1187,
+        "completion_tokens": 7790,
+        "total_tokens": 8977,
+        "reasoning_tokens": 5071,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 19.842,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge conn",
+      "response_text": "```python\nimport sys\n\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    n = int(data[0])\n    if n <= 1:\n        # Single vertex has degree 0 -> not an alkane.\n        sys.stdout.write(\"-1\\n\")\n        return\n\n    m = n - 1\n    vals = list(map(int, data[1:1 + 2 * m]))\n\n    # --- Build CSR adjacency (memory-lean for N = 2e5) ---\n    deg = [0] * (n + 1)\n    for x in vals:\n        deg[x] += 1\n\n    start = [0] * (n + 2)\n    for v in range(1, n + 1):\n        start[v + 1] = start[v] + deg[v]\n\n    adj = [0] * (2 * m)\n    pos = start[:]  # pos[v] = current fill position for vertex v\n    it = iter(vals)\n    for a in it:\n        b = next(it)\n        adj[pos[a]] = b\n        pos[a] += 1\n        adj[pos[b]] = a\n        pos[b] += 1\n\n    # --- Iterative DFS from vertex 1: parent[] and preorder order[] ---\n    parent = [0] * (n + 1)\n    parent[1] = -1  # sentinel, never a real vertex id\n    order = []\n    stack = [1]\n    while stack:\n        v = stack.pop()\n        order.append(v)\n        pv = parent[v]\n        for i in range(start[v], start[v + 1]):\n            u = adj[i]\n            if u != pv:\n                parent[u] = v\n                stack.append(u)\n\n    # --- Post-order DP (reverse preorder) ---\n    # f1[v]: v topmost with exactly 1 chosen child (degree 1)\n    # f3[v]: v has exactly 3 chosen children (degree 4 if parent edge used)\n    # f4[v]: v topmost with exactly 4 chosen children (degree 4)\n    # g[v] = max(f0=1, f3[v]): best value of u as a chosen child of its parent\n    f1 = [0] * (n + 1)\n    f3 = [0] * (n + 1)\n    f4 = [0] * (n + 1)\n    g = [0] * (n + 1)\n    ans = 0\n    for v in reversed(order):\n        pv = parent[v]\n        top = []  # keep up to 4 largest child g-values\n        for i in range(start[v], start[v + 1]):\n            u = adj[i]\n            if u != pv:\n                gu = g[u]\n                if len(top) < 4:\n                    top.append(gu)\n                elif gu > min(top):\n                    top[top.index(min(top))] = gu\n        top.sort(reverse=True)\n        acc = 0\n        s = []\n        for val in top:\n            acc += val\n            s.append(acc)\n        if len(top) >= 1:\n            f1[v] = 1 + s[0]\n        if len(top) >= 3:\n            f3[v] = 1 + s[2]\n        if len(top) >= 4:\n            f4[v] = 1 + s[3]\n        # g[v] = max(f0[v]=1, f3[v]); f3 is 0 (impossible) or >= 4\n        g[v] = f3[v] if f3[v] > 1 else 1\n        if f1[v] > ans:\n            ans = f1[v]\n        if f4[v] > ans:\n            ans = f4[v]\n\n    sys.stdout.write(f\"{ans if ans > 0 else -1}\\n\")\n\n\nmain()\n```",
+      "usage": {
+        "prompt_tokens": 4161,
+        "completion_tokens": 2610,
+        "total_tokens": 6771,
+        "reasoning_tokens": 1781,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 20.848,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport sys\nimport subprocess\nimport time\n\nSOLUTION = 'solution.py'\nTIMEOUT = 60\n\n\ndef run_solution(stdin_data):\n    proc = subprocess.run(\n        [sys.executable, SOLUTION],\n        input=stdin_data,\n        text=True,\n        capture_output=True,\n        timeout=TIMEOUT,\n    )\n    if proc.returncode != 0:\n        raise AssertionError(\n            f\"solution.py exited with code {proc.returncode}\\n\"\n            f\"stderr:\\n{proc.stderr}\"\n        )\n    return proc.stdout\n\n\ndef check(name, stdin_data, expected):\n    out = run_solution(stdin_data)\n    # AC6: exactly one integer followed by a newline, no extra text\n    assert out == f\"{expected}\\n\", (\n        f\"[{name}] expected stdout {expected!r} (single integer + newline), \"\n        f\"got {out!r}\"\n    )\n    print(f\"PASS {name}: output = {expected}\")\n\n\ndef star_input(center, n, offset=0):\n    \"\"\"Star graph: `center` connected to all other n-1 vertices.\"\"\"\n    lines = [str(n)]\n    for v in range(1, n + 1):\n        if v != center:\n            lines.append(f\"{center} {v}\")\n    return \"\\n\".join(lines) + \"\\n\"\n\n\ndef path_input(n):\n    \"\"\"Path graph 1-2-...-n.\"\"\"\n    lines = [str(n)]\n    for v in range(1, n):\n        lines.append(f\"{v} {v + 1}\")\n    return \"\\n\".join(lines) + \"\\n\"\n\n\ndef main():\n    # AC1: star with 4 leaves -> whole tree is an alkane, answer 5\n    check(\"AC1 star4\", star_input(1, 5), 5)\n\n    # AC2: N=1, single vertex degree 0 -> -1\n    check(\"AC2 single vertex\", \"1\\n\", -1)\n\n    # AC3: single edge -> both endpoints degree 1, answer 2\n    check(\"AC3 single edge\", \"2\\n1 2\\n\", 2)\n\n    # Edge: path of 3 vertices -> only a single edge works, answer 2\n    check(\"edge path3\", \"3\\n1 2\\n2 3\\n\", 2)\n\n    # Edge: star with 3 leaves -> no degree-4 center possible, answer 2\n    check(\"edge star3\", star_input(1, 4), 2)\n\n    # AC4: two 4-leaf stars joined by an edge between centers.\n    # Best alkane: both centers with degree 4 (3 leaves + other center)\n    # -> 2 centers + 6 leaves = 8 vertices (not spanning: 2 leaves dropped).\n    two_stars = \"\\n\".join(\n        [\"10\"]\n        + [f\"1 {v}\" for v in (2, 3, 4, 5)]\n        + [f\"6 {v}\" for v in (7, 8, 9, 10)]\n        + [\"1 6\"]\n    ) + \"\\n\"\n    check(\"AC4 two joined stars\", two_stars, 8)\n\n    # AC5 / deep recursion: path with N = 2*10^5 (answer 2, must not crash)\n    n = 2 * 10 ** 5\n    t0 = time.time()\n    check(\"AC5 large path\", path_input(n), 2)\n    elapsed = time.time() - t0\n    print(f\"INFO large path (N={n}) completed in {elapsed:.2f}s\")\n    assert elapsed < 30, f\"too slow on N={n} path: {elapsed:.2f}s\"\n\n    # AC5 / large star with N = 2*10^5: center can pick exactly 4 leaves -> 5\n    t0 = time.time()\n    check(\"AC5 large star\", star_input(1, n), 5)\n    elapsed = time.time() - t0\n    print(f\"INFO large star (N={n}) completed in {elapsed:.2f}s\")\n    assert elapsed < 30, f\"too slow on N={n} star: {elapsed:.2f}s\"\n\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1240,
+        "completion_tokens": 2466,
+        "total_tokens": 3706,
+        "reasoning_tokens": 1533,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 7432,
+    "completion_tokens": 18096,
+    "total_tokens": 25528,
+    "reasoning_tokens": 12486,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "total_usage": {
+    "prompt_tokens": 7432,
+    "completion_tokens": 18096,
+    "total_tokens": 25528,
+    "reasoning_tokens": 12486,
+    "cost_usd": 0.0
+  },
+  "wall_clock_sec": 147.974,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 26,
+    "total_tests": 35,
+    "pass_rate": 0.7429,
+    "failure_category": "WrongAnswer",
+    "failed_test_details": [
+      "Case 2 WA: expected='-1', got='2'",
+      "Case 4 WA: expected='-1', got='2'",
+      "Case 5 WA: expected='-1', got='2'",
+      "Case 12 WA: expected='-1', got='2'"
+    ],
+    "wall_clock_sec": 0.398,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": false
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": false
+      },
+      {
+        "id": "case_5",
+        "passed": false
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": false
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": false
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": false
+      },
+      {
+        "id": "case_25",
+        "passed": false
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": false
+      },
+      {
+        "id": "case_33",
+        "passed": false
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

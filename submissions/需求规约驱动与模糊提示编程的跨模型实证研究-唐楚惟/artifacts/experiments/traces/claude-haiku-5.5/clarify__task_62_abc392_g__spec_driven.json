@@ -1,0 +1,430 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_62_abc392_g",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_62 (abc392_g)",
+  "ambiguity_type": "Terminology,Output Format,Collection Semantics",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "The statement never defines what makes (A, B, C) a 'fine triplet' beyond A, B, C being elements of S. What is the required condition relating A, B, and C (for example, A + B = C, A < B < C, or some other relation), and are the triplets ordered or unordered, with repetition allowed?",
+      "answer": "A triplet (A, B, C) is a fine triplet if A < B < C and B − A = C − B.",
+      "matched_key_idx": 0,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 1,
+    "key_questions_hit": 1,
+    "hit_sequence": [
+      1
+    ],
+    "tkqr": 0.613147,
+    "ora": 0.292206
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Count the 3-term arithmetic progressions (A,B,C) with A,B,C drawn from a given set S of N distinct positive integers, where A < B < C and B - A = C - B. Output the count as a single integer.",
+    "interface_contract": "CLI script solution.py reads from stdin: first token N, then N integers S_1..S_N (may be split across lines). Writes one integer to stdout: the number of triplets (A,B,C) with A,B,C in S, A<B<C, and B-A=C-B.",
+    "clarified_decisions": [
+      "A triplet (A, B, C) is fine iff A < B < C and B - A = C - B.",
+      "Triplets are ordered by value (A smallest, C largest); each qualifying value triple is counted once.",
+      "Repetition of values is impossible in a qualifying triplet because A < B < C; the common difference must be strictly positive."
+    ],
+    "responsibilities": [
+      "Parse N and the N integers from standard input, tolerating arbitrary whitespace and line breaks.",
+      "Count every pair (A,C) with A < C in S such that (A+C)/2 is an integer and (A+C)/2 is in S.",
+      "Print exactly one integer followed by a newline."
+    ],
+    "preconditions": [
+      "1 <= N <= 10^6.",
+      "All S_i are integers with 1 <= S_i <= 10^6.",
+      "All S_i are distinct.",
+      "Input contains exactly N integers after N."
+    ],
+    "postconditions": [
+      "Output equals the number of triples (A,B,C) with A,B,C in S, A<B<C, and B-A=C-B.",
+      "Output is a non-negative integer.",
+      "No output other than the result is written to stdout."
+    ],
+    "invariants": [
+      "Each counted triple satisfies A < B < C and B - A = C - B.",
+      "Each triple is counted exactly once, since it is determined uniquely by its outer pair (A,C) with midpoint B.",
+      "Membership of A, B, C in S is checked against the input set only."
+    ],
+    "edge_cases": [
+      "N = 1 or N = 2: result is 0.",
+      "No 3-term progression exists (e.g., S = {1, 2, 4}): result is 0.",
+      "Values with equal parity but non-consecutive indices (e.g., {1,3,5,7,9}) must be counted, including step size 4 progression (1,5,9).",
+      "Largest values near 10^6 with large N: result may be up to on the order of N^2/2 and must not overflow in the implementation language.",
+      "Input values not given in sorted order must still be handled correctly."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Minimal input with one element",
+        "expected_behavior": "Input '1\\n5' outputs 0."
+      },
+      {
+        "id": "AC2",
+        "description": "Three consecutive integers",
+        "expected_behavior": "Input '3\\n1 2 3' outputs 1."
+      },
+      {
+        "id": "AC3",
+        "description": "Four consecutive integers",
+        "expected_behavior": "Input '4\\n1 2 3 4' outputs 2, from triplets (1,2,3) and (2,3,4)."
+      },
+      {
+        "id": "AC4",
+        "description": "Odd numbers including a step-4 progression",
+        "expected_behavior": "Input '5\\n1 3 5 7 9' outputs 4, from (1,3,5), (3,5,7), (5,7,9), and (1,5,9)."
+      },
+      {
+        "id": "AC5",
+        "description": "No progression exists",
+        "expected_behavior": "Input '3\\n1 2 4' outputs 0."
+      },
+      {
+        "id": "AC6",
+        "description": "Unsorted input",
+        "expected_behavior": "Input '3\\n3 1 2' outputs 1, the same as sorted input."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md: 3-Term Arithmetic Progression Counter\n\n## 1. Approach\n\nBrute force over triples is O(N³), and checking all pairs (A,C) is O(N²) ≈ 5·10¹¹ operations at N = 10⁶. The plan uses a convolution instead.\n\nLet `f` be the indicator of S over `[0, M]` with `M = max(S)`. Let `r(s)` be the number of **ordered** pairs `(a, c)` with `a, c ∈ S` and `a + c = s`. Then `r(s)` is the convolution `f * f` at index `s`.\n\nFor each `B ∈ S`, the unordered pairs `{a, c}` with `a ≠ c` and `a + c = 2B` are exactly the qualifying triples with middle term B:\n\n- `r(2B)` counts ordered pairs, including the degenerate pair `(B, B)`, which always exists because `B ∈ S`.\n- Removing that one pair and halving gives `(r(2B) − 1) / 2` unordered pairs with `a < c`.\n\nSince `a ≠ c` and `a + c = 2B`, one of `a, c` is below B and the other above, so `a < B < c` holds automatically. The answer is:\n\n**answer = Σ_{B ∈ S} (r(2B) − 1) / 2**\n\nThis gives O(M log M) time with an FFT of length `L = 2^⌈log₂(2M+1)⌉`. At M = 10⁶, `L = 2²¹`.\n\n## 2. Module Layout\n\nSingle file `solution.py`, with these helpers:\n\n| Helper | Responsibility |\n|---|---|\n| `read_input() -> (N, list[int])` | Read all of stdin, tokenize, parse and validate. |\n| `validate(N, S)` | Check every precondition; raise `InputError` on violation. |\n| `build_indicator(S, L) -> ndarray[float64]` | Length-L 0/1 array with `f[s] = 1` for `s ∈ S`. |\n| `self_convolve(f, L) -> ndarray[int64]` | `rfft` → square → `irfft` → round, with a rounding-error guard. |\n| `count_aps(S, r) -> int` | Sum `(r[2B] − 1) // 2` over B in S, using int64 arithmetic. |\n| `main()` | Wire the pieces together, print one integer, handle `InputError` to stderr with exit code 1. |\n\n## 3. Invariants → Implementation Steps\n\n| Invariant | Implementation step | Verification |\n|---|---|---|\n| Each counted triple satisfies A < B < C and B − A = C − B | Count only via `a ≠ c` pairs with `a + c = 2B`; never count `a = c`. | Brute-force cross-check on random small sets (§5). |\n| Each triple counted exactly once | Unordered pairs via `(r − 1) / 2`; the halving removes the ordered duplicate `(a,c)`/`(c,a)`. | AC3 and AC4 expected values. |\n| Membership checked against input set only | `f` is built solely from parsed S; no other source of membership. | Code review; unit test with values absent from S. |\n\n## 4. Edge Cases and Error Conditions\n\n| Case | Handling |\n|---|---|\n| N = 1 or N = 2 | No special branch needed: for N = 1, `(r(2B) − 1)/2 = 0`. For N = 2, the FFT path yields 0. Optionally short-circuit to print 0 when N < 3. |\n| No progression (e.g., {1,2,4}) | Natural result 0. Covered by AC5. |\n| Non-consecutive equal-parity values ({1,3,5,7,9}) | Handled by the convolution, which considers all pairs, not adjacent indices. Covered by AC4. |\n| Unsorted input | The indicator array is order-independent. Covered by AC6. |\n| Input tokens split across lines or extra whitespace | `sys.stdin.buffer.read().split()` tolerates any whitespace. |\n| Fewer than N integers after N | **Error.** Message to stderr, exit 1, nothing to stdout. Spec's `error_handling` is empty, so this choice needs confirmation (see §7). |\n| More than N integers after N | Read exactly N, ignore the rest. Documented choice; alternatively treat as error. |\n| Non-integer token | **Error** (stderr, exit 1). |\n| Value < 1 or > 10⁶ | **Error** (stderr, exit 1). Ensures array sizing stays bounded. |\n| Duplicate values | Violates precondition. **Error** (stderr, exit 1). Alternative: dedupe silently (see §7). |\n| N outside [1, 10⁶] | **Error** (stderr, exit 1). |\n\n## 5. Numerical and Type Boundary Guards\n\n1. **Float FFT exactness.** Coefficients of `f * f` are at most N ≤ 10⁶. Compute with `numpy.fft.rfft`/`irfft` in float64. After `irfft`, assert `max |x − round(x)| < 0.25`. If it fails, raise an internal error rather than print a wrong answer. Alternative for stricter exactness: an NTT modulo 998244353, which is exact because counts < modulus.\n2. **Index bounds.** `L ≥ 2·max(S) + 1` ensures `r(2B)` with `2B ≤ 2M` is not aliased. Assert this before the FFT.\n3. **Parity guard.** `r(2B) − 1` must be even and non-negative for every B ∈ S. Assert in debug; `r(2B) ≥ 1` since `(B,B)` always contributes.\n4. **Accumulator width.** Final answer ≤ about M²/4 ≈ 2.5·10¹¹. Accumulate in int64 (max ≈ 9.2·10¹⁸). Convert the final value with `int()` before printing, so no overflow or float conversion occurs.\n5. **Output domain.** Assert `total ≥ 0`.\n6. **Parsed value types.** Parse with `int()`; reject floats, signs other than valid positive integers, and leading `+` handled consistently.\n\n## 6. Test Plan\n\n| Test | Input | Expected |\n|---|---|---|\n| AC1 | `1\\n5` | 0 |\n| AC2 | `3\\n1 2 3` | 1 |\n| AC3 | `4\\n1 2 3 4` | 2 |\n| AC4 | `5\\n1 3 5 7 9` | 4 |\n| AC5 | `3\\n1 2 4` | 0 |\n| AC6 | `3\\n3 1 2` | 1 |\n| Whitespace | `3\\n1\\n\\n2   3` | 1 |\n| Max values | N = 10⁶ values 1..10⁶ | Closed-form check, or compare against a known constant from a reference run |\n| Random cross-check | 500 random sets, N ≤ 40, values ≤ 100 | Matches O(N³) brute force |\n| Error paths | Short input, duplicate, value 0, value 10⁶+1, non-integer | Empty stdout, message on stderr, exit 1 |\n\nPerformance target: under 2 s at N = 10⁶ with numpy.\n\n## 7. Open Decisions for Confirmation\n\n1. **Error policy.** The spec lists no error handling. This plan uses stderr plus exit code 1 for all precondition violations. Confirm, or specify alternatives such as silent dedupe for duplicates.\n2. **Extra trailing tokens.** Plan reads exactly N values and ignores the rest. Confirm.\n3. **Language and dependency.** Assumes Python 3 with numpy. If numpy is unavailable, switch to the exact NTT in pure Python (slower, roughly seconds to tens of seconds at max size) or to an O(M²/w) bitset method.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "All acceptance tests passed."
+    }
+  ],
+  "final_code": "import sys\n\nimport numpy as np\n\n\nclass InputError(Exception):\n    pass\n\n\nMAX_N = 10 ** 6\nMAX_VAL = 10 ** 6\n\n\ndef validate(N, S):\n    if not (1 <= N <= MAX_N):\n        raise InputError(\"N out of range [1, 10^6]\")\n    if len(S) != N:\n        raise InputError(\"number of values does not match N\")\n    for s in S:\n        if s < 1 or s > MAX_VAL:\n            raise InputError(\"value out of range [1, 10^6]: %d\" % s)\n    if len(set(S)) != N:\n        raise InputError(\"duplicate values are not allowed\")\n\n\ndef read_input():\n    data = sys.stdin.buffer.read().split()\n    if not data:\n        raise InputError(\"empty input\")\n    tok0 = data[0]\n    if not tok0.isdigit():\n        raise InputError(\"N is not a valid integer\")\n    N = int(tok0)\n    if not (1 <= N <= MAX_N):\n        raise InputError(\"N out of range [1, 10^6]\")\n    if len(data) - 1 < N:\n        raise InputError(\"fewer than N integers after N\")\n    S = []\n    for tok in data[1:1 + N]:\n        if not tok.isdigit():\n            raise InputError(\"non-integer token: %r\" % tok)\n        S.append(int(tok))\n    validate(N, S)\n    return N, S\n\n\ndef build_indicator(S, L):\n    f = np.zeros(L, dtype=np.float64)\n    f[np.array(S, dtype=np.int64)] = 1.0\n    return f\n\n\ndef self_convolve(f, L):\n    F = np.fft.rfft(f, n=L)\n    r = np.fft.irfft(F * F, n=L)\n    ri = np.rint(r)\n    if np.max(np.abs(r - ri)) >= 0.25:\n        raise InputError(\"internal error: FFT rounding guard failed\")\n    return ri.astype(np.int64)\n\n\ndef count_aps(S, r):\n    idx = 2 * np.array(S, dtype=np.int64)\n    vals = r[idx]\n    if np.any(vals < 1):\n        raise InputError(\"internal error: r(2B) < 1\")\n    diff = vals - 1\n    if np.any(diff % 2 != 0):\n        raise InputError(\"internal error: r(2B) - 1 is odd\")\n    total = int(np.sum(diff // 2, dtype=np.int64))\n    if total < 0:\n        raise InputError(\"internal error: negative total\")\n    return total\n\n\ndef main():\n    try:\n        N, S = read_input()\n        M = max(S)\n        need = 2 * M + 1\n        L = 1 << (need - 1).bit_length()\n        if L < need:\n            L <<= 1\n        f = build_indicator(S, L)\n        r = self_convolve(f, L)\n        total = count_aps(S, r)\n    except InputError as e:\n        sys.stderr.write(\"error: %s\\n\" % e)\n        sys.exit(1)\n    sys.stdout.write(str(total) + \"\\n\")\n\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 2.241,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"The statement never defines what makes (A, B, C) a 'fine triplet' beyond A, B, C being elements of S. What is the required condition relating A, B, and C (for example, A + B = C, A < B < C, or some other relation), and are the triplets ordered or unordered, with repetition allowed?\"}",
+      "usage": {
+        "prompt_tokens": 445,
+        "completion_tokens": 181,
+        "total_tokens": 626,
+        "reasoning_tokens": 68,
+        "cost_usd": 0.00013365
+      },
+      "structured_output": {
+        "question": "The statement never defines what makes (A, B, C) a 'fine triplet' beyond A, B, C being elements of S. What is the required condition relating A, B, and C (for example, A + B = C, A < B < C, or some other relation), and are the triplets ordered or unordered, with repetition allowed?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 2.899,
+      "prompt_excerpt": "The statement never defines what makes (A, B, C) a 'fine triplet' beyond A, B, C being elements of S. What is the required condition relating A, B, and C (for example, A + B = C, A < B < C, or some other relation), and are the triplets ordered or unordered, with repetition allowed?",
+      "response_text": "A triplet (A, B, C) is a fine triplet if A < B < C and B − A = C − B.",
+      "usage": {
+        "prompt_tokens": 662,
+        "completion_tokens": 8,
+        "total_tokens": 670,
+        "reasoning_tokens": 0,
+        "cost_usd": 6.95e-05
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 0
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 3.831,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\": \"ready\", \"reason\": \"With the stakeholder's definition, a fine triplet is a strictly increasing 3-term arithmetic progression (A < B < C, B − A = C − B) with all terms in S. Since S has distinct elements and the inequalities are strict, each progression is counted once, so the task is to count 3-term arithmetic progressions in S. Input format, value ranges, and output are fully specified.\"}",
+      "usage": {
+        "prompt_tokens": 624,
+        "completion_tokens": 323,
+        "total_tokens": 947,
+        "reasoning_tokens": 184,
+        "cost_usd": 0.000283041
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.585,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nFor integers A, B, C , called a fine triplet.\nYou are given a set of N distinct positive integers S = \\{ S_1, S_2, \\dots, S_N \\}. Find the number of fine triplets (A, B, C) with A, B, C \\in S.\nInput\nThe input i",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Count the 3-term arithmetic progressions (A,B,C) with A,B,C drawn from a given set S of N distinct positive integers, where A < B < C and B - A = C - B. Output the count as a single integer.\",\"interface_contract\":\"CLI script solution.py reads from stdin: first token N, then N integers S_1..S_N (may be split across lines). Writes one integer to stdout: the number of triplets (A,B,C) with A,B,C in S, A<B<C, and B-A=C-B.\",\"clarified_decisions\":[\"A triplet (A, B, C) is fine iff A < B < C and B - A = C - B.\",\"Triplets are ordered by value (A smallest, C largest); each qualifying value triple is counted once.\",\"Repetition of values is impossible in a qualifying triplet because A < B < C; the common difference must be strictly positive.\"],\"responsibilities\":[\"Parse N and the N integers from standard input, tolerating arbitrary whitespace and line breaks.\",\"Count every pair (A,C) with A < C in S such that (A+C)/2 is an integer and (A+C)/2 is in S.\",\"Print exactly one integer followed by a newline.\"],\"preconditions\":[\"1 <= N <= 10^6.\",\"All S_i are integers with 1 <= S_i <= 10^6.\",\"All S_i are distinct.\",\"Input contains exactly N integers after N.\"],\"postconditions\":[\"Output equals the number of triples (A,B,C) with A,B,C in S, A<B<C, and B-A=C-B.\",\"Output is a non-negative integer.\",\"No output other than the result is written to stdout.\"],\"invariants\":[\"Each counted triple satisfies A < B < C and B - A = C - B.\",\"Each triple is counted exactly once, since it is determined uniquely by its outer pair (A,C) with midpoint B.\",\"Membership of A, B, C in S is checked against the input set only.\"],\"edge_cases\":[\"N = 1 or N = 2: result is 0.\",\"No 3-term progression exists (e.g., S = {1, 2, 4}): result is 0.\",\"Values with equal parity but non-consecutive indices (e.g., {1,3,5,7,9}) must be counted, including step size 4 progression (1,5,9).\",\"Largest values near 10^6 with large N: result may be up to on the order of N^2/2 and must not overflow in the implementation language.\",\"Input values not given in sorted order must still be handled correctly.\"],\"error_handling\":[],\"acceptance_criteria\":[{\"id\":\"AC1\",\"description\":\"Minimal input with one element\",\"expected_behavior\":\"Input '1\\\\n5' outputs 0.\"},{\"id\":\"AC2\",\"description\":\"Three consecutive integers\",\"expected_behavior\":\"Input '3\\\\n1 2 3' outputs 1.\"},{\"id\":\"AC3\",\"description\":\"Four consecutive integers\",\"expected_behavior\":\"Input '4\\\\n1 2 3 4' outputs 2, from triplets (1,2,3) and (2,3,4).\"},{\"id\":\"AC4\",\"description\":\"Odd numbers including a step-4 progression\",\"expected_behavior\":\"Input '5\\\\n1 3 5 7 9' outputs 4, from (1,3,5), (3,5,7), (5,7,9), and (1,5,9).\"},{\"id\":\"AC5\",\"description\":\"No progression exists\",\"expected_behavior\":\"Input '3\\\\n1 2 4' outputs 0.\"},{\"id\":\"AC6\",\"description\":\"Unsorted input\",\"expected_behavior\":\"Input '3\\\\n3 1 2' outputs 1, the same as sorted input.\"}]}",
+      "usage": {
+        "prompt_tokens": 674,
+        "completion_tokens": 1869,
+        "total_tokens": 2543,
+        "reasoning_tokens": 685,
+        "cost_usd": 0.000991881
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 23.189,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Count the 3-term arithmetic progressions (A,B,C) with A,B,C drawn from a given set S of N distinct posi",
+      "response_text": "# PLAN.md: 3-Term Arithmetic Progression Counter\n\n## 1. Approach\n\nBrute force over triples is O(N³), and checking all pairs (A,C) is O(N²) ≈ 5·10¹¹ operations at N = 10⁶. The plan uses a convolution instead.\n\nLet `f` be the indicator of S over `[0, M]` with `M = max(S)`. Let `r(s)` be the number of **ordered** pairs `(a, c)` with `a, c ∈ S` and `a + c = s`. Then `r(s)` is the convolution `f * f` at index `s`.\n\nFor each `B ∈ S`, the unordered pairs `{a, c}` with `a ≠ c` and `a + c = 2B` are exactly the qualifying triples with middle term B:\n\n- `r(2B)` counts ordered pairs, including the degenerate pair `(B, B)`, which always exists because `B ∈ S`.\n- Removing that one pair and halving gives `(r(2B) − 1) / 2` unordered pairs with `a < c`.\n\nSince `a ≠ c` and `a + c = 2B`, one of `a, c` is below B and the other above, so `a < B < c` holds automatically. The answer is:\n\n**answer = Σ_{B ∈ S} (r(2B) − 1) / 2**\n\nThis gives O(M log M) time with an FFT of length `L = 2^⌈log₂(2M+1)⌉`. At M = 10⁶, `L = 2²¹`.\n\n## 2. Module Layout\n\nSingle file `solution.py`, with these helpers:\n\n| Helper | Responsibility |\n|---|---|\n| `read_input() -> (N, list[int])` | Read all of stdin, tokenize, parse and validate. |\n| `validate(N, S)` | Check every precondition; raise `InputError` on violation. |\n| `build_indicator(S, L) -> ndarray[float64]` | Length-L 0/1 array with `f[s] = 1` for `s ∈ S`. |\n| `self_convolve(f, L) -> ndarray[int64]` | `rfft` → square → `irfft` → round, with a rounding-error guard. |\n| `count_aps(S, r) -> int` | Sum `(r[2B] − 1) // 2` over B in S, using int64 arithmetic. |\n| `main()` | Wire the pieces together, print one integer, handle `InputError` to stderr with exit code 1. |\n\n## 3. Invariants → Implementation Steps\n\n| Invariant | Implementation step | Verification |\n|---|---|---|\n| Each counted triple satisfies A < B < C and B − A = C − B | Count only via `a ≠ c` pairs with `a + c = 2B`; never count `a = c`. | Brute-force cross-check on random small sets (§5). |\n| Each triple counted exactly once | Unordered pairs via `(r − 1) / 2`; the halving removes the ordered duplicate `(a,c)`/`(c,a)`. | AC3 and AC4 expected values. |\n| Membership checked against input set only | `f` is built solely from parsed S; no other source of membership. | Code review; unit test with values absent from S. |\n\n## 4. Edge Cases and Error Conditions\n\n| Case | Handling |\n|---|---|\n| N = 1 or N = 2 | No special branch needed: for N = 1, `(r(2B) − 1)/2 = 0`. For N = 2, the FFT path yields 0. Optionally short-circuit to print 0 when N < 3. |\n| No progression (e.g., {1,2,4}) | Natural result 0. Covered by AC5. |\n| Non-consecutive equal-parity values ({1,3,5,7,9}) | Handled by the convolution, which considers all pairs, not adjacent indices. Covered by AC4. |\n| Unsorted input | The indicator array is order-independent. Covered by AC6. |\n| Input tokens split across lines or extra whitespace | `sys.stdin.buffer.read().split()` tolerates any whitespace. |\n| Fewer than N integers after N | **Error.** Message to stderr, exit 1, nothing to stdout. Spec's `error_handling` is empty, so this choice needs confirmation (see §7). |\n| More than N integers after N | Read exactly N, ignore the rest. Documented choice; alternatively treat as error. |\n| Non-integer token | **Error** (stderr, exit 1). |\n| Value < 1 or > 10⁶ | **Error** (stderr, exit 1). Ensures array sizing stays bounded. |\n| Duplicate values | Violates precondition. **Error** (stderr, exit 1). Alternative: dedupe silently (see §7). |\n| N outside [1, 10⁶] | **Error** (stderr, exit 1). |\n\n## 5. Numerical and Type Boundary Guards\n\n1. **Float FFT exactness.** Coefficients of `f * f` are at most N ≤ 10⁶. Compute with `numpy.fft.rfft`/`irfft` in float64. After `irfft`, assert `max |x − round(x)| < 0.25`. If it fails, raise an internal error rather than print a wrong answer. Alternative for stricter exactness: an NTT modulo 998244353, which is exact because counts < modulus.\n2. **Index bounds.** `L ≥ 2·max(S) + 1` ensures `r(2B)` with `2B ≤ 2M` is not aliased. Assert this before the FFT.\n3. **Parity guard.** `r(2B) − 1` must be even and non-negative for every B ∈ S. Assert in debug; `r(2B) ≥ 1` since `(B,B)` always contributes.\n4. **Accumulator width.** Final answer ≤ about M²/4 ≈ 2.5·10¹¹. Accumulate in int64 (max ≈ 9.2·10¹⁸). Convert the final value with `int()` before printing, so no overflow or float conversion occurs.\n5. **Output domain.** Assert `total ≥ 0`.\n6. **Parsed value types.** Parse with `int()`; reject floats, signs other than valid positive integers, and leading `+` handled consistently.\n\n## 6. Test Plan\n\n| Test | Input | Expected |\n|---|---|---|\n| AC1 | `1\\n5` | 0 |\n| AC2 | `3\\n1 2 3` | 1 |\n| AC3 | `4\\n1 2 3 4` | 2 |\n| AC4 | `5\\n1 3 5 7 9` | 4 |\n| AC5 | `3\\n1 2 4` | 0 |\n| AC6 | `3\\n3 1 2` | 1 |\n| Whitespace | `3\\n1\\n\\n2   3` | 1 |\n| Max values | N = 10⁶ values 1..10⁶ | Closed-form check, or compare against a known constant from a reference run |\n| Random cross-check | 500 random sets, N ≤ 40, values ≤ 100 | Matches O(N³) brute force |\n| Error paths | Short input, duplicate, value 0, value 10⁶+1, non-integer | Empty stdout, message on stderr, exit 1 |\n\nPerformance target: under 2 s at N = 10⁶ with numpy.\n\n## 7. Open Decisions for Confirmation\n\n1. **Error policy.** The spec lists no error handling. This plan uses stderr plus exit code 1 for all precondition violations. Confirm, or specify alternatives such as silent dedupe for duplicates.\n2. **Extra trailing tokens.** Plan reads exactly N values and ignores the rest. Confirm.\n3. **Language and dependency.** Assumes Python 3 with numpy. If numpy is unavailable, switch to the exact NTT in pure Python (slower, roughly seconds to tens of seconds at max size) or to an O(M²/w) bitset method.",
+      "usage": {
+        "prompt_tokens": 1473,
+        "completion_tokens": 4605,
+        "total_tokens": 6078,
+        "reasoning_tokens": 1953,
+        "cost_usd": 0.002425302
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.494,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nFor integers A, B, C , called a fine triplet.\nYou are given a set of N distinct positive integers S = \\{ S_1, S_2, \\do",
+      "response_text": "```python\nimport sys\n\nimport numpy as np\n\n\nclass InputError(Exception):\n    pass\n\n\nMAX_N = 10 ** 6\nMAX_VAL = 10 ** 6\n\n\ndef validate(N, S):\n    if not (1 <= N <= MAX_N):\n        raise InputError(\"N out of range [1, 10^6]\")\n    if len(S) != N:\n        raise InputError(\"number of values does not match N\")\n    for s in S:\n        if s < 1 or s > MAX_VAL:\n            raise InputError(\"value out of range [1, 10^6]: %d\" % s)\n    if len(set(S)) != N:\n        raise InputError(\"duplicate values are not allowed\")\n\n\ndef read_input():\n    data = sys.stdin.buffer.read().split()\n    if not data:\n        raise InputError(\"empty input\")\n    tok0 = data[0]\n    if not tok0.isdigit():\n        raise InputError(\"N is not a valid integer\")\n    N = int(tok0)\n    if not (1 <= N <= MAX_N):\n        raise InputError(\"N out of range [1, 10^6]\")\n    if len(data) - 1 < N:\n        raise InputError(\"fewer than N integers after N\")\n    S = []\n    for tok in data[1:1 + N]:\n        if not tok.isdigit():\n            raise InputError(\"non-integer token: %r\" % tok)\n        S.append(int(tok))\n    validate(N, S)\n    return N, S\n\n\ndef build_indicator(S, L):\n    f = np.zeros(L, dtype=np.float64)\n    f[np.array(S, dtype=np.int64)] = 1.0\n    return f\n\n\ndef self_convolve(f, L):\n    F = np.fft.rfft(f, n=L)\n    r = np.fft.irfft(F * F, n=L)\n    ri = np.rint(r)\n    if np.max(np.abs(r - ri)) >= 0.25:\n        raise InputError(\"internal error: FFT rounding guard failed\")\n    return ri.astype(np.int64)\n\n\ndef count_aps(S, r):\n    idx = 2 * np.array(S, dtype=np.int64)\n    vals = r[idx]\n    if np.any(vals < 1):\n        raise InputError(\"internal error: r(2B) < 1\")\n    diff = vals - 1\n    if np.any(diff % 2 != 0):\n        raise InputError(\"internal error: r(2B) - 1 is odd\")\n    total = int(np.sum(diff // 2, dtype=np.int64))\n    if total < 0:\n        raise InputError(\"internal error: negative total\")\n    return total\n\n\ndef main():\n    try:\n        N, S = read_input()\n        M = max(S)\n        need = 2 * M + 1\n        L = 1 << (need - 1).bit_length()\n        if L < need:\n            L <<= 1\n        f = build_indicator(S, L)\n        r = self_convolve(f, L)\n        total = count_aps(S, r)\n    except InputError as e:\n        sys.stderr.write(\"error: %s\\n\" % e)\n        sys.exit(1)\n    sys.stdout.write(str(total) + \"\\n\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 4467,
+        "completion_tokens": 2237,
+        "total_tokens": 6704,
+        "reasoning_tokens": 1210,
+        "cost_usd": 0.001549548
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.749,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport subprocess\nimport sys\n\n\ndef run(stdin_text, timeout=120):\n    result = subprocess.run(\n        [sys.executable, 'solution.py'],\n        input=stdin_text,\n        text=True,\n        capture_output=True,\n        timeout=timeout,\n    )\n    assert result.returncode == 0, f\"non-zero exit {result.returncode}: {result.stderr}\"\n    return result.stdout\n\n\ndef check(stdin_text, expected, label):\n    out = run(stdin_text)\n    assert out.endswith(\"\\n\"), f\"{label}: output must end with newline, got {out!r}\"\n    assert out.count(\"\\n\") == 1, f\"{label}: expected exactly one line, got {out!r}\"\n    body = out.strip()\n    assert body.isdigit(), f\"{label}: output must be a non-negative integer, got {out!r}\"\n    assert int(body) == expected, f\"{label}: expected {expected}, got {body}\"\n\n\n# AC1: single element\ncheck(\"1\\n5\", 0, \"AC1\")\n\n# AC2: three consecutive integers\ncheck(\"3\\n1 2 3\", 1, \"AC2\")\n\n# AC3: four consecutive integers -> (1,2,3), (2,3,4)\ncheck(\"4\\n1 2 3 4\", 2, \"AC3\")\n\n# AC4: odd numbers including step-4 progression (1,5,9)\ncheck(\"5\\n1 3 5 7 9\", 4, \"AC4\")\n\n# AC5: no progression\ncheck(\"3\\n1 2 4\", 0, \"AC5\")\n\n# AC6: unsorted input gives same result as sorted\ncheck(\"3\\n3 1 2\", 1, \"AC6\")\ncheck(\"5\\n9 1 7 3 5\", 4, \"AC6-odd-unsorted\")\n\n# Edge: N = 2 -> 0\ncheck(\"2\\n1 2\", 0, \"N=2\")\n\n# Whitespace / line-break tolerance\ncheck(\"5\\n1\\n3\\n5\\n\\n7   9\\n\", 4, \"multiline\")\n\n# Boundary / overflow check: S = {1..10^6}, N = 10^6.\n# Triples correspond to same-parity pairs (A<C): 2 * C(500000,2) = 500000 * 499999.\nN_MAX = 10**6\nbig_input = f\"{N_MAX}\\n\" + \" \".join(str(i) for i in range(1, N_MAX + 1)) + \"\\n\"\nexpected_big = 500000 * 499999\ncheck(big_input, expected_big, \"max-N\")\n\nprint(\"All acceptance tests passed.\")\n```",
+      "usage": {
+        "prompt_tokens": 1563,
+        "completion_tokens": 1576,
+        "total_tokens": 3139,
+        "reasoning_tokens": 749,
+        "cost_usd": 0.000934857
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 9246,
+    "completion_tokens": 10791,
+    "total_tokens": 20037,
+    "reasoning_tokens": 4849,
+    "cost_usd": 0.00631828
+  },
+  "oracle_usage": {
+    "prompt_tokens": 662,
+    "completion_tokens": 8,
+    "total_tokens": 670,
+    "reasoning_tokens": 0,
+    "cost_usd": 6.95e-05
+  },
+  "total_usage": {
+    "prompt_tokens": 9908,
+    "completion_tokens": 10799,
+    "total_tokens": 20707,
+    "reasoning_tokens": 4849,
+    "cost_usd": 0.00638778
+  },
+  "wall_clock_sec": 61.647,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 1.91,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

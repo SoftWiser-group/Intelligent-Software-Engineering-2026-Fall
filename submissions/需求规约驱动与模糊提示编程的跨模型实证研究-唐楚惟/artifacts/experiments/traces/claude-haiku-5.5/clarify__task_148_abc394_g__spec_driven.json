@@ -1,0 +1,366 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_148_abc394_g",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_148 (abc394_g)",
+  "ambiguity_type": "Terminology,Behavior,Indices & Ranges",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 0,
+    "key_questions_hit": 0,
+    "hit_sequence": [],
+    "tkqr": 0.0,
+    "ora": 0.062777
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Read an H x W grid of building heights and Q queries. For each query, output the minimum number of stair moves (single-floor changes) needed to travel from floor Y of block (A,B) to floor Z of block (C,D), where walkways between cardinally adjacent blocks are free and keep the floor number unchanged.",
+    "interface_contract": "CLI program solution.py reads from stdin: H W, then H rows of W integers F[i][j], then Q, then Q lines of six integers A B Y C D Z. Writes Q lines to stdout, each a single integer (the minimum stair count). No function signatures or default parameters are specified.",
+    "clarified_decisions": [
+      "Walkway moves are free in cost and keep the floor number X unchanged; they are allowed only if X does not exceed the floor count of the destination building.",
+      "Each stair move changes the floor by exactly 1 and costs 1; moving between floors a and b within one building costs |a-b| stair uses.",
+      "Stair moves are the only counted cost; the objective is the minimum total stair count over all valid move sequences.",
+      "Each query is independent and no state carries over between queries."
+    ],
+    "responsibilities": [
+      "Parse the full input from stdin, including the grid of floor counts and all Q queries.",
+      "Compute, for each query, the minimum number of stair uses from (A,B,Y) to (C,D,Z) under the walkway and floor-bound rules.",
+      "Print exactly one integer per query, in input order, each on its own line."
+    ],
+    "preconditions": [
+      "1 <= H, W <= 500 and 1 <= F[i][j] <= 10^6.",
+      "1 <= Q <= 2*10^5, and each query satisfies 1 <= Y <= F[A][B] and 1 <= Z <= F[C][D].",
+      "Each query has (A,B,Y) != (C,D,Z)."
+    ],
+    "postconditions": [
+      "Exactly Q integers are printed, one per line, in the same order as the queries.",
+      "Each printed value is the minimum achievable stair count for that query and is non-negative.",
+      "Walkway moves contribute zero to the printed value."
+    ],
+    "invariants": [
+      "Floor 1 exists in every building, so a walkway move at floor 1 is always valid between any two adjacent blocks.",
+      "The stair cost of any move sequence is at least |Y-Z|, since the floor number must change from Y to Z and each stair move changes it by at most 1.",
+      "Adjacency is defined only by |i-i'| + |j-j'| = 1 (four-neighbourhood)."
+    ],
+    "edge_cases": [
+      "Same block with different floors: the answer is |Y-Z| using stairs only.",
+      "Target floor Z is higher than the floor limit reachable at the same level through intermediate buildings: stairs must be used to climb in the target building or earlier.",
+      "1x1 grid: no walkways exist, so the answer is |Y-Z|.",
+      "Maximum sizes (500x500 grid, Q = 2*10^5) must complete within the time limit without per-query full-grid search."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Single block, Y and Z differ.",
+        "expected_behavior": "Input H=1 W=1 F=[[5]], Q=1, query 1 1 1 1 1 5 outputs 4."
+      },
+      {
+        "id": "AC2",
+        "description": "Two adjacent blocks, walkway usable at the start floor.",
+        "expected_behavior": "Input H=1 W=2 F=[[3,3]], Q=1, query 1 1 3 1 2 1 outputs 2 (walk at floor 3, then stairs down 2)."
+      },
+      {
+        "id": "AC3",
+        "description": "Target block is too short to walk at the start floor, so stairs are needed in the source block.",
+        "expected_behavior": "Input H=1 W=2 F=[[1,5]], Q=1, query 1 1 1 1 2 5 outputs 4 (walk at floor 1, then stairs up 4 in the target building)."
+      },
+      {
+        "id": "AC4",
+        "description": "Output format for multiple queries.",
+        "expected_behavior": "For Q queries, the output has exactly Q lines, each containing one integer, in query order."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## 0. Core result (derivation)\n\nLet `M*(s,t)` be the maximum, over all simple block paths from block `s` to block `t`, of the minimum building height on the path (endpoints included). This is the maximin (\"bottleneck\") path value. For a query with source `(s,Y)` and target `(t,Z)`:\n\n```\nanswer = max(|Y - Z|, Y + Z - 2·M*(s,t))\n```\n\n**Why this holds:**\n\n- **Upper bound.** Let `T = min(Y,Z)`. If `M* ≥ T`, go down/up stairs from `Y` to `T` in the source block (valid since `T ≤ Y ≤ F[s]`), walk at floor `T` along the best path (valid since `T ≤ M*` is at most every height on the path), then take stairs from `T` to `Z` in the target block (valid since `T ≤ Z ≤ F[t]`). Cost = `|Y-T| + |T-Z| = |Y-Z|`. If `M* < T`, use the same construction with level `L = M*`, costing `(Y-M*) + (Z-M*)`.\n- **Lower bound.** Any valid trajectory visits some path of blocks with minimum height `m ≤ M*`. If `m < T`, the trajectory must at some moment be on floor `≤ m` (inside the bottleneck block), so it pays at least `(Y-m)` before that moment and `(Z-m)` after, giving cost `≥ Y+Z-2m ≥ Y+Z-2M*`. If `m ≥ T`, cost `≥ |Y-Z|` by the spec invariant.\n- **Combining.** If `M* ≥ T`, then `Y+Z-2M* ≤ |Y-Z|`, so the max is `|Y-Z|`. If `M* < T`, then `Y+Z-2M* - |Y-Z| = 2(T-M*) > 0`, so the max is `Y+Z-2M*`. Both cases match the formula.\n\n**Spot checks against acceptance criteria:**\n\n| Case | Y, Z | M* | max(\\|Y-Z\\|, Y+Z-2M*) | Expected |\n|---|---|---|---|---|\n| AC1: same block, F=5 | 1, 5 | 5 | max(4, -4) = 4 | 4 ✓ |\n| AC2: F=[3,3], Y=3, Z=1 | 3, 1 | 3 | max(2, -2) = 2 | 2 ✓ |\n| AC3: F=[1,5], Y=1, Z=5 | 1, 5 | 1 | max(4, 4) = 4 | 4 ✓ |\n\nThe formula reduces the problem to one bottleneck value per pair of blocks, so no per-query search over the grid is needed.\n\n---\n\n## 1. Invariant / edge-case / error mapping\n\n| SPEC item | Concrete implementation step or guard |\n|---|---|\n| **Invariant: floor 1 always exists, so walkways at floor 1 are always valid** | Guarantees `M* ≥ 1` because the grid is connected and all `F ≥ 1`. Connectivity is ensured by the KRT root (Step 4). No special case in query code. |\n| **Invariant: stair cost ≥ \\|Y−Z\\|** | Enforced by the `max(|Y−Z|, …)` term, so it holds by construction. Test: assert `ans ≥ |Y−Z|` in debug mode. |\n| **Invariant: 4-neighbourhood only** | Neighbour generation uses exactly `(i±1, j)` and `(i, j±1)` with bounds checks. No diagonals. |\n| **Edge: same block, different floors** | `s == t` ⇒ `M* = F[s]` (a leaf's own value). Since `Y,Z ≤ F[s]`, `Y+Z-2F[s] ≤ |Y-Z|`, so the output is `|Y−Z|`. Handle `s==t` explicitly to skip the LCA. |\n| **Edge: Z too high to reach by walking** | Covered by the `M* < min(Y,Z)` branch, which yields `Y+Z-2M*`. Test with AC3. |\n| **Edge: 1×1 grid** | Only `s==t`. Output `|Y−Z|`. KRT has one leaf, the root is the leaf, and the LCA path is never used. Make sure the root logic handles `N=1`. |\n| **Edge: max size (500×500, Q=2·10⁵) within time limit** | O(N log N) sort + O(N·α) DSU + O((N+Q) log N) LCA queries. No per-query grid search. See Section 3. |\n| **Precondition: 1 ≤ H,W ≤ 500; 1 ≤ F ≤ 10⁶** | Read exact counts. Store `F` as int32/int64. Values up to 10⁶ fit comfortably. |\n| **Precondition: 1 ≤ Q ≤ 2·10⁵** | Read Q, then exactly 6Q tokens. Preallocate result list of size Q. |\n| **Precondition: 1 ≤ Y ≤ F[A][B], 1 ≤ Z ≤ F[C][D]** | Required for the formula's validity. Guard: `assert` in debug build (see Section 4). Production trusts the precondition. |\n| **Precondition: (A,B,Y) ≠ (C,D,Z)** | If violated, `s==t`, `Y==Z` ⇒ output 0. Natural result, no special branch required. |\n| **Postcondition: exactly Q lines, input order** | Process queries in input order; emit one `\"\\n\".join` at the end, with a trailing newline. |\n| **Postcondition: non-negative output** | `max(|Y−Z|, …) ",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "All acceptance tests passed."
+    }
+  ],
+  "final_code": "import sys\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    H = int(data[0])\n    W = int(data[1])\n    N = H * W\n    F = [int(x) for x in data[2:2 + N]]\n    p = 2 + N\n    Q = int(data[p])\n    p += 1\n\n    # DSU with union by size and no path compression (keeps depth O(log N)),\n    # storing for each non-root node the activation height at which it was attached.\n    par = list(range(N))\n    sz = [1] * N\n    ht = [0] * N  # 0 for roots (sentinel: never attached)\n    active = [False] * N\n\n    def find(x):\n        while par[x] != x:\n            x = par[x]\n        return x\n\n    order = sorted(range(N), key=lambda i: -F[i])\n    for c in order:\n        active[c] = True\n        i, j = divmod(c, W)\n        hc = F[c]\n        nbs = []\n        if i > 0:\n            nbs.append(c - W)\n        if i < H - 1:\n            nbs.append(c + W)\n        if j > 0:\n            nbs.append(c - 1)\n        if j < W - 1:\n            nbs.append(c + 1)\n        for nb in nbs:\n            if active[nb]:\n                ra = find(c)\n                rb = find(nb)\n                if ra != rb:\n                    if sz[ra] < sz[rb]:\n                        ra, rb = rb, ra\n                    par[rb] = ra\n                    sz[ra] += sz[rb]\n                    ht[rb] = hc\n\n    BIG = 1 << 60\n    out = []\n    for _ in range(Q):\n        a = int(data[p]); b = int(data[p + 1]); y = int(data[p + 2])\n        c = int(data[p + 3]); d = int(data[p + 4]); z = int(data[p + 5])\n        p += 6\n        s = (a - 1) * W + (b - 1)\n        t = (c - 1) * W + (d - 1)\n        if s == t:\n            M = F[s]\n        else:\n            u, v = s, t\n            res = BIG\n            while u != v:\n                if ht[u] < ht[v]:\n                    u, v = v, u\n                if ht[u] < res:\n                    res = ht[u]\n                u = par[u]\n            M = res\n        ans = max(abs(y - z), y + z - 2 * M)\n        out.append(ans)\n\n    sys.stdout.write(\"\\n\".join(map(str, out)) + \"\\n\")\n\nmain()",
+  "turns": [
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.001,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\": \"ready\", \"reason\": \"The movement rules are fully determined. Stair moves cost 1 per floor, walkway moves cost 0 and keep the floor number, and a walkway can only land on a floor that exists in the target building (the statement says he moves to the X-th floor of that building). Indexing is 1-based and the cost is a plain count, so no modulo or tie-breaking is involved. The query endpoints are valid and distinct, so the minimum stair count is well defined.\"}",
+      "usage": {
+        "prompt_tokens": 1197,
+        "completion_tokens": 940,
+        "total_tokens": 2137,
+        "reasoning_tokens": 781,
+        "cost_usd": 0.000583803
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 15.973,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nThere is a city divided into H \\times W blocks, and there is exactly one building in each block.\nSpecifically, in the block at the i-th row from the north (1\\leq i\\leq H) and the j-th column from the west (1\\le",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read an H x W grid of building heights and Q queries. For each query, output the minimum number of stair moves (single-floor changes) needed to travel from floor Y of block (A,B) to floor Z of block (C,D), where walkways between cardinally adjacent blocks are free and keep the floor number unchanged.\",\n  \"interface_contract\": \"CLI program solution.py reads from stdin: H W, then H rows of W integers F[i][j], then Q, then Q lines of six integers A B Y C D Z. Writes Q lines to stdout, each a single integer (the minimum stair count). No function signatures or default parameters are specified.\",\n  \"clarified_decisions\": [\n    \"Walkway moves are free in cost and keep the floor number X unchanged; they are allowed only if X does not exceed the floor count of the destination building.\",\n    \"Each stair move changes the floor by exactly 1 and costs 1; moving between floors a and b within one building costs |a-b| stair uses.\",\n    \"Stair moves are the only counted cost; the objective is the minimum total stair count over all valid move sequences.\",\n    \"Each query is independent and no state carries over between queries.\"\n  ],\n  \"responsibilities\": [\n    \"Parse the full input from stdin, including the grid of floor counts and all Q queries.\",\n    \"Compute, for each query, the minimum number of stair uses from (A,B,Y) to (C,D,Z) under the walkway and floor-bound rules.\",\n    \"Print exactly one integer per query, in input order, each on its own line.\"\n  ],\n  \"preconditions\": [\n    \"1 <= H, W <= 500 and 1 <= F[i][j] <= 10^6.\",\n    \"1 <= Q <= 2*10^5, and each query satisfies 1 <= Y <= F[A][B] and 1 <= Z <= F[C][D].\",\n    \"Each query has (A,B,Y) != (C,D,Z).\"\n  ],\n  \"postconditions\": [\n    \"Exactly Q integers are printed, one per line, in the same order as the queries.\",\n    \"Each printed value is the minimum achievable stair count for that query and is non-negative.\",\n    \"Walkway moves contribute zero to the printed value.\"\n  ],\n  \"invariants\": [\n    \"Floor 1 exists in every building, so a walkway move at floor 1 is always valid between any two adjacent blocks.\",\n    \"The stair cost of any move sequence is at least |Y-Z|, since the floor number must change from Y to Z and each stair move changes it by at most 1.\",\n    \"Adjacency is defined only by |i-i'| + |j-j'| = 1 (four-neighbourhood).\"\n  ],\n  \"edge_cases\": [\n    \"Same block with different floors: the answer is |Y-Z| using stairs only.\",\n    \"Target floor Z is higher than the floor limit reachable at the same level through intermediate buildings: stairs must be used to climb in the target building or earlier.\",\n    \"1x1 grid: no walkways exist, so the answer is |Y-Z|.\",\n    \"Maximum sizes (500x500 grid, Q = 2*10^5) must complete within the time limit without per-query full-grid search.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Single block, Y and Z differ.\",\n      \"expected_behavior\": \"Input H=1 W=1 F=[[5]], Q=1, query 1 1 1 1 1 5 outputs 4.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Two adjacent blocks, walkway usable at the start floor.\",\n      \"expected_behavior\": \"Input H=1 W=2 F=[[3,3]], Q=1, query 1 1 3 1 2 1 outputs 2 (walk at floor 3, then stairs down 2).\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Target block is too short to walk at the start floor, so stairs are needed in the source block.\",\n      \"expected_behavior\": \"Input H=1 W=2 F=[[1,5]], Q=1, query 1 1 1 1 2 5 outputs 4 (walk at floor 1, then stairs up 4 in the target building).\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Output format for multiple queries.\",\n      \"expected_behavior\": \"For Q queries, the output has exactly Q lines, each containing one integer, in query order.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 1300,
+        "completion_tokens": 3105,
+        "total_tokens": 4405,
+        "reasoning_tokens": 1601,
+        "cost_usd": 0.001665675
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 39.594,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read an H x W grid of building heights and Q queries. For each query, output the minimum number of stai",
+      "response_text": "# PLAN.md\n\n## 0. Core result (derivation)\n\nLet `M*(s,t)` be the maximum, over all simple block paths from block `s` to block `t`, of the minimum building height on the path (endpoints included). This is the maximin (\"bottleneck\") path value. For a query with source `(s,Y)` and target `(t,Z)`:\n\n```\nanswer = max(|Y - Z|, Y + Z - 2·M*(s,t))\n```\n\n**Why this holds:**\n\n- **Upper bound.** Let `T = min(Y,Z)`. If `M* ≥ T`, go down/up stairs from `Y` to `T` in the source block (valid since `T ≤ Y ≤ F[s]`), walk at floor `T` along the best path (valid since `T ≤ M*` is at most every height on the path), then take stairs from `T` to `Z` in the target block (valid since `T ≤ Z ≤ F[t]`). Cost = `|Y-T| + |T-Z| = |Y-Z|`. If `M* < T`, use the same construction with level `L = M*`, costing `(Y-M*) + (Z-M*)`.\n- **Lower bound.** Any valid trajectory visits some path of blocks with minimum height `m ≤ M*`. If `m < T`, the trajectory must at some moment be on floor `≤ m` (inside the bottleneck block), so it pays at least `(Y-m)` before that moment and `(Z-m)` after, giving cost `≥ Y+Z-2m ≥ Y+Z-2M*`. If `m ≥ T`, cost `≥ |Y-Z|` by the spec invariant.\n- **Combining.** If `M* ≥ T`, then `Y+Z-2M* ≤ |Y-Z|`, so the max is `|Y-Z|`. If `M* < T`, then `Y+Z-2M* - |Y-Z| = 2(T-M*) > 0`, so the max is `Y+Z-2M*`. Both cases match the formula.\n\n**Spot checks against acceptance criteria:**\n\n| Case | Y, Z | M* | max(\\|Y-Z\\|, Y+Z-2M*) | Expected |\n|---|---|---|---|---|\n| AC1: same block, F=5 | 1, 5 | 5 | max(4, -4) = 4 | 4 ✓ |\n| AC2: F=[3,3], Y=3, Z=1 | 3, 1 | 3 | max(2, -2) = 2 | 2 ✓ |\n| AC3: F=[1,5], Y=1, Z=5 | 1, 5 | 1 | max(4, 4) = 4 | 4 ✓ |\n\nThe formula reduces the problem to one bottleneck value per pair of blocks, so no per-query search over the grid is needed.\n\n---\n\n## 1. Invariant / edge-case / error mapping\n\n| SPEC item | Concrete implementation step or guard |\n|---|---|\n| **Invariant: floor 1 always exists, so walkways at floor 1 are always valid** | Guarantees `M* ≥ 1` because the grid is connected and all `F ≥ 1`. Connectivity is ensured by the KRT root (Step 4). No special case in query code. |\n| **Invariant: stair cost ≥ \\|Y−Z\\|** | Enforced by the `max(|Y−Z|, …)` term, so it holds by construction. Test: assert `ans ≥ |Y−Z|` in debug mode. |\n| **Invariant: 4-neighbourhood only** | Neighbour generation uses exactly `(i±1, j)` and `(i, j±1)` with bounds checks. No diagonals. |\n| **Edge: same block, different floors** | `s == t` ⇒ `M* = F[s]` (a leaf's own value). Since `Y,Z ≤ F[s]`, `Y+Z-2F[s] ≤ |Y-Z|`, so the output is `|Y−Z|`. Handle `s==t` explicitly to skip the LCA. |\n| **Edge: Z too high to reach by walking** | Covered by the `M* < min(Y,Z)` branch, which yields `Y+Z-2M*`. Test with AC3. |\n| **Edge: 1×1 grid** | Only `s==t`. Output `|Y−Z|`. KRT has one leaf, the root is the leaf, and the LCA path is never used. Make sure the root logic handles `N=1`. |\n| **Edge: max size (500×500, Q=2·10⁵) within time limit** | O(N log N) sort + O(N·α) DSU + O((N+Q) log N) LCA queries. No per-query grid search. See Section 3. |\n| **Precondition: 1 ≤ H,W ≤ 500; 1 ≤ F ≤ 10⁶** | Read exact counts. Store `F` as int32/int64. Values up to 10⁶ fit comfortably. |\n| **Precondition: 1 ≤ Q ≤ 2·10⁵** | Read Q, then exactly 6Q tokens. Preallocate result list of size Q. |\n| **Precondition: 1 ≤ Y ≤ F[A][B], 1 ≤ Z ≤ F[C][D]** | Required for the formula's validity. Guard: `assert` in debug build (see Section 4). Production trusts the precondition. |\n| **Precondition: (A,B,Y) ≠ (C,D,Z)** | If violated, `s==t`, `Y==Z` ⇒ output 0. Natural result, no special branch required. |\n| **Postcondition: exactly Q lines, input order** | Process queries in input order; emit one `\"\\n\".join` at the end, with a trailing newline. |\n| **Postcondition: non-negative output** | `max(|Y−Z|, …) ",
+      "usage": {
+        "prompt_tokens": 1611,
+        "completion_tokens": 8192,
+        "total_tokens": 9803,
+        "reasoning_tokens": 6239,
+        "cost_usd": 0.004214529
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 27.333,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nThere is a city divided into H \\times W blocks, and there is exactly one building in each block.\nSpecifically, in the ",
+      "response_text": "```python\nimport sys\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    H = int(data[0])\n    W = int(data[1])\n    N = H * W\n    F = [int(x) for x in data[2:2 + N]]\n    p = 2 + N\n    Q = int(data[p])\n    p += 1\n\n    # DSU with union by size and no path compression (keeps depth O(log N)),\n    # storing for each non-root node the activation height at which it was attached.\n    par = list(range(N))\n    sz = [1] * N\n    ht = [0] * N  # 0 for roots (sentinel: never attached)\n    active = [False] * N\n\n    def find(x):\n        while par[x] != x:\n            x = par[x]\n        return x\n\n    order = sorted(range(N), key=lambda i: -F[i])\n    for c in order:\n        active[c] = True\n        i, j = divmod(c, W)\n        hc = F[c]\n        nbs = []\n        if i > 0:\n            nbs.append(c - W)\n        if i < H - 1:\n            nbs.append(c + W)\n        if j > 0:\n            nbs.append(c - 1)\n        if j < W - 1:\n            nbs.append(c + 1)\n        for nb in nbs:\n            if active[nb]:\n                ra = find(c)\n                rb = find(nb)\n                if ra != rb:\n                    if sz[ra] < sz[rb]:\n                        ra, rb = rb, ra\n                    par[rb] = ra\n                    sz[ra] += sz[rb]\n                    ht[rb] = hc\n\n    BIG = 1 << 60\n    out = []\n    for _ in range(Q):\n        a = int(data[p]); b = int(data[p + 1]); y = int(data[p + 2])\n        c = int(data[p + 3]); d = int(data[p + 4]); z = int(data[p + 5])\n        p += 6\n        s = (a - 1) * W + (b - 1)\n        t = (c - 1) * W + (d - 1)\n        if s == t:\n            M = F[s]\n        else:\n            u, v = s, t\n            res = BIG\n            while u != v:\n                if ht[u] < ht[v]:\n                    u, v = v, u\n                if ht[u] < res:\n                    res = ht[u]\n                u = par[u]\n            M = res\n        ans = max(abs(y - z), y + z - 2 * M)\n        out.append(ans)\n\n    sys.stdout.write(\"\\n\".join(map(str, out)) + \"\\n\")\n\nmain()\n```",
+      "usage": {
+        "prompt_tokens": 4533,
+        "completion_tokens": 5266,
+        "total_tokens": 9799,
+        "reasoning_tokens": 4442,
+        "cost_usd": 0.003055437
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.137,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport sys\nimport subprocess\nimport random\n\n\ndef run(inp):\n    r = subprocess.run([sys.executable, 'solution.py'], input=inp, text=True, capture_output=True, timeout=60)\n    if r.returncode != 0:\n        raise AssertionError(f\"Non-zero exit {r.returncode}: {r.stderr}\")\n    return r.stdout\n\n\ndef lines(out):\n    return [ln.strip() for ln in out.strip().splitlines() if ln.strip() != '']\n\n\ndef main():\n    # AC1: single block, Y and Z differ -> |Y-Z| = 4\n    out = run(\"1 1\\n5\\n1\\n1 1 1 1 1 5\\n\")\n    assert lines(out) == ['4'], f\"AC1 failed: {out!r}\"\n\n    # AC2: two adjacent blocks, walk at floor 3 then stairs down 2\n    out = run(\"1 2\\n3 3\\n1\\n1 1 3 1 2 1\\n\")\n    assert lines(out) == ['2'], f\"AC2 failed: {out!r}\"\n\n    # AC3: target too short to walk at start floor; walk at floor 1, climb 4 in target\n    out = run(\"1 2\\n1 5\\n1\\n1 1 1 1 2 5\\n\")\n    assert lines(out) == ['4'], f\"AC3 failed: {out!r}\"\n\n    # AC4: multiple queries, exactly Q lines in query order\n    # Q1: (1,1,1)->(1,2,5): 4 ; Q2: (1,1,1)->(1,2,1): 0 ; Q3: (1,2,5)->(1,1,1): 4\n    inp = \"1 2\\n1 5\\n3\\n1 1 1 1 2 5\\n1 1 1 1 2 1\\n1 2 5 1 1 1\\n\"\n    out = run(inp)\n    res = lines(out)\n    assert len(res) == 3, f\"AC4 line count failed: {out!r}\"\n    assert res == ['4', '0', '4'], f\"AC4 values failed: {res}\"\n    for v in res:\n        assert v.isdigit(), f\"AC4 non-integer output: {v!r}\"\n\n    # Boundary/performance: 500x500 grid, Q = 2*10^5, all floors 1 (valid bounds)\n    random.seed(12345)\n    H = W = 500\n    Q = 200000\n    grid_lines = [\"1 \" * (W - 1) + \"1\" for _ in range(H)]\n    qlines = []\n    while len(qlines) < Q:\n        a = random.randint(1, H)\n        b = random.randint(1, W)\n        c = random.randint(1, H)\n        d = random.randint(1, W)\n        if (a, b) == (c, d):\n            continue\n        qlines.append(f\"{a} {b} 1 {c} {d} 1\")\n    inp = f\"{H} {W}\\n\" + \"\\n\".join(grid_lines) + f\"\\n{Q}\\n\" + \"\\n\".join(qlines) + \"\\n\"\n    out = run(inp)\n    res = lines(out)\n    assert len(res) == Q, f\"Large case: expected {Q} lines, got {len(res)}\"\n    for v in res:\n        assert v.isdigit(), f\"Large case non-integer/negative output: {v!r}\"\n        assert int(v) == 0, f\"Large case: expected 0 stair moves at floor 1, got {v}\"\n\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == '__main__':\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1701,
+        "completion_tokens": 2180,
+        "total_tokens": 3881,
+        "reasoning_tokens": 1021,
+        "cost_usd": 0.001247499
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 10342,
+    "completion_tokens": 19683,
+    "total_tokens": 30025,
+    "reasoning_tokens": 14084,
+    "cost_usd": 0.01076694
+  },
+  "oracle_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "total_usage": {
+    "prompt_tokens": 10342,
+    "completion_tokens": 19683,
+    "total_tokens": 30025,
+    "reasoning_tokens": 14084,
+    "cost_usd": 0.01076694
+  },
+  "wall_clock_sec": 100.055,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.518,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,430 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_25_abc391_d",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_25 (abc391_d)",
+  "ambiguity_type": "Ordering & Atomicity,Output Format",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 0,
+    "key_questions_hit": 0,
+    "hit_sequence": [],
+    "tkqr": 0.0,
+    "ora": 0.062777
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Simulate/analyze a block-falling process on a 10^9 x W grid where, at each integer time step, the bottom row is cleared if completely filled and then every unsupported block falls one cell; answer Q queries asking whether block A_j still exists at time T_j. Must be solved with an O((N+Q) log N) style method, not naive simulation over 10^100 steps.",
+    "interface_contract": "Executable Python 3 CLI script `solution.py` reading stdin and writing stdout. Input format: first line 'N W'; then N lines 'X_i Y_i' (1-indexed column X_i, row Y_i from bottom, all distinct cells); then a line 'Q'; then Q lines 'T_j A_j'. Output: exactly Q lines, each 'Yes' or 'No', where line j answers whether block A_j exists at time T_j.",
+    "clarified_decisions": [
+      "No additional clarifications were requested; the original statement is taken as the complete and authoritative requirement.",
+      "Time steps t = 1, 2, ..., 10^100 proceed as: first check/clear a fully occupied bottom row, then move each remaining block down at most one cell if the cell below is empty and the block is not in the bottom row.",
+      "A query 'block A_j exists at time T_j' means the block has not been removed by the bottom-row clearing rule at any time step t <= T_j.",
+      "Solution must avoid simulating up to 10^100 steps or materializing the 10^9-row grid; per-column settling analysis is expected."
+    ],
+    "responsibilities": [
+      "Parse N, W, the N block coordinates, Q, and the Q (T_j, A_j) query pairs from stdin exactly in the given format.",
+      "Determine, for each block, the earliest time at which it is removed by the bottom-row clearing rule (or determine it is never removed).",
+      "For each query (T_j, A_j), output 'Yes' if block A_j still exists at time T_j (removal time > T_j or never removed), otherwise 'No'.",
+      "Run within time/memory limits implied by N, Q <= 2*10^5, using efficient per-column computation and sorting rather than step-by-step simulation."
+    ],
+    "preconditions": [
+      "1 <= N <= 2*10^5, 1 <= W <= N, 1 <= X_i <= W, 1 <= Y_i <= 10^9.",
+      "All (X_i, Y_i) pairs are distinct.",
+      "1 <= Q <= 2*10^5, 1 <= T_j <= 10^9, 1 <= A_j <= N.",
+      "All input values are integers given in the specified order and format."
+    ],
+    "postconditions": [
+      "Exactly Q lines are printed to stdout, each containing 'Yes' or 'No'.",
+      "Line j correctly reports whether block A_j exists at time T_j under the stated movement and removal rules.",
+      "The program terminates normally (exit code 0) on valid input."
+    ],
+    "invariants": [
+      "Blocks only ever move downward within their own column; a block's column X_i never changes.",
+      "Within a column, blocks preserve their vertical relative order (no block passes another).",
+      "The bottom row is cleared at a time step if and only if every one of the W columns has at least one block present in row 1 at the start of that step.",
+      "A block that is in the bottom row or has a block directly below it does not move during the fall phase of that time step."
+    ],
+    "edge_cases": [
+      "W = 1: the single column's bottom block is cleared every step once the column is non-empty; removal times follow the single-column cascade.",
+      "A column with no blocks: if any column is empty, the bottom row can never be completely filled, so no block is ever removed and every query answer is 'Yes'.",
+      "T_j smaller than the time any removal can first occur: all such queries answer 'Yes'.",
+      "T_j = 10^9 with very tall stacks (Y_i up to 10^9): removal times may exceed 10^9; use arbitrary-precision-safe integer arithmetic (native Python ints).",
+      "Multiple blocks stacked in the same column: their removal times form an increasing sequence from bottom to top.",
+      "Queries may reference the same block multiple times and in arbitrary order."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Correct removal-time model: for each column c, let cnt_c be the number of blocks in column c; the bottom row first becomes full (and is cleared) at time M = max over columns of cnt_c when every column is non-empty; the h-th block from the bottom of column x (after settling) is removed at time M + (h - 1) * (cycle length consistent with the rules), and blocks in columns of an empty column are never removed.",
+        "expected_behavior": "The program computes each block's removal time via per-column analysis (e.g., sorting column counts and stack heights) without simulating individual time steps beyond N-scale work."
+      },
+      {
+        "id": "AC2",
+        "description": "Query answering: for query (T_j, A_j), print 'Yes' iff block A_j's removal time is strictly greater than T_j or block A_j is never removed.",
+        "expected_behavior": "Each of the Q output lines is 'Yes' or 'No' and matches the ground-truth simulation of the rules for small cases."
+      },
+      {
+        "id": "AC3",
+        "description": "Format compliance: output consists of exactly Q lines with no extra whitespace, prompts, or diagnostics.",
+        "expected_behavior": "stdout contains Q lines, line j corresponding to query j, program exits with code 0."
+      },
+      {
+        "id": "AC4",
+        "description": "Scalability: the algorithm's complexity is at most O((N + Q) log(N + Q)) time and O(N + Q) memory, handling N, Q = 2*10^5 and values up to 10^9 (and derived times beyond 10^9) correctly.",
+        "expected_behavior": "Runs within typical competitive-programming limits (a few seconds) on maximum-size inputs, with no overflow errors."
+      },
+      {
+        "id": "AC5",
+        "description": "Edge-case correctness: empty-column case yields all 'Yes'; W = 1 cascading removals; T_j = 1 and T_j = 10^9 boundaries; duplicate queries; blocks already in the bottom row at time 0.",
+        "expected_behavior": "All listed edge cases produce answers consistent with a brute-force simulation of the stated rules on small random tests."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpxynoeezy/accept_test.py\", line 164, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpxynoeezy/accept_test.py\", line 69, in main\n    check_case(blocks, 1, queries, \"W=1 cascade\")\n    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpxynoeezy/accept_test.py\", line 56, in check_case\n    assert len(out_lines) == len(queries), (\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: W=1 cascade: expected 7 output lines, got 0; stdout=''"
+    },
+    {
+      "round": 1,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpno52hu25/accept_test.py\", line 164, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpno52hu25/accept_test.py\", line 69, in main\n    check_case(blocks, 1, queries, \"W=1 cascade\")\n    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpno52hu25/accept_test.py\", line 56, in check_case\n    assert len(out_lines) == len(queries), (\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: W=1 cascade: expected 7 output lines, got 0; stdout=''"
+    },
+    {
+      "round": 2,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpkqdsv7_k/accept_test.py\", line 164, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpkqdsv7_k/accept_test.py\", line 69, in main\n    check_case(blocks, 1, queries, \"W=1 cascade\")\n    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpkqdsv7_k/accept_test.py\", line 56, in check_case\n    assert len(out_lines) == len(queries), (\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: W=1 cascade: expected 7 output lines, got 0; stdout=''"
+    }
+  ],
+  "final_code": "",
+  "turns": [
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 22.524,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 582,
+        "completion_tokens": 4096,
+        "total_tokens": 4678,
+        "reasoning_tokens": 4096,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "parse_error",
+        "parse_error": "Could not parse valid JSON object from model output"
+      },
+      "error": "Could not parse valid JSON object from model output",
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 20.37,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nThere is a grid with 10^9 rows and W columns. The cell at the x-th column from the left and the y-th row from the bottom is denoted by (x,y).\nThere are N blocks. Each block is a 1 \\times 1 square, and block i-t",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Simulate/analyze a block-falling process on a 10^9 x W grid where, at each integer time step, the bottom row is cleared if completely filled and then every unsupported block falls one cell; answer Q queries asking whether block A_j still exists at time T_j. Must be solved with an O((N+Q) log N) style method, not naive simulation over 10^100 steps.\",\n  \"interface_contract\": \"Executable Python 3 CLI script `solution.py` reading stdin and writing stdout. Input format: first line 'N W'; then N lines 'X_i Y_i' (1-indexed column X_i, row Y_i from bottom, all distinct cells); then a line 'Q'; then Q lines 'T_j A_j'. Output: exactly Q lines, each 'Yes' or 'No', where line j answers whether block A_j exists at time T_j.\",\n  \"clarified_decisions\": [\n    \"No additional clarifications were requested; the original statement is taken as the complete and authoritative requirement.\",\n    \"Time steps t = 1, 2, ..., 10^100 proceed as: first check/clear a fully occupied bottom row, then move each remaining block down at most one cell if the cell below is empty and the block is not in the bottom row.\",\n    \"A query 'block A_j exists at time T_j' means the block has not been removed by the bottom-row clearing rule at any time step t <= T_j.\",\n    \"Solution must avoid simulating up to 10^100 steps or materializing the 10^9-row grid; per-column settling analysis is expected.\"\n  ],\n  \"responsibilities\": [\n    \"Parse N, W, the N block coordinates, Q, and the Q (T_j, A_j) query pairs from stdin exactly in the given format.\",\n    \"Determine, for each block, the earliest time at which it is removed by the bottom-row clearing rule (or determine it is never removed).\",\n    \"For each query (T_j, A_j), output 'Yes' if block A_j still exists at time T_j (removal time > T_j or never removed), otherwise 'No'.\",\n    \"Run within time/memory limits implied by N, Q <= 2*10^5, using efficient per-column computation and sorting rather than step-by-step simulation.\"\n  ],\n  \"preconditions\": [\n    \"1 <= N <= 2*10^5, 1 <= W <= N, 1 <= X_i <= W, 1 <= Y_i <= 10^9.\",\n    \"All (X_i, Y_i) pairs are distinct.\",\n    \"1 <= Q <= 2*10^5, 1 <= T_j <= 10^9, 1 <= A_j <= N.\",\n    \"All input values are integers given in the specified order and format.\"\n  ],\n  \"postconditions\": [\n    \"Exactly Q lines are printed to stdout, each containing 'Yes' or 'No'.\",\n    \"Line j correctly reports whether block A_j exists at time T_j under the stated movement and removal rules.\",\n    \"The program terminates normally (exit code 0) on valid input.\"\n  ],\n  \"invariants\": [\n    \"Blocks only ever move downward within their own column; a block's column X_i never changes.\",\n    \"Within a column, blocks preserve their vertical relative order (no block passes another).\",\n    \"The bottom row is cleared at a time step if and only if every one of the W columns has at least one block present in row 1 at the start of that step.\",\n    \"A block that is in the bottom row or has a block directly below it does not move during the fall phase of that time step.\"\n  ],\n  \"edge_cases\": [\n    \"W = 1: the single column's bottom block is cleared every step once the column is non-empty; removal times follow the single-column cascade.\",\n    \"A column with no blocks: if any column is empty, the bottom row can never be completely filled, so no block is ever removed and every query answer is 'Yes'.\",\n    \"T_j smaller than the time any removal can first occur: all such queries answer 'Yes'.\",\n    \"T_j = 10^9 with very tall stacks (Y_i up to 10^9): removal times may exceed 10^9; use arbitrary-precision-safe integer arithmetic (native Python ints).\",\n    \"Multiple blocks stacked in the same column: their removal times form an increasing sequence from bottom to top.\",\n    \"Queries may reference the same block multiple times and in arbitrary order.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Correct removal-time model: for each column c, let cnt_c be the number of blocks in column c; the bottom row first becomes full (and is cleared) at time M = max over columns of cnt_c when every column is non-empty; the h-th block from the bottom of column x (after settling) is removed at time M + (h - 1) * (cycle length consistent with the rules), and blocks in columns of an empty column are never removed.\",\n      \"expected_behavior\": \"The program computes each block's removal time via per-column analysis (e.g., sorting column counts and stack heights) without simulating individual time steps beyond N-scale work.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Query answering: for query (T_j, A_j), print 'Yes' iff block A_j's removal time is strictly greater than T_j or block A_j is never removed.\",\n      \"expected_behavior\": \"Each of the Q output lines is 'Yes' or 'No' and matches the ground-truth simulation of the rules for small cases.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Format compliance: output consists of exactly Q lines with no extra whitespace, prompts, or diagnostics.\",\n      \"expected_behavior\": \"stdout contains Q lines, line j corresponding to query j, program exits with code 0.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Scalability: the algorithm's complexity is at most O((N + Q) log(N + Q)) time and O(N + Q) memory, handling N, Q = 2*10^5 and values up to 10^9 (and derived times beyond 10^9) correctly.\",\n      \"expected_behavior\": \"Runs within typical competitive-programming limits (a few seconds) on maximum-size inputs, with no overflow errors.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Edge-case correctness: empty-column case yields all 'Yes'; W = 1 cascading removals; T_j = 1 and T_j = 10^9 boundaries; duplicate queries; blocks already in the bottom row at time 0.\",\n      \"expected_behavior\": \"All listed edge cases produce answers consistent with a brute-force simulation of the stated rules on small random tests.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 644,
+        "completion_tokens": 1998,
+        "total_tokens": 2642,
+        "reasoning_tokens": 495,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 75.355,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Simulate/analyze a block-falling process on a 10^9 x W grid where, at each integer time step, the botto",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 1561,
+        "completion_tokens": 8192,
+        "total_tokens": 9753,
+        "reasoning_tokens": 8192,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 102.758,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nThere is a grid with 10^9 rows and W columns. The cell at the x-th column from the left and the y-th row from the bott",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 2008,
+        "completion_tokens": 12288,
+        "total_tokens": 14296,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 40.946,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport sys\nimport subprocess\nimport random\nimport time\n\nSOLUTION = 'solution.py'\n\n\ndef run_solution(inp, timeout=60):\n    return subprocess.run(\n        [sys.executable, SOLUTION],\n        input=inp, text=True, capture_output=True, timeout=timeout\n    )\n\n\ndef make_input(N, W, blocks, queries):\n    lines = [f\"{N} {W}\"]\n    for x, y in blocks:\n        lines.append(f\"{x} {y}\")\n    lines.append(str(len(queries)))\n    for t, a in queries:\n        lines.append(f\"{t} {a}\")\n    return \"\\n\".join(lines) + \"\\n\"\n\n\ndef brute_force(N, W, blocks, queries):\n    \"\"\"Step-by-step simulation of the stated rules (small cases only).\"\"\"\n    cols = {x: [] for x in range(1, W + 1)}  # per column: sorted list of [row, id]\n    for i, (x, y) in enumerate(blocks, 1):\n        cols[x].append([y, i])\n    for x in cols:\n        cols[x].sort()\n    maxT = max((t for t, _ in queries), default=0)\n    rtime = {}\n    for t in range(1, maxT + 1):\n        # clearing phase: bottom row completely filled?\n        if all(cols[x] and cols[x][0][0] == 1 for x in range(1, W + 1)):\n            for x in range(1, W + 1):\n                rtime[cols[x][0][1]] = t\n                cols[x].pop(0)\n        # gravity phase: bottom-up, each block falls at most one cell\n        for x in range(1, W + 1):\n            lst = cols[x]\n            for k in range(len(lst)):\n                if lst[k][0] > 1 and (k == 0 or lst[k - 1][0] < lst[k][0] - 1):\n                    lst[k][0] -= 1\n    return ['Yes' if (a not in rtime or rtime[a] > t) else 'No' for t, a in queries]\n\n\ndef check_case(blocks, W, queries, label):\n    N = len(blocks)\n    inp = make_input(N, W, blocks, queries)\n    p = run_solution(inp)\n    assert p.returncode == 0, f\"{label}: non-zero exit ({p.returncode}); stderr: {p.stderr}\"\n    out_lines = p.stdout.strip('\\n').split('\\n') if p.stdout.strip() else []\n    assert len(out_lines) == len(queries), (\n        f\"{label}: expected {len(queries)} output lines, got {len(out_lines)}; stdout={p.stdout!r}\")\n    expected = brute_force(N, W, blocks, queries)\n    for j, (got, exp) in enumerate(zip(out_lines, expected)):\n        assert got in ('Yes', 'No'), f\"{label}: line {j+1} is {got!r}, not 'Yes'/'No'\"\n        assert got == exp, (\n            f\"{label}: query {j+1} (T={queries[j][0]}, A={queries[j][1]}): got {got}, expected {exp}\")\n\n\ndef main():\n    # ---- AC1/AC2/AC5: W = 1 cascading removals (block at row i removed at time i) ----\n    blocks = [(1, 1), (1, 2), (1, 3)]\n    queries = [(1, 1), (1, 2), (2, 2), (2, 3), (3, 3), (4, 3), (1, 3)]\n    check_case(blocks, 1, queries, \"W=1 cascade\")\n\n    # ---- AC5: empty column -> bottom row never full -> everything 'Yes' ----\n    blocks = [(1, 1), (1, 2), (1, 5)]\n    queries = [(1, 1), (5, 2), (10 ** 9, 3), (10 ** 9, 1)]\n    check_case(blocks, 2, queries, \"empty column\")\n\n    # ---- bottom row full at t=1, blocks above cascade ----\n    blocks = [(1, 1), (2, 1), (1, 2), (2, 3)]\n    queries = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)]\n    check_case(blocks, 2, queries, \"full bottom row t=1\")\n\n    # ---- T_j = 1 boundary: nothing removed before first step completes ----\n    blocks = [(1, 3), (2, 4)]\n    queries = [(1, 1), (1, 2)]\n    check_case(blocks, 2, queries, \"T=1 boundary\")\n\n    # ---- T_j = 10^9 boundary with removal / never-removed ----\n    blocks = [(1, 1)]\n    queries = [(10 ** 9, 1)]\n    check_case(blocks, 1, queries, \"T=1e9 removed\")\n\n    # ---- duplicate queries, arbitrary order ----\n    blocks = [(1, 1), (1, 2), (2, 1)]\n    queries = [(2, 2), (2, 2), (1, 3), (3, 1), (2, 3), (1, 1)]\n    check_case(blocks, 2, queries, \"duplicate/unordered queries\")\n\n    # ---- AC5: randomized small cases vs brute force ----\n    random.seed(12345)\n    for case in range(40):\n        W = random.randint(1, 3)\n        maxN = W * 5\n        N = random.randint(1, maxN)\n        cells = random.sample([(x, y) for x in range(1, W + 1) for y in range(1, 7)], N)\n        blocks = cells\n        Q = random.randint(1, 10)\n        queries = [(random.randint(1, 15), random.randint(1, N)) for _ in range(Q)]\n        check_case(blocks, W, queries, f\"random case {case}\")\n\n    # ---- AC3/AC4: scalability, N = Q = 2*10^5 ----\n    # Case A: W=1 stacked column; block at row i removed at time i.\n    N = 2 * 10 ** 5\n    blocks = [(1, i) for i in range(1, N + 1)]\n    queries = []\n    for a in range(1, N + 1):\n        queries.append((a - 1 if a > 1 else 1, a))  # T = A-1 -> Yes (or T=1 for first)\n    for a in range(1, N + 1, 2):\n        queries.append((a, a))  # T = A -> No\n    inp = make_input(N, 1, blocks, queries)\n    t0 = time.time()\n    p = run_solution(inp, timeout=30)\n    dt = time.time() - t0\n    assert p.returncode == 0, f\"perf case A: non-zero exit; stderr: {p.stderr}\"\n    out_lines = p.stdout.strip('\\n').split('\\n')\n    assert len(out_lines) == len(queries), f\"perf case A: wrong line count {len(out_lines)}\"\n    exp = ['Yes' if (t < a) else 'No' for (t, a) in queries]\n    assert out_lines == exp, \"perf case A: wrong answers\"\n    assert dt < 10, f\"perf case A too slow: {dt:.2f}s\"\n\n    # Case B: W = 1e5 columns, two blocks each (rows 1 and 2); all removed by t=2.\n    half = 10 ** 5\n    blocks = [(c, 1) for c in range(1, half + 1)] + [(c, 2) for c in range(1, half + 1)]\n    queries = [\n        (1, 1),            # bottom block of col 1, removed at t=1 -> No\n        (1, 2 * half),     # top block of col 1e5, removed at t=2 -> Yes\n        (2, 2 * half),     # -> No\n        (10 ** 9, half),   # -> No\n        (10 ** 9, 1),      # -> No\n    ]\n    inp = make_input(2 * half, half, blocks, queries)\n    t0 = time.time()\n    p = run_solution(inp, timeout=30)\n    dt = time.time() - t0\n    assert p.returncode == 0, f\"perf case B: non-zero exit; stderr: {p.stderr}\"\n    out_lines = p.stdout.strip('\\n').split('\\n')\n    assert out_lines == ['No', 'Yes', 'No', 'No', 'No'], f\"perf case B: wrong answers {out_lines}\"\n    assert dt < 10, f\"perf case B too slow: {dt:.2f}s\"\n\n    # Case C: W = N, all blocks at row 2 -> bottom row never full -> all 'Yes'.\n    N = 2 * 10 ** 5\n    blocks = [(c, 2) for c in range(1, N + 1)]\n    queries = [(10 ** 9, random.randint(1, N)) for _ in range(N)]\n    inp = make_input(N, N, blocks, queries)\n    t0 = time.time()\n    p = run_solution(inp, timeout=30)\n    dt = time.time() - t0\n    assert p.returncode == 0, f\"perf case C: non-zero exit; stderr: {p.stderr}\"\n    out_lines = p.stdout.strip('\\n').split('\\n')\n    assert out_lines == ['Yes'] * N, \"perf case C: expected all 'Yes'\"\n    assert dt < 10, f\"perf case C too slow: {dt:.2f}s\"\n\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == '__main__':\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1614,
+        "completion_tokens": 5123,
+        "total_tokens": 6737,
+        "reasoning_tokens": 2883,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 105.231,
+      "prompt_excerpt": "Stage 5 Repair (Round 1/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Simulate/analyze a block-falling process on a 10^9 x W grid where, at each integer time step, the bottom row is cleared if completely filled and then every unsupported block falls one cell; answer Q queries asking whether block A_j still exist",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 1816,
+        "completion_tokens": 12288,
+        "total_tokens": 14104,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 96.235,
+      "prompt_excerpt": "Stage 5 Repair (Round 2/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Simulate/analyze a block-falling process on a 10^9 x W grid where, at each integer time step, the bottom row is cleared if completely filled and then every unsupported block falls one cell; answer Q queries asking whether block A_j still exist",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 1813,
+        "completion_tokens": 12288,
+        "total_tokens": 14101,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 10038,
+    "completion_tokens": 56273,
+    "total_tokens": 66311,
+    "reasoning_tokens": 52530,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "total_usage": {
+    "prompt_tokens": 10038,
+    "completion_tokens": 56273,
+    "total_tokens": 66311,
+    "reasoning_tokens": 52530,
+    "cost_usd": 0.0
+  },
+  "wall_clock_sec": 646.839,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 0,
+    "total_tests": 35,
+    "pass_rate": 0.0,
+    "failure_category": "EmptyCode",
+    "failed_test_details": [
+      "Empty code block extracted"
+    ],
+    "wall_clock_sec": 0.0,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": false
+      },
+      {
+        "id": "case_2",
+        "passed": false
+      },
+      {
+        "id": "case_3",
+        "passed": false
+      },
+      {
+        "id": "case_4",
+        "passed": false
+      },
+      {
+        "id": "case_5",
+        "passed": false
+      },
+      {
+        "id": "case_6",
+        "passed": false
+      },
+      {
+        "id": "case_7",
+        "passed": false
+      },
+      {
+        "id": "case_8",
+        "passed": false
+      },
+      {
+        "id": "case_9",
+        "passed": false
+      },
+      {
+        "id": "case_10",
+        "passed": false
+      },
+      {
+        "id": "case_11",
+        "passed": false
+      },
+      {
+        "id": "case_12",
+        "passed": false
+      },
+      {
+        "id": "case_13",
+        "passed": false
+      },
+      {
+        "id": "case_14",
+        "passed": false
+      },
+      {
+        "id": "case_15",
+        "passed": false
+      },
+      {
+        "id": "case_16",
+        "passed": false
+      },
+      {
+        "id": "case_17",
+        "passed": false
+      },
+      {
+        "id": "case_18",
+        "passed": false
+      },
+      {
+        "id": "case_19",
+        "passed": false
+      },
+      {
+        "id": "case_20",
+        "passed": false
+      },
+      {
+        "id": "case_21",
+        "passed": false
+      },
+      {
+        "id": "case_22",
+        "passed": false
+      },
+      {
+        "id": "case_23",
+        "passed": false
+      },
+      {
+        "id": "case_24",
+        "passed": false
+      },
+      {
+        "id": "case_25",
+        "passed": false
+      },
+      {
+        "id": "case_26",
+        "passed": false
+      },
+      {
+        "id": "case_27",
+        "passed": false
+      },
+      {
+        "id": "case_28",
+        "passed": false
+      },
+      {
+        "id": "case_29",
+        "passed": false
+      },
+      {
+        "id": "case_30",
+        "passed": false
+      },
+      {
+        "id": "case_31",
+        "passed": false
+      },
+      {
+        "id": "case_32",
+        "passed": false
+      },
+      {
+        "id": "case_33",
+        "passed": false
+      },
+      {
+        "id": "case_34",
+        "passed": false
+      },
+      {
+        "id": "case_35",
+        "passed": false
+      }
+    ]
+  }
+}

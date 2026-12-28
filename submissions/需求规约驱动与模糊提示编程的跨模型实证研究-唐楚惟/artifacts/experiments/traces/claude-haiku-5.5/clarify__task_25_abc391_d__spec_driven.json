@@ -1,0 +1,528 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_25_abc391_d",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_25 (abc391_d)",
+  "ambiguity_type": "Ordering & Atomicity,Output Format",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "When the rules say a block moves down 'if there is a block in the cell immediately below it,' is that check made against the configuration at the start of the time step, so all eligible blocks move simultaneously (a vertical stack moves down only its bottom block per step), or are blocks processed in some order so that a block can move into a cell vacated earlier in the same step (so a whole stack falls together)?",
+      "answer": "It refers to the state after all blocks have moved and the row removals for step T_j have been completed, that is, at time T_j+0.5.",
+      "matched_key_idx": 0,
+      "hit": 1
+    },
+    {
+      "turn": 2,
+      "question": "Your answer says the check is made on the state after all blocks have moved, but that is circular, since the move decision determines the post-move state. Should a block's move in a step be decided by the configuration at the start of that step (after any row removal), so that a block stays put if the cell below was occupied at the start of the step, even if that cell's block also moves down in the same step?",
+      "answer": "Blocks should be processed from bottom to top in each step. Each block’s movement depends on the updated state of blocks below it in the same step.",
+      "matched_key_idx": 1,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 2,
+    "key_questions_hit": 2,
+    "hit_sequence": [
+      1,
+      1
+    ],
+    "tkqr": 0.765361,
+    "ora": 0.735228
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Simulate a falling-block grid with W columns and effectively unbounded rows. Each step first clears the bottom row if it is completely full, then processes blocks bottom-to-top so that a block moves down one cell only if the cell below is empty after lower blocks have already moved. Answer Q queries of the form 'does block A_j exist at time T_j?' via CLI stdin/stdout.",
+    "interface_contract": "Program solution.py reads stdin: N W; then N lines X_i Y_i; then Q; then Q lines T_j A_j. Writes Q lines to stdout, one answer per query in input order. No default parameter expressions are required.",
+    "clarified_decisions": [
+      "Move checks use the configuration after all lower blocks in the same step have moved and after row removal for that step (time T+0.5), so a vertical stack falls together when space opens below it.",
+      "Within each step, blocks are processed from bottom to top; a block's move depends on the already-updated state of blocks below it in that step.",
+      "Row removal happens at the start of each step: if the bottom row has all W cells filled, those W blocks are deleted before the downward moves."
+    ],
+    "responsibilities": [
+      "Model block positions and per-step evolution exactly as specified, including bottom-to-top processing and row clearing.",
+      "Determine for each query (T_j, A_j) whether block A_j is present at time T_j, using an algorithm efficient for N, Q up to 2e5 and T up to 1e9.",
+      "Produce output exactly one line per query in input order."
+    ],
+    "preconditions": [
+      "1 <= N <= 2e5, 1 <= W <= N, 1 <= X_i <= W, 1 <= Y_i <= 1e9.",
+      "All initial cells (X_i, Y_i) are distinct.",
+      "1 <= Q <= 2e5, 1 <= T_j <= 1e9, 1 <= A_j <= N.",
+      "All input values are integers."
+    ],
+    "postconditions": [
+      "Exactly Q output lines are printed, each giving the existence answer for the corresponding query.",
+      "Answers reflect the state at time T_j under the clarified step semantics.",
+      "No output is produced for malformed input beyond the defined answers."
+    ],
+    "invariants": [
+      "Blocks are never created; each block index A_j is either present or permanently removed.",
+      "No two blocks occupy the same cell at any time.",
+      "Blocks only move downward by at most one cell per step, or are deleted when the bottom row is cleared."
+    ],
+    "edge_cases": [
+      "Initial blocks already in bottom row (Y_i = 1) never move down.",
+      "Bottom row becomes full at a step, causing removal before moves in that same step.",
+      "Simultaneous stack fall: a stack whose lower block moves in a step lets blocks above follow in the same step.",
+      "Queries with T_j smaller than the time a block is removed or the largest T_j around 1e9 require correct long-horizon behavior.",
+      "W = 1: each step the bottom row is full whenever any block is in row 1."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Sample-style check: a single block at (1,5) with W=1 at time 1 falls one row per step.",
+        "expected_behavior": "Query (T=4, A=1) yields presence (block at row 1 after 4 falls); query (T=0-equivalent large time) yields presence since blocks at the bottom row remain unless cleared, matching the simulation."
+      },
+      {
+        "id": "AC2",
+        "description": "Vertical stack falls together under bottom-to-top processing.",
+        "expected_behavior": "For blocks at (1,1) removed or absent below and (1,2),(1,3) present, after one step the stack has moved down as a whole, so the block originally at (1,3) is at row 2 at time 1."
+      },
+      {
+        "id": "AC3",
+        "description": "Bottom row clearing removes exactly the W blocks in row 1 when full.",
+        "expected_behavior": "When W blocks occupy row 1 at the start of a step, those blocks are absent for all subsequent times, and blocks above fall in that step's move phase."
+      },
+      {
+        "id": "AC4",
+        "description": "Large-time queries are answered without simulating each step.",
+        "expected_behavior": "Queries with T up to 1e9 complete within time limits for N and Q at maximum size, and answers match the exact step semantics."
+      },
+      {
+        "id": "AC5",
+        "description": "Output format.",
+        "expected_behavior": "Program prints exactly Q lines, one per query in input order, with each answer as the expected Yes/No token."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp5qy8xg4t/accept_test.py\", line 138, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp5qy8xg4t/accept_test.py\", line 128, in main\n    test_ac1_large_time_persistent()\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp5qy8xg4t/accept_test.py\", line 70, in test_ac1_large_time_persistent\n    assert got == [\"Yes\", \"Yes\", \"No\"], got\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: ['Yes', 'Yes', 'Yes']"
+    },
+    {
+      "round": 1,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpr8y2umrz/accept_test.py\", line 138, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpr8y2umrz/accept_test.py\", line 128, in main\n    test_ac1_large_time_persistent()\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpr8y2umrz/accept_test.py\", line 70, in test_ac1_large_time_persistent\n    assert got == [\"Yes\", \"Yes\", \"No\"], got\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: ['Yes', 'Yes', 'Yes']"
+    },
+    {
+      "round": 2,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp7d2_fsyx/accept_test.py\", line 138, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp7d2_fsyx/accept_test.py\", line 128, in main\n    test_ac1_large_time_persistent()\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp7d2_fsyx/accept_test.py\", line 70, in test_ac1_large_time_persistent\n    assert got == [\"Yes\", \"Yes\", \"No\"], got\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: ['Yes', 'Yes', 'Yes']"
+    }
+  ],
+  "final_code": "import sys\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    pos = 0\n    N = int(data[pos]); pos += 1\n    W = int(data[pos]); pos += 1\n\n    X = [0] * N\n    Y = [0] * N\n    cols = [[] for _ in range(W + 1)]\n    for i in range(N):\n        x = int(data[pos]); y = int(data[pos + 1]); pos += 2\n        X[i] = x\n        Y[i] = y\n        cols[x].append((y, i))\n\n    rank = [0] * N\n    for x in range(1, W + 1):\n        cols[x].sort()\n        for idx, (y, i) in enumerate(cols[x]):\n            rank[i] = idx + 1\n\n    # K = number of complete-row removals possible (every column must supply a block)\n    K = min(len(cols[x]) for x in range(1, W + 1))\n\n    # R[k] = step at which the k-th removal happens (1-indexed)\n    R = [0] * (K + 1)\n    T_prev = -1\n    for k in range(1, K + 1):\n        M = max(cols[x][k - 1][0] for x in range(1, W + 1)) - 1\n        T = max(T_prev + 1, M)\n        R[k] = T + 1\n        T_prev = T\n\n    Q = int(data[pos]); pos += 1\n    out = []\n    for _ in range(Q):\n        T = int(data[pos]); A = int(data[pos + 1]); pos += 2\n        r = rank[A - 1]\n        if r <= K and T >= R[r]:\n            out.append(\"No\")\n        else:\n            out.append(\"Yes\")\n\n    sys.stdout.write(\"\\n\".join(out) + \"\\n\")\n\nmain()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.428,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"When the rules say a block moves down 'if there is a block in the cell immediately below it,' is that check made against the configuration at the start of the time step, so all eligible blocks move simultaneously (a vertical stack moves down only its bottom block per step), or are blocks processed in some order so that a block can move into a cell vacated earlier in the same step (so a whole stack falls together)?\"}",
+      "usage": {
+        "prompt_tokens": 832,
+        "completion_tokens": 777,
+        "total_tokens": 1609,
+        "reasoning_tokens": 641,
+        "cost_usd": 0.000466983
+      },
+      "structured_output": {
+        "question": "When the rules say a block moves down 'if there is a block in the cell immediately below it,' is that check made against the configuration at the start of the time step, so all eligible blocks move simultaneously (a vertical stack moves down only its bottom block per step), or are blocks processed in some order so that a block can move into a cell vacated earlier in the same step (so a whole stack falls together)?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 6.438,
+      "prompt_excerpt": "When the rules say a block moves down 'if there is a block in the cell immediately below it,' is that check made against the configuration at the start of the time step, so all eligible blocks move simultaneously (a vertical stack moves down only its bottom block per step), or are blocks processed i",
+      "response_text": "It refers to the state after all blocks have moved and the row removals for step T_j have been completed, that is, at time T_j+0.5.",
+      "usage": {
+        "prompt_tokens": 786,
+        "completion_tokens": 746,
+        "total_tokens": 1532,
+        "reasoning_tokens": 738,
+        "cost_usd": 0.00044709
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 0
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 4.048,
+      "prompt_excerpt": "Turn 2 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"Your answer says the check is made on the state after all blocks have moved, but that is circular, since the move decision determines the post-move state. Should a block's move in a step be decided by the configuration at the start of that step (after any row removal), so that a block stays put if the cell below was occupied at the start of the step, even if that cell's block also moves down in the same step?\"}",
+      "usage": {
+        "prompt_tokens": 1043,
+        "completion_tokens": 538,
+        "total_tokens": 1581,
+        "reasoning_tokens": 413,
+        "cost_usd": 0.000472428
+      },
+      "structured_output": {
+        "question": "Your answer says the check is made on the state after all blocks have moved, but that is circular, since the move decision determines the post-move state. Should a block's move in a step be decided by the configuration at the start of that step (after any row removal), so that a block stays put if the cell below was occupied at the start of the step, even if that cell's block also moves down in the same step?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 2,
+      "wall_clock_sec": 5.974,
+      "prompt_excerpt": "Your answer says the check is made on the state after all blocks have moved, but that is circular, since the move decision determines the post-move state. Should a block's move in a step be decided by the configuration at the start of that step (after any row removal), so that a block stays put if t",
+      "response_text": "Blocks should be processed from bottom to top in each step. Each block’s movement depends on the updated state of blocks below it in the same step.",
+      "usage": {
+        "prompt_tokens": 730,
+        "completion_tokens": 310,
+        "total_tokens": 1040,
+        "reasoning_tokens": 302,
+        "cost_usd": 0.00022572
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 3,
+      "wall_clock_sec": 6.618,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\": \"ready\", \"reason\": \"The stakeholder's answer that blocks are processed bottom to top in each step resolves the movement rule. The bottom row is y=1, and the full-row removal happens at the start of each step before moves. Query A_j at time T_j means the state after step T_j's moves and removals, and a removed block no longer exists. The remaining rules are determined.\"}",
+      "usage": {
+        "prompt_tokens": 1244,
+        "completion_tokens": 1052,
+        "total_tokens": 2296,
+        "reasoning_tokens": 928,
+        "cost_usd": 0.0005712201
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.922,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nThere is a grid with 10^9 rows and W columns. The cell at the x-th column from the left and the y-th row from the bottom is denoted by (x,y).\nThere are N blocks. Each block is a 1 \\times 1 square, and block i-t",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Simulate a falling-block grid with W columns and effectively unbounded rows. Each step first clears the bottom row if it is completely full, then processes blocks bottom-to-top so that a block moves down one cell only if the cell below is empty after lower blocks have already moved. Answer Q queries of the form 'does block A_j exist at time T_j?' via CLI stdin/stdout.\",\"interface_contract\":\"Program solution.py reads stdin: N W; then N lines X_i Y_i; then Q; then Q lines T_j A_j. Writes Q lines to stdout, one answer per query in input order. No default parameter expressions are required.\",\"clarified_decisions\":[\"Move checks use the configuration after all lower blocks in the same step have moved and after row removal for that step (time T+0.5), so a vertical stack falls together when space opens below it.\",\"Within each step, blocks are processed from bottom to top; a block's move depends on the already-updated state of blocks below it in that step.\",\"Row removal happens at the start of each step: if the bottom row has all W cells filled, those W blocks are deleted before the downward moves.\"],\"responsibilities\":[\"Model block positions and per-step evolution exactly as specified, including bottom-to-top processing and row clearing.\",\"Determine for each query (T_j, A_j) whether block A_j is present at time T_j, using an algorithm efficient for N, Q up to 2e5 and T up to 1e9.\",\"Produce output exactly one line per query in input order.\"],\"preconditions\":[\"1 <= N <= 2e5, 1 <= W <= N, 1 <= X_i <= W, 1 <= Y_i <= 1e9.\",\"All initial cells (X_i, Y_i) are distinct.\",\"1 <= Q <= 2e5, 1 <= T_j <= 1e9, 1 <= A_j <= N.\",\"All input values are integers.\"],\"postconditions\":[\"Exactly Q output lines are printed, each giving the existence answer for the corresponding query.\",\"Answers reflect the state at time T_j under the clarified step semantics.\",\"No output is produced for malformed input beyond the defined answers.\"],\"invariants\":[\"Blocks are never created; each block index A_j is either present or permanently removed.\",\"No two blocks occupy the same cell at any time.\",\"Blocks only move downward by at most one cell per step, or are deleted when the bottom row is cleared.\"],\"edge_cases\":[\"Initial blocks already in bottom row (Y_i = 1) never move down.\",\"Bottom row becomes full at a step, causing removal before moves in that same step.\",\"Simultaneous stack fall: a stack whose lower block moves in a step lets blocks above follow in the same step.\",\"Queries with T_j smaller than the time a block is removed or the largest T_j around 1e9 require correct long-horizon behavior.\",\"W = 1: each step the bottom row is full whenever any block is in row 1.\"],\"error_handling\":[],\"acceptance_criteria\":[{\"id\":\"AC1\",\"description\":\"Sample-style check: a single block at (1,5) with W=1 at time 1 falls one row per step.\",\"expected_behavior\":\"Query (T=4, A=1) yields presence (block at row 1 after 4 falls); query (T=0-equivalent large time) yields presence since blocks at the bottom row remain unless cleared, matching the simulation.\"},{\"id\":\"AC2\",\"description\":\"Vertical stack falls together under bottom-to-top processing.\",\"expected_behavior\":\"For blocks at (1,1) removed or absent below and (1,2),(1,3) present, after one step the stack has moved down as a whole, so the block originally at (1,3) is at row 2 at time 1.\"},{\"id\":\"AC3\",\"description\":\"Bottom row clearing removes exactly the W blocks in row 1 when full.\",\"expected_behavior\":\"When W blocks occupy row 1 at the start of a step, those blocks are absent for all subsequent times, and blocks above fall in that step's move phase.\"},{\"id\":\"AC4\",\"description\":\"Large-time queries are answered without simulating each step.\",\"expected_behavior\":\"Queries with T up to 1e9 complete within time limits for N and Q at maximum size, and answers match the exact step semantics.\"},{\"id\":\"AC5\",\"description\":\"Output format.\",\"expected_behavior\":\"Program prints exactly Q lines, one per query in input order, with each answer as the expected Yes/No token.\"}]}",
+      "usage": {
+        "prompt_tokens": 1254,
+        "completion_tokens": 2170,
+        "total_tokens": 3424,
+        "reasoning_tokens": 721,
+        "cost_usd": 0.001198296
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 40.186,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Simulate a falling-block grid with W columns and effectively unbounded rows. Each step first clears the",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 1726,
+        "completion_tokens": 8192,
+        "total_tokens": 9918,
+        "reasoning_tokens": 8192,
+        "cost_usd": 0.004225914
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 43.463,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nThere is a grid with 10^9 rows and W columns. The cell at the x-th column from the left and the y-th row from the bott",
+      "response_text": "```python\nimport sys\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    pos = 0\n    N = int(data[pos]); pos += 1\n    W = int(data[pos]); pos += 1\n\n    X = [0] * N\n    Y = [0] * N\n    cols = [[] for _ in range(W + 1)]\n    for i in range(N):\n        x = int(data[pos]); y = int(data[pos + 1]); pos += 2\n        X[i] = x\n        Y[i] = y\n        cols[x].append((y, i))\n\n    rank = [0] * N\n    for x in range(1, W + 1):\n        cols[x].sort()\n        for idx, (y, i) in enumerate(cols[x]):\n            rank[i] = idx + 1\n\n    # K = number of complete-row removals possible (every column must supply a block)\n    K = min(len(cols[x]) for x in range(1, W + 1))\n\n    # R[k] = step at which the k-th removal happens (1-indexed)\n    R = [0] * (K + 1)\n    T_prev = -1\n    for k in range(1, K + 1):\n        M = max(cols[x][k - 1][0] for x in range(1, W + 1)) - 1\n        T = max(T_prev + 1, M)\n        R[k] = T + 1\n        T_prev = T\n\n    Q = int(data[pos]); pos += 1\n    out = []\n    for _ in range(Q):\n        T = int(data[pos]); A = int(data[pos + 1]); pos += 2\n        r = rank[A - 1]\n        if r <= K and T >= R[r]:\n            out.append(\"No\")\n        else:\n            out.append(\"Yes\")\n\n    sys.stdout.write(\"\\n\".join(out) + \"\\n\")\n\nmain()\n```",
+      "usage": {
+        "prompt_tokens": 2649,
+        "completion_tokens": 9053,
+        "total_tokens": 11702,
+        "reasoning_tokens": 8479,
+        "cost_usd": 0.004743486
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 24.51,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport sys\nimport subprocess\nimport random\n\n\ndef run(inp, timeout=60):\n    p = subprocess.run(\n        [sys.executable, 'solution.py'],\n        input=inp,\n        text=True,\n        capture_output=True,\n        timeout=timeout,\n    )\n    if p.returncode != 0:\n        raise AssertionError(f\"non-zero exit {p.returncode}: {p.stderr}\")\n    return p.stdout.splitlines()\n\n\ndef build(W, blocks, queries):\n    lines = [f\"{len(blocks)} {W}\"]\n    lines += [f\"{x} {y}\" for x, y in blocks]\n    lines.append(str(len(queries)))\n    lines += [f\"{t} {a}\" for t, a in queries]\n    return \"\\n\".join(lines) + \"\\n\"\n\n\ndef simulate(W, blocks, T):\n    \"\"\"Reference simulator: returns set of alive block indices (1-based) after T steps.\"\"\"\n    pos = {i + 1: (x, y) for i, (x, y) in enumerate(blocks)}\n    for _ in range(T):\n        cnt = sum(1 for (_, y) in pos.values() if y == 1)\n        if cnt == W:\n            pos = {i: p for i, p in pos.items() if p[1] != 1}\n        occ = {p: i for i, p in pos.items()}\n        for i in sorted(pos, key=lambda k: pos[k][1]):\n            x, y = pos[i]\n            if y > 1 and (x, y - 1) not in occ:\n                del occ[(x, y)]\n                pos[i] = (x, y - 1)\n                occ[(x, y - 1)] = i\n    return set(pos)\n\n\ndef expected(W, blocks, queries):\n    out = []\n    for t, a in queries:\n        out.append(\"Yes\" if a in simulate(W, blocks, t) else \"No\")\n    return out\n\n\ndef check(W, blocks, queries):\n    got = run(build(W, blocks, queries))\n    exp = expected(W, blocks, queries)\n    if got != exp:\n        raise AssertionError(\n            f\"mismatch W={W} blocks={blocks} queries={queries}\\nexpected={exp}\\ngot={got}\"\n        )\n\n\ndef test_ac1_single_block_falls():\n    # W=1: block falls from row 5 to row 1 at t=4, removed at step 5.\n    check(1, [(1, 5)], [(1, 1), (3, 1), (4, 1), (5, 1), (100, 1)])\n    got = run(build(1, [(1, 5)], [(4, 1), (5, 1)]))\n    assert got == [\"Yes\", \"No\"], got\n\n\ndef test_ac1_large_time_persistent():\n    # W=2: lone block rests on row 1 forever.\n    got = run(build(2, [(1, 5)], [(10**9, 1), (4, 1), (3, 1)]))\n    assert got == [\"Yes\", \"Yes\", \"No\"], got\n\n\ndef test_ac2_stack_falls_together():\n    # Stack (1,2),(1,3) with empty row 1: both move down in the same step.\n    blocks = [(1, 2), (1, 3)]\n    got = run(build(2, blocks, [(1, 1), (1, 2), (2, 2)]))\n    assert got == [\"Yes\", \"Yes\", \"Yes\"], got\n    check(2, blocks, [(1, 1), (1, 2), (2, 1), (2, 2), (5, 2)])\n\n\ndef test_ac3_bottom_row_clear():\n    # W=1: block1 in row 1 cleared at step 1; block2 falls in same step.\n    blocks = [(1, 1), (1, 2)]\n    got = run(build(1, blocks, [(1, 1), (1, 2), (2, 2), (1, 1)]))\n    assert got == [\"No\", \"Yes\", \"No\", \"No\"], got\n    check(1, blocks, [(1, 1), (1, 2), (2, 1), (2, 2), (3, 2)])\n\n\ndef test_edge_bottom_row_never_moves():\n    # Block at row 1 with W=2 and another block that is not full row stays.\n    check(2, [(1, 1), (2, 3)], [(1, 1), (1, 2), (3, 2), (10**9, 2)])\n\n\ndef test_random_small_against_reference():\n    rng = random.Random(12345)\n    for _ in range(300):\n        W = rng.randint(1, 3)\n        cells_all = [(x, y) for x in range(1, W + 1) for y in range(1, 7)]\n        N = rng.randint(1, min(6, len(cells_all)))\n        blocks = rng.sample(cells_all, N)\n        Q = rng.randint(1, 5)\n        queries = [(rng.randint(1, 8), rng.randint(1, N)) for _ in range(Q)]\n        check(W, blocks, queries)\n\n\ndef test_large_format_and_time():\n    rng = random.Random(7)\n    N = 200000\n    W = 100\n    used = set()\n    blocks = []\n    while len(blocks) < N:\n        c = (rng.randint(1, W), rng.randint(1, 10**9))\n        if c not in used:\n            used.add(c)\n            blocks.append(c)\n    Q = 200000\n    queries = [(rng.randint(1, 10**9), rng.randint(1, N)) for _ in range(Q)]\n    inp = build(W, blocks, queries)\n    out = run(inp, timeout=20)\n    assert len(out) == Q, f\"expected {Q} lines, got {len(out)}\"\n    for line in out:\n        assert line in (\"Yes\", \"No\"), f\"bad token: {line!r}\"\n\n\ndef main():\n    test_ac1_single_block_falls()\n    test_ac1_large_time_persistent()\n    test_ac2_stack_falls_together()\n    test_ac3_bottom_row_clear()\n    test_edge_bottom_row_never_moves()\n    test_random_small_against_reference()\n    test_large_format_and_time()\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1816,
+        "completion_tokens": 5512,
+        "total_tokens": 7328,
+        "reasoning_tokens": 3505,
+        "cost_usd": 0.002908224
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 59.797,
+      "prompt_excerpt": "Stage 5 Repair (Round 1/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Simulate a falling-block grid with W columns and effectively unbounded rows. Each step first clears the bottom row if it is completely full, then processes blocks bottom-to-top so that a block moves down one cell only if the cell below is empt",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 2684,
+        "completion_tokens": 12288,
+        "total_tokens": 14972,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.006348276
+      },
+      "structured_output": {
+        "repair_round": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 59.748,
+      "prompt_excerpt": "Stage 5 Repair (Round 2/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Simulate a falling-block grid with W columns and effectively unbounded rows. Each step first clears the bottom row if it is completely full, then processes blocks bottom-to-top so that a block moves down one cell only if the cell below is empt",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 2681,
+        "completion_tokens": 12288,
+        "total_tokens": 14969,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.006347979
+      },
+      "structured_output": {
+        "repair_round": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 15929,
+    "completion_tokens": 51870,
+    "total_tokens": 67799,
+    "reasoning_tokens": 47455,
+    "cost_usd": 0.02728281
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1516,
+    "completion_tokens": 1056,
+    "total_tokens": 2572,
+    "reasoning_tokens": 1040,
+    "cost_usd": 0.00067281
+  },
+  "total_usage": {
+    "prompt_tokens": 17445,
+    "completion_tokens": 52926,
+    "total_tokens": 70371,
+    "reasoning_tokens": 48495,
+    "cost_usd": 0.02795562
+  },
+  "wall_clock_sec": 268.968,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.426,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

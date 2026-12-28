@@ -1,0 +1,287 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_2",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/2",
+  "ambiguity_type": "lexical",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "What should LETTERS represent (for example, a pool of allowed key characters), and how many dictionary keys should be generated?",
+      "answer": "The specification does not define what LETTERS represents or how many keys to generate. It only states that the keys are random letters."
+    },
+    {
+      "question": "What lengths should the integer lists have, and what range should their values come from?",
+      "answer": "The specification does not define the length of the lists or the range of the integer values. It only states that the values are lists of random integers."
+    },
+    {
+      "question": "Can generated lists be empty, and how should entries with equal averages be ordered?",
+      "answer": "The specification does not address whether lists can be empty or how entries with equal means should be ordered. It only states that the dictionary is sorted by the mean of the values in descending order."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Generate a dictionary with random-letter keys and lists of random integers, then order its entries by their mean values in descending order.",
+    "interface_contract": "Starter context: `import random\\nimport statistics\\ndef task_func(LETTERS):`. Return a dictionary whose keys are random letters and whose values are lists of integers, ordered by the values' averages in descending order.",
+    "clarified_decisions": [
+      "The meaning and allowed values of LETTERS are unspecified.",
+      "The number of keys, list lengths, and integer range are unspecified.",
+      "Whether lists may be empty and how equal averages are ordered are unspecified."
+    ],
+    "responsibilities": [
+      "Generate random-letter keys and random-integer lists.",
+      "Use the statistics library to determine list averages.",
+      "Return entries ordered by average in descending order when averages are defined."
+    ],
+    "preconditions": [
+      "The function is called with the parameter LETTERS.",
+      "No valid type, domain, or interpretation for LETTERS is specified."
+    ],
+    "postconditions": [
+      "The result is a dictionary with letter keys and lists of integers as values.",
+      "For nonempty lists, entries appear in nonincreasing order of their mean values.",
+      "No particular generated values or output size is guaranteed."
+    ],
+    "invariants": [
+      "Each dictionary value is a list of integers.",
+      "The ordering criterion is the arithmetic mean of each value list."
+    ],
+    "edge_cases": [
+      "An empty value list has no defined mean under the stated requirement.",
+      "The ordering of entries with equal means is unspecified.",
+      "Random key collisions and the interpretation of LETTERS are unspecified."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Check the result's structure.",
+        "expected_behavior": "The function returns a dictionary with random-letter keys and lists of integers as values."
+      },
+      {
+        "id": "AC2",
+        "description": "Check ordering when all value lists are nonempty.",
+        "expected_behavior": "Dictionary entries are ordered by list mean from highest to lowest."
+      },
+      {
+        "id": "AC3",
+        "description": "Check use of the statistics library.",
+        "expected_behavior": "The statistics library is used to calculate the averages that determine the ordering."
+      },
+      {
+        "id": "AC4",
+        "description": "Avoid asserting unspecified generation details.",
+        "expected_behavior": "Tests do not require a particular key count, list length, integer range, LETTERS interpretation, empty-list behavior, or tie ordering."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Implementation policy\n\nThe specification does not define how `LETTERS` controls generation, nor the output size or numeric ranges. Choose modest, documented internal defaults and bounds rather than treating any interpretation as part of the contract. For example, use a nonnegative integer `LETTERS` as a requested generation-attempt count (excluding `bool`), cap it for resource safety, and use a fixed default count for other inputs. Generate keys from ASCII letters and values from bounded integers. These choices are implementation details, not acceptance-test requirements.\n\n## Implementation steps\n\n1. **Generate entries**\n   - For each generation attempt, choose a random ASCII-letter key.\n   - Generate a list with a randomly chosen **positive** length and bounded integer elements.\n   - Assign the list to the key in a dictionary. Allow random key collisions to overwrite earlier entries; uniqueness is unspecified.\n   - Keep bounds modest so generation terminates and `statistics.mean` operates safely on the generated integers.\n\n2. **Compute ordering**\n   - For every generated entry, compute its mean with `statistics.mean`.\n   - Sort entries by that mean in descending order.\n   - Build and return a new dictionary from the sorted entries. Python dictionary insertion order preserves the resulting order. Equal means may retain generation order; tie ordering is unspecified.\n\n3. **Guard assumptions**\n   - Generate only lists of positive length, so every mean used for sorting is defined.\n   - Keep generated values as integers; do not coerce arbitrary input values into output lists.\n   - Apply the count cap before generation to avoid unbounded work. Do not raise a custom error for unsupported `LETTERS` types; use the documented fallback policy.\n\n## Requirement-to-implementation mapping\n\n| Requirement or case | Implementation |\n|---|---|\n| Every value is a list of integers | Construct values only from bounded integer draws; optionally verify this invariant in development tests. |\n| Keys are random letters | Draw keys from an ASCII-letter alphabet. |\n| Ordering criterion is arithmetic mean | Use `statistics.mean` for each value list and sort by that result descending. |\n| Nonincreasing means for nonempty lists | Sort all generated entries by computed mean before constructing the returned dictionary. |\n| Empty value list has no defined mean | Avoid generating empty lists; no empty-list ordering behavior is promised. |\n| Equal means | Do not impose or test a tie-order contract. |\n| Key collisions | Permit overwrites; do not require a particular number of distinct keys. |\n| `LETTERS` interpretation is unspecified | Use the documented internal policy above; tests must not depend on that interpretation. |\n| Count, list lengths, and integer range are unspecified | Use bounded internal choices; tests must not assert exact sizes or ranges. |\n| Error handling is unspecified and none is listed | Do not add contract-level exceptions; use fallback behavior for unsupported inputs. |\n\n## Acceptance checks\n\n- **AC1:** Check that the result is a dictionary with letter keys and list-of-integer values.\n- **AC2:** For nonempty values, check that successive means are nonincreasing.\n- **AC3:** Confirm ordering uses `statistics.mean`.\n- **AC4:** Do not assert exact output size, generated values, `LETTERS` semantics, empty-list behavior, or tie ordering.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import random\nimport statistics\n\ndef task_func(LETTERS):\n    count = min(LETTERS, 100) if isinstance(LETTERS, int) and not isinstance(LETTERS, bool) and LETTERS >= 0 else 10\n    alphabet = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\"\n    entries = {}\n\n    for _ in range(count):\n        key = random.choice(alphabet)\n        entries[key] = [random.randint(-100, 100) for _ in range(random.randint(1, 10))]\n\n    return dict(sorted(entries.items(), key=lambda item: statistics.mean(item[1]), reverse=True))",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.451,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nCreate a dictionary in which keys are random letters and values are lists of random integers. The dictionary is then sorted by by the central tendency of the values in descending order, demon",
+      "response_text": "{\"action\":\"ask\",\"questions\":[\"What should LETTERS represent (for example, a pool of allowed key characters), and how many dictionary keys should be generated?\",\"What lengths should the integer lists have, and what range should their values come from?\",\"Can generated lists be empty, and how should entries with equal averages be ordered?\"]}",
+      "usage": {
+        "prompt_tokens": 199,
+        "completion_tokens": 351,
+        "total_tokens": 550,
+        "reasoning_tokens": 276,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "What should LETTERS represent (for example, a pool of allowed key characters), and how many dictionary keys should be generated?",
+          "What lengths should the integer lists have, and what range should their values come from?",
+          "Can generated lists be empty, and how should entries with equal averages be ordered?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 4.322,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"What should LETTERS represent (for example, a pool of allowed key characters), and how many dictionary keys should be generated?\", \"answer\": \"The specification does not define what LETTERS represents or how many keys to generate. It only states that the keys are random letters.\"}, {\"question\": \"What lengths should the integer lists have, and what range should their values come from?\", \"answer\": \"The specification does not define the length of the lists or the range of the integer values. It only states that the values are lists of random integers.\"}, {\"question\": \"Can generated lists be empty, and how should entries with equal averages be ordered?\", \"answer\": \"The specification does not address whether lists can be empty or how entries with equal means should be ordered. It only states that the dictionary is sorted by the mean of the values in descending order.\"}]",
+      "usage": {
+        "prompt_tokens": 643,
+        "completion_tokens": 614,
+        "total_tokens": 1257,
+        "reasoning_tokens": 354,
+        "cost_usd": 0.000367587
+      },
+      "structured_output": [
+        {
+          "question": "What should LETTERS represent (for example, a pool of allowed key characters), and how many dictionary keys should be generated?",
+          "answer": "The specification does not define what LETTERS represents or how many keys to generate. It only states that the keys are random letters."
+        },
+        {
+          "question": "What lengths should the integer lists have, and what range should their values come from?",
+          "answer": "The specification does not define the length of the lists or the range of the integer values. It only states that the values are lists of random integers."
+        },
+        {
+          "question": "Can generated lists be empty, and how should entries with equal averages be ordered?",
+          "answer": "The specification does not address whether lists can be empty or how entries with equal means should be ordered. It only states that the dictionary is sorted by the mean of the values in descending order."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.896,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nCreate a dictionary in which keys are random letters and values are lists of random integers. The dictionary is then sorted by by the central tendency of the values in descending order, demonstrating the use of",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Generate a dictionary with random-letter keys and lists of random integers, then order its entries by their mean values in descending order.\",\n  \"interface_contract\": \"Starter context: `import random\\\\nimport statistics\\\\ndef task_func(LETTERS):`. Return a dictionary whose keys are random letters and whose values are lists of integers, ordered by the values' averages in descending order.\",\n  \"clarified_decisions\": [\n    \"The meaning and allowed values of LETTERS are unspecified.\",\n    \"The number of keys, list lengths, and integer range are unspecified.\",\n    \"Whether lists may be empty and how equal averages are ordered are unspecified.\"\n  ],\n  \"responsibilities\": [\n    \"Generate random-letter keys and random-integer lists.\",\n    \"Use the statistics library to determine list averages.\",\n    \"Return entries ordered by average in descending order when averages are defined.\"\n  ],\n  \"preconditions\": [\n    \"The function is called with the parameter LETTERS.\",\n    \"No valid type, domain, or interpretation for LETTERS is specified.\"\n  ],\n  \"postconditions\": [\n    \"The result is a dictionary with letter keys and lists of integers as values.\",\n    \"For nonempty lists, entries appear in nonincreasing order of their mean values.\",\n    \"No particular generated values or output size is guaranteed.\"\n  ],\n  \"invariants\": [\n    \"Each dictionary value is a list of integers.\",\n    \"The ordering criterion is the arithmetic mean of each value list.\"\n  ],\n  \"edge_cases\": [\n    \"An empty value list has no defined mean under the stated requirement.\",\n    \"The ordering of entries with equal means is unspecified.\",\n    \"Random key collisions and the interpretation of LETTERS are unspecified.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Check the result's structure.\",\n      \"expected_behavior\": \"The function returns a dictionary with random-letter keys and lists of integers as values.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Check ordering when all value lists are nonempty.\",\n      \"expected_behavior\": \"Dictionary entries are ordered by list mean from highest to lowest.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Check use of the statistics library.\",\n      \"expected_behavior\": \"The statistics library is used to calculate the averages that determine the ordering.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Avoid asserting unspecified generation details.\",\n      \"expected_behavior\": \"Tests do not require a particular key count, list length, integer range, LETTERS interpretation, empty-list behavior, or tie ordering.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 481,
+        "completion_tokens": 1311,
+        "total_tokens": 1792,
+        "reasoning_tokens": 731,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 12.575,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Generate a dictionary with random-letter keys and lists of random integers, then order its entries by t",
+      "response_text": "# PLAN.md\n\n## Implementation policy\n\nThe specification does not define how `LETTERS` controls generation, nor the output size or numeric ranges. Choose modest, documented internal defaults and bounds rather than treating any interpretation as part of the contract. For example, use a nonnegative integer `LETTERS` as a requested generation-attempt count (excluding `bool`), cap it for resource safety, and use a fixed default count for other inputs. Generate keys from ASCII letters and values from bounded integers. These choices are implementation details, not acceptance-test requirements.\n\n## Implementation steps\n\n1. **Generate entries**\n   - For each generation attempt, choose a random ASCII-letter key.\n   - Generate a list with a randomly chosen **positive** length and bounded integer elements.\n   - Assign the list to the key in a dictionary. Allow random key collisions to overwrite earlier entries; uniqueness is unspecified.\n   - Keep bounds modest so generation terminates and `statistics.mean` operates safely on the generated integers.\n\n2. **Compute ordering**\n   - For every generated entry, compute its mean with `statistics.mean`.\n   - Sort entries by that mean in descending order.\n   - Build and return a new dictionary from the sorted entries. Python dictionary insertion order preserves the resulting order. Equal means may retain generation order; tie ordering is unspecified.\n\n3. **Guard assumptions**\n   - Generate only lists of positive length, so every mean used for sorting is defined.\n   - Keep generated values as integers; do not coerce arbitrary input values into output lists.\n   - Apply the count cap before generation to avoid unbounded work. Do not raise a custom error for unsupported `LETTERS` types; use the documented fallback policy.\n\n## Requirement-to-implementation mapping\n\n| Requirement or case | Implementation |\n|---|---|\n| Every value is a list of integers | Construct values only from bounded integer draws; optionally verify this invariant in development tests. |\n| Keys are random letters | Draw keys from an ASCII-letter alphabet. |\n| Ordering criterion is arithmetic mean | Use `statistics.mean` for each value list and sort by that result descending. |\n| Nonincreasing means for nonempty lists | Sort all generated entries by computed mean before constructing the returned dictionary. |\n| Empty value list has no defined mean | Avoid generating empty lists; no empty-list ordering behavior is promised. |\n| Equal means | Do not impose or test a tie-order contract. |\n| Key collisions | Permit overwrites; do not require a particular number of distinct keys. |\n| `LETTERS` interpretation is unspecified | Use the documented internal policy above; tests must not depend on that interpretation. |\n| Count, list lengths, and integer range are unspecified | Use bounded internal choices; tests must not assert exact sizes or ranges. |\n| Error handling is unspecified and none is listed | Do not add contract-level exceptions; use fallback behavior for unsupported inputs. |\n\n## Acceptance checks\n\n- **AC1:** Check that the result is a dictionary with letter keys and list-of-integer values.\n- **AC2:** For nonempty values, check that successive means are nonincreasing.\n- **AC3:** Confirm ordering uses `statistics.mean`.\n- **AC4:** Do not assert exact output size, generated values, `LETTERS` semantics, empty-list behavior, or tie ordering.",
+      "usage": {
+        "prompt_tokens": 630,
+        "completion_tokens": 1554,
+        "total_tokens": 2184,
+        "reasoning_tokens": 878,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.161,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport random\nimport statistics\ndef task_func(LETTERS):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``",
+      "response_text": "```python\nimport random\nimport statistics\n\ndef task_func(LETTERS):\n    count = min(LETTERS, 100) if isinstance(LETTERS, int) and not isinstance(LETTERS, bool) and LETTERS >= 0 else 10\n    alphabet = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\"\n    entries = {}\n\n    for _ in range(count):\n        key = random.choice(alphabet)\n        entries[key] = [random.randint(-100, 100) for _ in range(random.randint(1, 10))]\n\n    return dict(sorted(entries.items(), key=lambda item: statistics.mean(item[1]), reverse=True))\n```",
+      "usage": {
+        "prompt_tokens": 1618,
+        "completion_tokens": 339,
+        "total_tokens": 1957,
+        "reasoning_tokens": 205,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 14.005,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport statistics\n\nresult = task_func(\"abcdefghijklmnopqrstuvwxyz\")\n\nassert isinstance(result, dict), \"result must be a dictionary\"\nfor key, values in result.items():\n    assert isinstance(key, str) and len(key) == 1 and key.isalpha(), \\\n        \"keys must be single letters\"\n    assert isinstance(values, list), \"values must be lists\"\n    assert all(type(value) is int for value in values), \\\n        \"list elements must be integers\"\n\nmeans = [statistics.mean(values) for values in result.values() if values]\nassert all(a >= b for a, b in zip(means, means[1:])), \\\n    \"nonempty lists must be ordered by nonincreasing mean\"\n```",
+      "usage": {
+        "prompt_tokens": 685,
+        "completion_tokens": 1706,
+        "total_tokens": 2391,
+        "reasoning_tokens": 1552,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 3613,
+    "completion_tokens": 5261,
+    "total_tokens": 8874,
+    "reasoning_tokens": 3642,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 643,
+    "completion_tokens": 614,
+    "total_tokens": 1257,
+    "reasoning_tokens": 354,
+    "cost_usd": 0.00036759
+  },
+  "total_usage": {
+    "prompt_tokens": 4256,
+    "completion_tokens": 5875,
+    "total_tokens": 10131,
+    "reasoning_tokens": 3996,
+    "cost_usd": 0.00036759
+  },
+  "wall_clock_sec": 49.652,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 3,
+    "total_tests": 5,
+    "pass_rate": 0.6,
+    "failure_category": "AssertionMismatch",
+    "failed_test_details": [
+      "FAIL tests_official.TestCases.test_case_2: AssertionError: False is not true : All keys of the dictionary should be letters.",
+      "FAIL tests_official.TestCases.test_case_5: AssertionError: Items in the first set but not the second:\n'L'\n'H'\n'J'\nItems in the second set but not the first:\n'm'\n'r'\n'p'\n'n'\n'x'\n'g'\n't'\n'u'\n'c'\n'w'\n'z'\n'e'\n'd'\n'a'\n'q'\n'j'\n'l'\n'i'\n'o'\n'y' : The dictionary should have all provided letters as keys."
+    ],
+    "wall_clock_sec": 0.119,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": false
+      }
+    ]
+  }
+}

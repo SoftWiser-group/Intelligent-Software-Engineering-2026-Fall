@@ -1,0 +1,305 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_9",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/9",
+  "ambiguity_type": "semantic",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "When 'grouping values by their category', which aggregation should be applied to multiple values sharing the same category: sum, mean, or count? (Note: seaborn's default barplot uses mean with error bars, which differs from matplotlib's bar of raw values.)",
+      "answer": "The specification does not name an aggregation. It only requires a bar chart of categories vs. values, with the title 'Category vs Value'."
+    },
+    {
+      "question": "Should the returned DataFrame contain the raw input rows (including duplicate categories) or the aggregated/grouped result, and what should happen for an empty list_of_pairs (empty DataFrame with the two columns, or an error)?",
+      "answer": "The specification only requires the DataFrame to have the columns 'Category' and 'Value'. It does not say whether rows are raw or aggregated, and it does not address empty input."
+    },
+    {
+      "question": "Should the function render the chart (e.g., call plt.show()) or only build and return the Axes without any display side effects, and should any existing figure state be cleared first?",
+      "answer": "The specification says the function returns a matplotlib Axes displaying a bar chart. It does not mention calling plt.show() or clearing existing figure state."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Build a pandas DataFrame with columns 'Category' and 'Value' from a list of (category, value) pairs, then produce a matplotlib Axes showing a bar chart of categories vs. values titled 'Category vs Value', grouping values by category before plotting.",
+    "interface_contract": "def task_func(list_of_pairs) -> tuple[pandas.DataFrame, matplotlib.axes.Axes]; starter imports: import pandas as pd, import matplotlib.pyplot as plt, import seaborn as sns; code must be self-contained starting with the given imports and signature.",
+    "clarified_decisions": [
+      "No aggregation is named by the specification; a bar chart of categories vs. values with title 'Category vs Value' is required. Seaborn's default barplot (mean with error bars) is an acceptable grouping visualization, or an explicit groupby may be used.",
+      "The DataFrame must have columns 'Category' and 'Value'; the specification does not mandate raw vs. aggregated rows, so raw input rows are acceptable.",
+      "Empty input behavior is unspecified; returning an empty DataFrame with the two columns and an empty/valid Axes is acceptable. No plt.show() call or figure-state clearing is required."
+    ],
+    "responsibilities": [
+      "Construct a pandas DataFrame from list_of_pairs with columns 'Category' and 'Value'.",
+      "Group values by category and render a bar chart of categories vs. values on a matplotlib Axes.",
+      "Set the bar chart title to 'Category vs Value'.",
+      "Return a tuple (DataFrame, Axes)."
+    ],
+    "preconditions": [
+      "list_of_pairs is an iterable of 2-element pairs (category, value) convertible to a DataFrame.",
+      "Values in pairs are numeric or plottable by the chosen bar-chart method."
+    ],
+    "postconditions": [
+      "Returned first element is a pandas DataFrame with exactly the columns 'Category' and 'Value'.",
+      "Returned second element is a matplotlib Axes whose bar chart has title 'Category vs Value'.",
+      "The Axes displays categories on one axis and their (grouped) values on the other.",
+      "The function returns the tuple; no plt.show() side effect is required."
+    ],
+    "invariants": [
+      "DataFrame column names are exactly 'Category' and 'Value'.",
+      "Axes title equals 'Category vs Value'.",
+      "Every category present in the input appears as a bar (or grouped bar) on the Axes.",
+      "The function does not mutate the input list_of_pairs."
+    ],
+    "edge_cases": [
+      "Empty list_of_pairs: return an empty DataFrame with columns 'Category' and 'Value' and a valid (possibly empty) Axes.",
+      "Duplicate categories: values are grouped by category before plotting (e.g., seaborn barplot aggregates by mean by default).",
+      "Single pair: chart shows one bar."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "DataFrame structure",
+        "expected_behavior": "task_func([('A', 1), ('B', 2)]) returns a tuple whose first element is a pandas DataFrame with columns 'Category' and 'Value' containing the input rows."
+      },
+      {
+        "id": "AC2",
+        "description": "Axes and title",
+        "expected_behavior": "The second returned element is a matplotlib Axes whose get_title() equals 'Category vs Value' and which contains bar patches for each category."
+      },
+      {
+        "id": "AC3",
+        "description": "Grouping by category",
+        "expected_behavior": "When multiple pairs share a category (e.g., [('A', 1), ('A', 3)]), the chart groups values by category (e.g., seaborn barplot mean aggregation) rather than plotting raw ungrouped rows."
+      },
+      {
+        "id": "AC4",
+        "description": "Empty input",
+        "expected_behavior": "task_func([]) returns an empty DataFrame with columns 'Category' and 'Value' and a valid Axes, without raising."
+      },
+      {
+        "id": "AC5",
+        "description": "Self-contained code",
+        "expected_behavior": "Code starts with the specified imports (pandas, matplotlib.pyplot, seaborn) and defines task_func(list_of_pairs) with the exact given signature."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `task_func(list_of_pairs)`\n\n## 1. Target Interface (AC5)\n\n```python\nimport pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\ndef task_func(list_of_pairs):\n    ...\n    return df, ax\n```\n\n- File begins with exactly the three starter imports; no other module-level code.\n- Signature is exactly `task_func(list_of_pairs)` — no default args, no type hints required (optional, but must not alter the name/arity).\n- No `plt.show()`, no `plt.close()`, no figure-state clearing (per clarified decision 3).\n\n## 2. Step-by-Step Implementation\n\n### Step 2.1 — Materialize input safely (Invariant: no input mutation)\n- `pairs = list(list_of_pairs)` — shallow copy so the caller's iterable is never mutated, and so a generator/iterator input is consumed exactly once into a reusable list.\n- **Guard:** if `list_of_pairs` is `None` or not iterable, let a natural `TypeError` propagate (error_handling is empty in SPEC — no custom handling, no swallowing).\n\n### Step 2.2 — Build the DataFrame (AC1, Invariant: exact columns)\n- `df = pd.DataFrame(pairs, columns=['Category', 'Value'])`\n- **Why explicit `columns=`:** guarantees column names are *exactly* `['Category', 'Value']` even if pairs arrive as tuples, lists, or named rows; avoids any inference-based naming.\n- **Empty-input path (AC4):** `pd.DataFrame([], columns=['Category', 'Value'])` — the same constructor call handles this: `pd.DataFrame([], columns=[...])` yields a 0-row frame with the two columns and dtype `object`. Verify with an assertion in tests: `list(df.columns) == ['Category', 'Value']` and `len(df) == 0`.\n- **Type boundary:** `Value` column dtype is whatever pandas infers (numeric for numeric inputs, `object` for mixed). No coercion attempted — SPEC precondition says values are \"numeric or plottable\"; anything else is out of contract.\n\n### Step 2.3 — Create figure/Axes\n- `fig, ax = plt.subplots()` — always create a **fresh** Axes; never plot onto `plt.gca()` (avoids contamination from prior figure state and guarantees the returned Axes is self-contained).\n- Do not close `fig`; the Axes must remain valid after return.\n\n### Step 2.4 — Grouped bar chart (AC3, Invariant: every category appears)\n- **Non-empty input:**\n  ```python\n  sns.barplot(data=df, x='Category', y='Value', ax=ax, errorbar=None)\n  ```\n  - Seaborn's `barplot` performs the required grouping: it aggregates duplicate categories by **mean** by default — satisfies AC3 for input like `[('A', 1), ('A', 3)]` (one bar at 2.0, not two raw bars).\n  - `errorbar=None` (seaborn ≥ 0.12) suppresses CI bars; for older seaborn use `ci=None`. **Compatibility guard:** detect once — `try: sns.barplot(..., errorbar=None)` / `except TypeError: sns.barplot(..., ci=None)`. (If the target environment pins seaborn ≥ 0.12, hard-code `errorbar=None` and drop the fallback.)\n  - Every distinct category in `df['Category'].unique()` becomes exactly one bar patch → Invariant \"every category appears as a bar\" holds by construction. Post-check in tests: `len(ax.patches) == df['Category'].nunique()`.\n- **Empty-input path (AC4):** skip the seaborn call entirely (calling `barplot` on an empty frame can raise or produce warnings). Instead:\n  ```python\n  ax.set_xlabel('Category'); ax.set_ylabel('Value')\n  ```\n  yielding a valid, empty Axes. This is explicitly permitted by clarified decision 3.\n\n### Step 2.5 — Title (AC2, Invariant: exact title)\n- `ax.set_title('Category vs Value')` — set **after** plotting so seaborn cannot overwrite it.\n- **Boundary guard:** exact string match, no trailing whitespace/newline. Test: `ax.get_title() == 'Category vs Value'` (use `==`, not `in`).\n\n### Step 2.6 — Return\n- `return df, ax` — tuple of (DataFrame, Axes), in that order.\n\n## 3. Invariant → Implementation Mapping\n\n| Invariant | Mechanism |\n|---|---|\n| Columns exactly `'Category'`, `'Value'` | Explicit `columns=` in `pd.DataFrame` constructor (Step 2.2) |\n| Title equals `'Category vs Value'` | `ax.set_title` after plotting, exact literal (Step 2.5) |\n| Every category appears as a bar | `sns.barplot` with `x='Category'` draws one patch per unique category; skipped only when input is empty (Step 2.4) |\n| No mutation of `list_of_pairs` | Input copied via `list(...)`; DataFrame built from the copy; seaborn only reads `df` (Step 2.1) |\n\n## 4. Edge Case → Handling Map\n\n| Edge case | Handling | Numerical/type boundary |\n|---|---|---|\n| Empty `list_of_pairs` | `pd.DataFrame([], columns=[...])`; fresh Axes with labels set, no barplot call; no raise (AC4) | 0 rows; dtypes `object`; `len(ax.patches) == 0` |\n| Duplicate categories | seaborn `barplot` mean-aggregation → one bar per category (AC3) | Mean of ≥2 numeric values; NaN values are excluded from the mean by seaborn/pandas semantics |\n| Single pair | Normal path; one bar patch | `len(ax.patches) == 1` |\n| Generator/iterator input | Materialized once via `list(...)` (Step 2.1) | Prevents \"iterator exhausted\" double-read bugs |\n| Non-list iterable (e.g., tuple of pairs) | Same `list(...)` copy handles it | — |\n\n## 5. Error Conditions\n\nSPEC declares `error_handling: []` — therefore:\n- **No** custom try/except around user input; malformed input (non-pair elements, non-numeric values) raises pandas/seaborn's native exceptions, which is the contracted behavior.\n- **One internal guard only:** the seaborn `errorbar`/`ci` keyword compatibility fallback (Step 2.4), which is a library-version concern, not input validation.\n- Empty input is **not** an error — it is a defined edge case returning valid objects (AC4).\n\n## 6. Acceptance Criteria Traceability\n\n| AC | Covered by |\n|---|---|\n| AC1 DataFrame structure | Step 2.2 (explicit columns, raw rows preserved) |\n| AC2 Axes + title + bar patches | Steps 2.3, 2.4, 2.5 |\n| AC3 Grouping | Step 2.4 (seaborn mean aggregation) |\n| AC4 Empty input | Steps 2.2 + 2.4 empty branch |\n| AC5 Self-contained code | Section 1 (exact imports + signature) |\n\n## 7. Verification Checklist (test assertions)\n\n1. `isinstance(result, tuple)` and `len(result) == 2`\n2. `isinstance(df, pd.DataFrame)`; `list(df.columns) == ['Category', 'Value']`; `len(df) == len(input)`\n3. `isinstance(ax, matplotlib.axes.Axes)`; `ax.get_title() == 'Category vs Value'`\n4. `len(ax.patches) == df['Category'].nunique()` (0 for empty input)\n5. For `[('A', 1), ('A', 3)]`: exactly 1 patch; patch height ≈ 2.0 (mean)\n6. Input list deep-equal to a pre-call snapshot after the call (mutation check)\n7. `plt.gcf()` does not accumulate figures across repeated calls beyond one per call (fresh `subplots` each invocation)",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "......\n----------------------------------------------------------------------\nRan 6 tests in 0.058s\n\nOK"
+    }
+  ],
+  "final_code": "import pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\ndef task_func(list_of_pairs):\n    # Step 2.1 — Materialize input safely (no mutation of caller's iterable)\n    pairs = list(list_of_pairs)\n\n    # Step 2.2 — Build the DataFrame with exact columns (handles empty input too)\n    df = pd.DataFrame(pairs, columns=['Category', 'Value'])\n\n    # Step 2.3 — Create a fresh figure/Axes\n    fig, ax = plt.subplots()\n\n    # Step 2.4 — Grouped bar chart (seaborn barplot aggregates by mean by default)\n    if len(df) > 0:\n        try:\n            sns.barplot(data=df, x='Category', y='Value', ax=ax, errorbar=None)\n        except TypeError:\n            # Older seaborn versions use `ci` instead of `errorbar`\n            sns.barplot(data=df, x='Category', y='Value', ax=ax, ci=None)\n    else:\n        ax.set_xlabel('Category')\n        ax.set_ylabel('Value')\n\n    # Step 2.5 — Set title after plotting so seaborn cannot overwrite it\n    ax.set_title('Category vs Value')\n\n    # Step 2.6 — Return the tuple (DataFrame, Axes)\n    return df, ax",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.662,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nCreate a Pandas DataFrame from a list of pairs and visualize the data using a bar chart, grouping values by their category before plotting. - The title of the barplot should be set to 'Catego",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"When 'grouping values by their category', which aggregation should be applied to multiple values sharing the same category — sum, mean, or count? (Note: seaborn's default barplot uses mean with error bars, which differs from matplotlib's bar of raw values.)\", \"Should the returned DataFrame contain the raw input rows (including duplicate categories) or the aggregated/grouped result, and what should happen for an empty list_of_pairs (empty DataFrame with the two columns, or an error)?\", \"Should the function render the chart (e.g., call plt.show()) or only build and return the Axes without any display side effects, and should any existing figure state be cleared first?\"]}",
+      "usage": {
+        "prompt_tokens": 229,
+        "completion_tokens": 319,
+        "total_tokens": 548,
+        "reasoning_tokens": 170,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "When 'grouping values by their category', which aggregation should be applied to multiple values sharing the same category — sum, mean, or count? (Note: seaborn's default barplot uses mean with error bars, which differs from matplotlib's bar of raw values.)",
+          "Should the returned DataFrame contain the raw input rows (including duplicate categories) or the aggregated/grouped result, and what should happen for an empty list_of_pairs (empty DataFrame with the two columns, or an error)?",
+          "Should the function render the chart (e.g., call plt.show()) or only build and return the Axes without any display side effects, and should any existing figure state be cleared first?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 12.953,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"When 'grouping values by their category', which aggregation should be applied to multiple values sharing the same category: sum, mean, or count? (Note: seaborn's default barplot uses mean with error bars, which differs from matplotlib's bar of raw values.)\", \"answer\": \"The specification does not name an aggregation. It only requires a bar chart of categories vs. values, with the title 'Category vs Value'.\"}, {\"question\": \"Should the returned DataFrame contain the raw input rows (including duplicate categories) or the aggregated/grouped result, and what should happen for an empty list_of_pairs (empty DataFrame with the two columns, or an error)?\", \"answer\": \"The specification only requires the DataFrame to have the columns 'Category' and 'Value'. It does not say whether rows are raw or aggregated, and it does not address empty input.\"}, {\"question\": \"Should the function render the chart (e.g., call plt.show()) or only build and return the Axes without any display side effects, and should any existing figure state be cleared first?\", \"answer\": \"The specification says the function returns a matplotlib Axes displaying a bar chart. It does not mention calling plt.show() or clearing existing figure state.\"}]",
+      "usage": {
+        "prompt_tokens": 700,
+        "completion_tokens": 770,
+        "total_tokens": 1470,
+        "reasoning_tokens": 367,
+        "cost_usd": 0.00045045
+      },
+      "structured_output": [
+        {
+          "question": "When 'grouping values by their category', which aggregation should be applied to multiple values sharing the same category: sum, mean, or count? (Note: seaborn's default barplot uses mean with error bars, which differs from matplotlib's bar of raw values.)",
+          "answer": "The specification does not name an aggregation. It only requires a bar chart of categories vs. values, with the title 'Category vs Value'."
+        },
+        {
+          "question": "Should the returned DataFrame contain the raw input rows (including duplicate categories) or the aggregated/grouped result, and what should happen for an empty list_of_pairs (empty DataFrame with the two columns, or an error)?",
+          "answer": "The specification only requires the DataFrame to have the columns 'Category' and 'Value'. It does not say whether rows are raw or aggregated, and it does not address empty input."
+        },
+        {
+          "question": "Should the function render the chart (e.g., call plt.show()) or only build and return the Axes without any display side effects, and should any existing figure state be cleared first?",
+          "answer": "The specification says the function returns a matplotlib Axes displaying a bar chart. It does not mention calling plt.show() or clearing existing figure state."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.289,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nCreate a Pandas DataFrame from a list of pairs and visualize the data using a bar chart, grouping values by their category before plotting. - The title of the barplot should be set to 'Category vs Value'`.\nThe ",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Build a pandas DataFrame with columns 'Category' and 'Value' from a list of (category, value) pairs, then produce a matplotlib Axes showing a bar chart of categories vs. values titled 'Category vs Value', grouping values by category before plotting.\",\n  \"interface_contract\": \"def task_func(list_of_pairs) -> tuple[pandas.DataFrame, matplotlib.axes.Axes]; starter imports: import pandas as pd, import matplotlib.pyplot as plt, import seaborn as sns; code must be self-contained starting with the given imports and signature.\",\n  \"clarified_decisions\": [\n    \"No aggregation is named by the specification; a bar chart of categories vs. values with title 'Category vs Value' is required. Seaborn's default barplot (mean with error bars) is an acceptable grouping visualization, or an explicit groupby may be used.\",\n    \"The DataFrame must have columns 'Category' and 'Value'; the specification does not mandate raw vs. aggregated rows, so raw input rows are acceptable.\",\n    \"Empty input behavior is unspecified; returning an empty DataFrame with the two columns and an empty/valid Axes is acceptable. No plt.show() call or figure-state clearing is required.\"\n  ],\n  \"responsibilities\": [\n    \"Construct a pandas DataFrame from list_of_pairs with columns 'Category' and 'Value'.\",\n    \"Group values by category and render a bar chart of categories vs. values on a matplotlib Axes.\",\n    \"Set the bar chart title to 'Category vs Value'.\",\n    \"Return a tuple (DataFrame, Axes).\"\n  ],\n  \"preconditions\": [\n    \"list_of_pairs is an iterable of 2-element pairs (category, value) convertible to a DataFrame.\",\n    \"Values in pairs are numeric or plottable by the chosen bar-chart method.\"\n  ],\n  \"postconditions\": [\n    \"Returned first element is a pandas DataFrame with exactly the columns 'Category' and 'Value'.\",\n    \"Returned second element is a matplotlib Axes whose bar chart has title 'Category vs Value'.\",\n    \"The Axes displays categories on one axis and their (grouped) values on the other.\",\n    \"The function returns the tuple; no plt.show() side effect is required.\"\n  ],\n  \"invariants\": [\n    \"DataFrame column names are exactly 'Category' and 'Value'.\",\n    \"Axes title equals 'Category vs Value'.\",\n    \"Every category present in the input appears as a bar (or grouped bar) on the Axes.\",\n    \"The function does not mutate the input list_of_pairs.\"\n  ],\n  \"edge_cases\": [\n    \"Empty list_of_pairs: return an empty DataFrame with columns 'Category' and 'Value' and a valid (possibly empty) Axes.\",\n    \"Duplicate categories: values are grouped by category before plotting (e.g., seaborn barplot aggregates by mean by default).\",\n    \"Single pair: chart shows one bar.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"DataFrame structure\",\n      \"expected_behavior\": \"task_func([('A', 1), ('B', 2)]) returns a tuple whose first element is a pandas DataFrame with columns 'Category' and 'Value' containing the input rows.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Axes and title\",\n      \"expected_behavior\": \"The second returned element is a matplotlib Axes whose get_title() equals 'Category vs Value' and which contains bar patches for each category.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Grouping by category\",\n      \"expected_behavior\": \"When multiple pairs share a category (e.g., [('A', 1), ('A', 3)]), the chart groups values by category (e.g., seaborn barplot mean aggregation) rather than plotting raw ungrouped rows.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Empty input\",\n      \"expected_behavior\": \"task_func([]) returns an empty DataFrame with columns 'Category' and 'Value' and a valid Axes, without raising.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Self-contained code\",\n      \"expected_behavior\": \"Code starts with the specified imports (pandas, matplotlib.pyplot, seaborn) and defines task_func(list_of_pairs) with the exact given signature.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 591,
+        "completion_tokens": 934,
+        "total_tokens": 1525,
+        "reasoning_tokens": 5,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 17.584,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Build a pandas DataFrame with columns 'Category' and 'Value' from a list of (category, value) pairs, th",
+      "response_text": "# PLAN.md — Implementation Plan for `task_func(list_of_pairs)`\n\n## 1. Target Interface (AC5)\n\n```python\nimport pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\ndef task_func(list_of_pairs):\n    ...\n    return df, ax\n```\n\n- File begins with exactly the three starter imports; no other module-level code.\n- Signature is exactly `task_func(list_of_pairs)` — no default args, no type hints required (optional, but must not alter the name/arity).\n- No `plt.show()`, no `plt.close()`, no figure-state clearing (per clarified decision 3).\n\n## 2. Step-by-Step Implementation\n\n### Step 2.1 — Materialize input safely (Invariant: no input mutation)\n- `pairs = list(list_of_pairs)` — shallow copy so the caller's iterable is never mutated, and so a generator/iterator input is consumed exactly once into a reusable list.\n- **Guard:** if `list_of_pairs` is `None` or not iterable, let a natural `TypeError` propagate (error_handling is empty in SPEC — no custom handling, no swallowing).\n\n### Step 2.2 — Build the DataFrame (AC1, Invariant: exact columns)\n- `df = pd.DataFrame(pairs, columns=['Category', 'Value'])`\n- **Why explicit `columns=`:** guarantees column names are *exactly* `['Category', 'Value']` even if pairs arrive as tuples, lists, or named rows; avoids any inference-based naming.\n- **Empty-input path (AC4):** `pd.DataFrame([], columns=['Category', 'Value'])` — the same constructor call handles this: `pd.DataFrame([], columns=[...])` yields a 0-row frame with the two columns and dtype `object`. Verify with an assertion in tests: `list(df.columns) == ['Category', 'Value']` and `len(df) == 0`.\n- **Type boundary:** `Value` column dtype is whatever pandas infers (numeric for numeric inputs, `object` for mixed). No coercion attempted — SPEC precondition says values are \"numeric or plottable\"; anything else is out of contract.\n\n### Step 2.3 — Create figure/Axes\n- `fig, ax = plt.subplots()` — always create a **fresh** Axes; never plot onto `plt.gca()` (avoids contamination from prior figure state and guarantees the returned Axes is self-contained).\n- Do not close `fig`; the Axes must remain valid after return.\n\n### Step 2.4 — Grouped bar chart (AC3, Invariant: every category appears)\n- **Non-empty input:**\n  ```python\n  sns.barplot(data=df, x='Category', y='Value', ax=ax, errorbar=None)\n  ```\n  - Seaborn's `barplot` performs the required grouping: it aggregates duplicate categories by **mean** by default — satisfies AC3 for input like `[('A', 1), ('A', 3)]` (one bar at 2.0, not two raw bars).\n  - `errorbar=None` (seaborn ≥ 0.12) suppresses CI bars; for older seaborn use `ci=None`. **Compatibility guard:** detect once — `try: sns.barplot(..., errorbar=None)` / `except TypeError: sns.barplot(..., ci=None)`. (If the target environment pins seaborn ≥ 0.12, hard-code `errorbar=None` and drop the fallback.)\n  - Every distinct category in `df['Category'].unique()` becomes exactly one bar patch → Invariant \"every category appears as a bar\" holds by construction. Post-check in tests: `len(ax.patches) == df['Category'].nunique()`.\n- **Empty-input path (AC4):** skip the seaborn call entirely (calling `barplot` on an empty frame can raise or produce warnings). Instead:\n  ```python\n  ax.set_xlabel('Category'); ax.set_ylabel('Value')\n  ```\n  yielding a valid, empty Axes. This is explicitly permitted by clarified decision 3.\n\n### Step 2.5 — Title (AC2, Invariant: exact title)\n- `ax.set_title('Category vs Value')` — set **after** plotting so seaborn cannot overwrite it.\n- **Boundary guard:** exact string match, no trailing whitespace/newline. Test: `ax.get_title() == 'Category vs Value'` (use `==`, not `in`).\n\n### Step 2.6 — Return\n- `return df, ax` — tuple of (DataFrame, Axes), in that order.\n\n## 3. Invariant → Implementation Mapping\n\n| Invariant | Mechanism |\n|---|---|\n| Columns exactly `'Category'`, `'Value'` | Explicit `columns=` in `pd.DataFrame` constructor (Step 2.2) |\n| Title equals `'Category vs Value'` | `ax.set_title` after plotting, exact literal (Step 2.5) |\n| Every category appears as a bar | `sns.barplot` with `x='Category'` draws one patch per unique category; skipped only when input is empty (Step 2.4) |\n| No mutation of `list_of_pairs` | Input copied via `list(...)`; DataFrame built from the copy; seaborn only reads `df` (Step 2.1) |\n\n## 4. Edge Case → Handling Map\n\n| Edge case | Handling | Numerical/type boundary |\n|---|---|---|\n| Empty `list_of_pairs` | `pd.DataFrame([], columns=[...])`; fresh Axes with labels set, no barplot call; no raise (AC4) | 0 rows; dtypes `object`; `len(ax.patches) == 0` |\n| Duplicate categories | seaborn `barplot` mean-aggregation → one bar per category (AC3) | Mean of ≥2 numeric values; NaN values are excluded from the mean by seaborn/pandas semantics |\n| Single pair | Normal path; one bar patch | `len(ax.patches) == 1` |\n| Generator/iterator input | Materialized once via `list(...)` (Step 2.1) | Prevents \"iterator exhausted\" double-read bugs |\n| Non-list iterable (e.g., tuple of pairs) | Same `list(...)` copy handles it | — |\n\n## 5. Error Conditions\n\nSPEC declares `error_handling: []` — therefore:\n- **No** custom try/except around user input; malformed input (non-pair elements, non-numeric values) raises pandas/seaborn's native exceptions, which is the contracted behavior.\n- **One internal guard only:** the seaborn `errorbar`/`ci` keyword compatibility fallback (Step 2.4), which is a library-version concern, not input validation.\n- Empty input is **not** an error — it is a defined edge case returning valid objects (AC4).\n\n## 6. Acceptance Criteria Traceability\n\n| AC | Covered by |\n|---|---|\n| AC1 DataFrame structure | Step 2.2 (explicit columns, raw rows preserved) |\n| AC2 Axes + title + bar patches | Steps 2.3, 2.4, 2.5 |\n| AC3 Grouping | Step 2.4 (seaborn mean aggregation) |\n| AC4 Empty input | Steps 2.2 + 2.4 empty branch |\n| AC5 Self-contained code | Section 1 (exact imports + signature) |\n\n## 7. Verification Checklist (test assertions)\n\n1. `isinstance(result, tuple)` and `len(result) == 2`\n2. `isinstance(df, pd.DataFrame)`; `list(df.columns) == ['Category', 'Value']`; `len(df) == len(input)`\n3. `isinstance(ax, matplotlib.axes.Axes)`; `ax.get_title() == 'Category vs Value'`\n4. `len(ax.patches) == df['Category'].nunique()` (0 for empty input)\n5. For `[('A', 1), ('A', 3)]`: exactly 1 patch; patch height ≈ 2.0 (mean)\n6. Input list deep-equal to a pre-call snapshot after the call (mutation check)\n7. `plt.gcf()` does not accumulate figures across repeated calls beyond one per call (fresh `subplots` each invocation)",
+      "usage": {
+        "prompt_tokens": 987,
+        "completion_tokens": 1768,
+        "total_tokens": 2755,
+        "reasoning_tokens": 22,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.88,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\ndef task_func(list_of_pairs):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY exe",
+      "response_text": "```python\nimport pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\ndef task_func(list_of_pairs):\n    # Step 2.1 — Materialize input safely (no mutation of caller's iterable)\n    pairs = list(list_of_pairs)\n\n    # Step 2.2 — Build the DataFrame with exact columns (handles empty input too)\n    df = pd.DataFrame(pairs, columns=['Category', 'Value'])\n\n    # Step 2.3 — Create a fresh figure/Axes\n    fig, ax = plt.subplots()\n\n    # Step 2.4 — Grouped bar chart (seaborn barplot aggregates by mean by default)\n    if len(df) > 0:\n        try:\n            sns.barplot(data=df, x='Category', y='Value', ax=ax, errorbar=None)\n        except TypeError:\n            # Older seaborn versions use `ci` instead of `errorbar`\n            sns.barplot(data=df, x='Category', y='Value', ax=ax, ci=None)\n    else:\n        ax.set_xlabel('Category')\n        ax.set_ylabel('Value')\n\n    # Step 2.5 — Set title after plotting so seaborn cannot overwrite it\n    ax.set_title('Category vs Value')\n\n    # Step 2.6 — Return the tuple (DataFrame, Axes)\n    return df, ax\n```\n\n**Notes on key decisions:**\n\n- **AC1/Invariant (exact columns):** `pd.DataFrame(pairs, columns=['Category', 'Value'])` guarantees the column names regardless of input pair types, and preserves raw input rows.\n- **AC3 (grouping):** `sns.barplot` groups duplicate categories and plots the mean (e.g., `[('A', 1), ('A', 3)]` → one bar at 2.0), satisfying the grouping requirement.\n- **AC4 (empty input):** The same constructor call yields a 0-row frame with the two columns; the seaborn call is skipped to avoid errors/warnings on empty data, and a valid empty Axes with labels is returned instead.\n- **Compatibility guard:** The `errorbar=None` / `ci=None` fallback handles both seaborn ≥ 0.12 and older versions.\n- **Invariant (no mutation):** Input is copied via `list(...)` before use; only the copy is read.\n- **No side effects:** No `plt.show()`, no figure clearing — a fresh `plt.subplots()` Axes is created per call and returned with the title set *after* plotting.",
+      "usage": {
+        "prompt_tokens": 3155,
+        "completion_tokens": 521,
+        "total_tokens": 3676,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.21,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport unittest\nimport pandas as pd\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.axes\n\n\nclass TestTaskFunc(unittest.TestCase):\n    def test_ac1_dataframe_structure(self):\n        df, ax = task_func([(\"A\", 1), (\"B\", 2)])\n        self.assertIsInstance(df, pd.DataFrame)\n        self.assertEqual(list(df.columns), [\"Category\", \"Value\"])\n        self.assertEqual(len(df), 2)\n        self.assertEqual(sorted(df[\"Category\"].tolist()), [\"A\", \"B\"])\n        self.assertEqual(sorted(df[\"Value\"].tolist()), [1, 2])\n\n    def test_ac2_axes_and_title(self):\n        df, ax = task_func([(\"A\", 1), (\"B\", 2)])\n        self.assertIsInstance(ax, matplotlib.axes.Axes)\n        self.assertEqual(ax.get_title(), \"Category vs Value\")\n        self.assertGreaterEqual(len(ax.patches), 2)\n\n    def test_ac3_grouping_by_category(self):\n        df, ax = task_func([(\"A\", 1), (\"A\", 3), (\"B\", 5)])\n        # Grouped: one bar per category, mean aggregation -> A bar height 2\n        heights = sorted(round(p.get_height(), 6) for p in ax.patches)\n        self.assertEqual(len(ax.patches), 2)\n        self.assertIn(2.0, heights)\n        self.assertIn(5.0, heights)\n\n    def test_ac4_empty_input(self):\n        df, ax = task_func([])\n        self.assertIsInstance(df, pd.DataFrame)\n        self.assertEqual(list(df.columns), [\"Category\", \"Value\"])\n        self.assertEqual(len(df), 0)\n        self.assertIsInstance(ax, matplotlib.axes.Axes)\n\n    def test_single_pair(self):\n        df, ax = task_func([(\"X\", 7)])\n        self.assertEqual(len(df), 1)\n        self.assertGreaterEqual(len(ax.patches), 1)\n\n    def test_no_mutation_of_input(self):\n        pairs = [(\"A\", 1), (\"B\", 2)]\n        snapshot = list(pairs)\n        task_func(pairs)\n        self.assertEqual(pairs, snapshot)\n\n\nif __name__ == \"__main__\":\n    unittest.main(verbosity=1)\n```",
+      "usage": {
+        "prompt_tokens": 1039,
+        "completion_tokens": 555,
+        "total_tokens": 1594,
+        "reasoning_tokens": 98,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 6001,
+    "completion_tokens": 4097,
+    "total_tokens": 10098,
+    "reasoning_tokens": 295,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 700,
+    "completion_tokens": 770,
+    "total_tokens": 1470,
+    "reasoning_tokens": 367,
+    "cost_usd": 0.00045045
+  },
+  "total_usage": {
+    "prompt_tokens": 6701,
+    "completion_tokens": 4867,
+    "total_tokens": 11568,
+    "reasoning_tokens": 662,
+    "cost_usd": 0.00045045
+  },
+  "wall_clock_sec": 66.963,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 8,
+    "total_tests": 8,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.491,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_6",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_7",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_8",
+        "passed": true
+      }
+    ]
+  }
+}

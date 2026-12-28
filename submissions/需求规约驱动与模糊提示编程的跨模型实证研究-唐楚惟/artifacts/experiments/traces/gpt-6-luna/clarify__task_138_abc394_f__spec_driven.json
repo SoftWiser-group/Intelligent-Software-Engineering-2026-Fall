@@ -1,0 +1,416 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_138_abc394_f",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_138 (abc394_f)",
+  "ambiguity_type": "Terminology,Output Format,Collection Semantics",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "May the sought subgraph omit edges of T between its selected vertices (an arbitrary subgraph), or must it be an induced subgraph?",
+      "answer": "NOT_RELEVANT: This question does not correspond to a missing requirement in the specification. Please ask about undefined terms, missing rules, constraints, or output format.",
+      "matched_key_idx": null,
+      "hit": 0
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 1,
+    "key_questions_hit": 0,
+    "hit_sequence": [
+      0
+    ],
+    "tkqr": 0.0,
+    "ora": 0.292206
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Find the maximum number of vertices in an alkane subgraph of the given tree, or report that none exists.",
+    "interface_contract": "Implement a stdin/stdout CLI script (`solution.py`). Read N followed by N−1 endpoint pairs. Print the maximum vertex count, or -1 if no qualifying subgraph exists.",
+    "clarified_decisions": [
+      "The stakeholder response did not provide a semantic clarification about subgraph interpretation.",
+      "Use the standard graph-theoretic meaning of subgraph: vertices and edges may be omitted; the subgraph need not be induced."
+    ],
+    "responsibilities": [
+      "Determine whether the input tree contains a qualifying subgraph.",
+      "Return the greatest vertex count among all qualifying subgraphs.",
+      "Emit the result in the required output format."
+    ],
+    "preconditions": [
+      "N is an integer in the range 1 through 200000.",
+      "The input contains exactly N−1 edges with endpoints in 1 through N.",
+      "The supplied graph is an undirected tree."
+    ],
+    "postconditions": [
+      "The output is one integer followed by a newline.",
+      "If the output is nonnegative, it is the maximum vertex count of a qualifying subgraph.",
+      "If no qualifying subgraph exists, the output is -1."
+    ],
+    "invariants": [
+      "A qualifying subgraph is an undirected tree.",
+      "Every vertex in a qualifying subgraph has degree exactly 1 or exactly 4 within that subgraph.",
+      "The reported count refers only to vertices in the selected subgraph."
+    ],
+    "edge_cases": [
+      "For N=1, no qualifying subgraph exists because the sole vertex has degree 0.",
+      "A tree with no qualifying subgraph must produce -1.",
+      "A tree that is itself an alkane is a candidate, but a larger qualifying subgraph may exist."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "valid-alkane",
+        "description": "The input tree itself satisfies the alkane conditions.",
+        "expected_behavior": "The output is at least the number of vertices in that tree."
+      },
+      {
+        "id": "no-solution",
+        "description": "The input tree contains no subgraph whose vertices all have degree 1 or 4 and which is a tree.",
+        "expected_behavior": "The output is -1."
+      },
+      {
+        "id": "maximum",
+        "description": "Multiple qualifying subgraphs exist with different vertex counts.",
+        "expected_behavior": "The output is the greatest of their vertex counts."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Approach\n\nTreat a qualifying subgraph as a connected selection of vertices and edges from the input tree. Because edges may be omitted, selected degrees are determined by the selected edges, not by the input-tree degrees.\n\nRoot the input tree at an arbitrary vertex and process it in reverse traversal order. For each vertex `v`, compute `branch[v]`: the maximum number of selected vertices in a valid branch containing `v`, assuming the edge from `v` to its parent is selected. Then `v` must select either **0 or 3** child branches, giving it total selected degree 1 or 4:\n\n- `branch[v] = 1` if no valid choice of three child branches is available.\n- Otherwise, `branch[v] = max(1, 1 + sum(the three largest child branch values))`.\n\nA qualifying subgraph can also start at any vertex, with no parent edge selected. Such a topmost vertex must select either **1 or 4** child branches. At each vertex, consider the sum of its largest one child value and, if available, its largest four child values; add one for the vertex. The answer is the maximum such candidate over all vertices. If no candidate exists, print `-1`.\n\nMaintain only the largest four child values while scanning children. This makes the dynamic program **O(N)** time and **O(N)** memory. Use an iterative traversal to avoid recursion-depth failures on a path-shaped tree.\n\n## Invariant-to-implementation mapping\n\n| SPEC invariant or requirement | Implementation step |\n|---|---|\n| A qualifying subgraph is an undirected tree. | Select connected child branches along input-tree edges. Since the input is a tree, every such connected selection is acyclic and therefore a tree. |\n| Every selected vertex has degree exactly 1 or 4. | Enforce 0 or 3 selected children when a parent edge is selected; enforce 1 or 4 selected children when considering a topmost vertex. |\n| The reported count includes only selected vertices. | Each branch value counts its own vertex plus the counts of selected child branches; omitted vertices and edges contribute nothing. |\n| The input tree itself may be a candidate, but a larger subgraph may exist. | Maximize over every possible topmost vertex and its eligible child selections; do not return the input size merely because the whole tree qualifies. |\n| Return the greatest valid vertex count. | Track the maximum candidate across all vertices. |\n| Emit one integer followed by a newline. | Write the integer answer and `\\n` to standard output. |\n\n## Edge cases and acceptance criteria\n\n- **`N = 1`:** The vertex has no selected incident edge, so it cannot have degree 1 or 4. No topmost candidate exists; print `-1`.\n- **No qualifying subgraph:** Represent “no candidate” explicitly (for example, with `None` or a negative-infinity sentinel); never treat an empty selection or a degree-0 vertex as valid.\n- **Any `N >= 2`:** Under the specified non-induced subgraph meaning, any input edge by itself is a qualifying two-vertex tree. The DP will find a candidate; this is a useful sanity check.\n- **`valid-alkane`:** The whole input tree is among the eligible selections, so the maximum cannot be smaller than its vertex count when it qualifies.\n- **`no-solution`:** If the candidate set is empty, output `-1`.\n- **`maximum`:** Compare all candidates, rather than stopping at the first valid one.\n\n## Input, type, and numerical guards\n\n1. Read and parse integer tokens; verify there is one `N` and exactly `N−1` endpoint pairs.\n2. Check `1 <= N <= 200000` and that each endpoint is in `1..N` before indexing adjacency lists.\n3. The contract guarantees the graph is a tree. Optionally validate connectivity/tree structure in linear time; if validating, track parent **edge IDs** so parallel edges are handled correctly. Malformed input is outside the stated preconditions, and the specification defines no output behavior for it.\n4. Use integer counts. Every DP value and the final answer is between `1` and `N`, so no overflow is possible in Python; optionally assert this bound during development.\n5. Convert 1-based endpoints to 0-based indices only after range checks. Use an iterative stack/queue and a parent/order array to build the traversal order without recursion.\n\n## Error handling\n\n`SPEC.json` lists no defined error conditions. For input outside the preconditions, fail fast (for example, report to standard error and exit nonzero); do not invent a normal-result value for malformed input.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import sys\n\ndef main():\n    data = list(map(int, sys.stdin.buffer.read().split()))\n    if not data:\n        return\n\n    n = data[0]\n    adj = [[] for _ in range(n)]\n    pos = 1\n    for _ in range(n - 1):\n        a = data[pos] - 1\n        b = data[pos + 1] - 1\n        pos += 2\n        adj[a].append(b)\n        adj[b].append(a)\n\n    parent = [-1] * n\n    order = [0]\n    for v in order:\n        for u in adj[v]:\n            if u != parent[v]:\n                parent[u] = v\n                order.append(u)\n\n    branch = [1] * n\n    answer = -1\n\n    for v in reversed(order):\n        top = []\n        for u in adj[v]:\n            if parent[u] == v:\n                value = branch[u]\n                i = 0\n                while i < len(top) and top[i] >= value:\n                    i += 1\n                if i < 4:\n                    top.insert(i, value)\n                    if len(top) > 4:\n                        top.pop()\n\n        if top:\n            answer = max(answer, 1 + top[0])\n        if len(top) >= 4:\n            answer = max(answer, 1 + sum(top[:4]))\n\n        if len(top) >= 3:\n            branch[v] = max(branch[v], 1 + sum(top[:3]))\n\n    sys.stdout.write(str(answer) + \"\\n\")\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 3.408,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\":\"ask\",\"question\":\"May the sought subgraph omit edges of T between its selected vertices (an arbitrary subgraph), or must it be an induced subgraph?\"}",
+      "usage": {
+        "prompt_tokens": 388,
+        "completion_tokens": 231,
+        "total_tokens": 619,
+        "reasoning_tokens": 189,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "May the sought subgraph omit edges of T between its selected vertices (an arbitrary subgraph), or must it be an induced subgraph?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 11.024,
+      "prompt_excerpt": "May the sought subgraph omit edges of T between its selected vertices (an arbitrary subgraph), or must it be an induced subgraph?",
+      "response_text": "NOT_RELEVANT: This question does not correspond to a missing requirement in the specification. Please ask about undefined terms, missing rules, constraints, or output format.",
+      "usage": {
+        "prompt_tokens": 1764,
+        "completion_tokens": 294,
+        "total_tokens": 2058,
+        "reasoning_tokens": 276,
+        "cost_usd": 0.00032017
+      },
+      "structured_output": {
+        "hit": 0,
+        "matched_key_idx": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 3.475,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\":\"ready\",\"reason\":\"The required subgraph is explicitly defined by the stated tree and degree conditions, and the input and output formats and constraints are specified.\"}",
+      "usage": {
+        "prompt_tokens": 483,
+        "completion_tokens": 189,
+        "total_tokens": 672,
+        "reasoning_tokens": 149,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.25,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge connecting vertices A_i and B_i.\nA graph is defined to be an alkane if and only if it satisfies ",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Find the maximum number of vertices in an alkane subgraph of the given tree, or report that none exists.\",\n  \"interface_contract\": \"Implement a stdin/stdout CLI script (`solution.py`). Read N followed by N−1 endpoint pairs. Print the maximum vertex count, or -1 if no qualifying subgraph exists.\",\n  \"clarified_decisions\": [\n    \"The stakeholder response did not provide a semantic clarification about subgraph interpretation.\",\n    \"Use the standard graph-theoretic meaning of subgraph: vertices and edges may be omitted; the subgraph need not be induced.\"\n  ],\n  \"responsibilities\": [\n    \"Determine whether the input tree contains a qualifying subgraph.\",\n    \"Return the greatest vertex count among all qualifying subgraphs.\",\n    \"Emit the result in the required output format.\"\n  ],\n  \"preconditions\": [\n    \"N is an integer in the range 1 through 200000.\",\n    \"The input contains exactly N−1 edges with endpoints in 1 through N.\",\n    \"The supplied graph is an undirected tree.\"\n  ],\n  \"postconditions\": [\n    \"The output is one integer followed by a newline.\",\n    \"If the output is nonnegative, it is the maximum vertex count of a qualifying subgraph.\",\n    \"If no qualifying subgraph exists, the output is -1.\"\n  ],\n  \"invariants\": [\n    \"A qualifying subgraph is an undirected tree.\",\n    \"Every vertex in a qualifying subgraph has degree exactly 1 or exactly 4 within that subgraph.\",\n    \"The reported count refers only to vertices in the selected subgraph.\"\n  ],\n  \"edge_cases\": [\n    \"For N=1, no qualifying subgraph exists because the sole vertex has degree 0.\",\n    \"A tree with no qualifying subgraph must produce -1.\",\n    \"A tree that is itself an alkane is a candidate, but a larger qualifying subgraph may exist.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"valid-alkane\",\n      \"description\": \"The input tree itself satisfies the alkane conditions.\",\n      \"expected_behavior\": \"The output is at least the number of vertices in that tree.\"\n    },\n    {\n      \"id\": \"no-solution\",\n      \"description\": \"The input tree contains no subgraph whose vertices all have degree 1 or 4 and which is a tree.\",\n      \"expected_behavior\": \"The output is -1.\"\n    },\n    {\n      \"id\": \"maximum\",\n      \"description\": \"Multiple qualifying subgraphs exist with different vertex counts.\",\n      \"expected_behavior\": \"The output is the greatest of their vertex counts.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 508,
+        "completion_tokens": 1268,
+        "total_tokens": 1776,
+        "reasoning_tokens": 687,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 20.787,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Find the maximum number of vertices in an alkane subgraph of the given tree, or report that none exists",
+      "response_text": "# PLAN.md\n\n## Approach\n\nTreat a qualifying subgraph as a connected selection of vertices and edges from the input tree. Because edges may be omitted, selected degrees are determined by the selected edges, not by the input-tree degrees.\n\nRoot the input tree at an arbitrary vertex and process it in reverse traversal order. For each vertex `v`, compute `branch[v]`: the maximum number of selected vertices in a valid branch containing `v`, assuming the edge from `v` to its parent is selected. Then `v` must select either **0 or 3** child branches, giving it total selected degree 1 or 4:\n\n- `branch[v] = 1` if no valid choice of three child branches is available.\n- Otherwise, `branch[v] = max(1, 1 + sum(the three largest child branch values))`.\n\nA qualifying subgraph can also start at any vertex, with no parent edge selected. Such a topmost vertex must select either **1 or 4** child branches. At each vertex, consider the sum of its largest one child value and, if available, its largest four child values; add one for the vertex. The answer is the maximum such candidate over all vertices. If no candidate exists, print `-1`.\n\nMaintain only the largest four child values while scanning children. This makes the dynamic program **O(N)** time and **O(N)** memory. Use an iterative traversal to avoid recursion-depth failures on a path-shaped tree.\n\n## Invariant-to-implementation mapping\n\n| SPEC invariant or requirement | Implementation step |\n|---|---|\n| A qualifying subgraph is an undirected tree. | Select connected child branches along input-tree edges. Since the input is a tree, every such connected selection is acyclic and therefore a tree. |\n| Every selected vertex has degree exactly 1 or 4. | Enforce 0 or 3 selected children when a parent edge is selected; enforce 1 or 4 selected children when considering a topmost vertex. |\n| The reported count includes only selected vertices. | Each branch value counts its own vertex plus the counts of selected child branches; omitted vertices and edges contribute nothing. |\n| The input tree itself may be a candidate, but a larger subgraph may exist. | Maximize over every possible topmost vertex and its eligible child selections; do not return the input size merely because the whole tree qualifies. |\n| Return the greatest valid vertex count. | Track the maximum candidate across all vertices. |\n| Emit one integer followed by a newline. | Write the integer answer and `\\n` to standard output. |\n\n## Edge cases and acceptance criteria\n\n- **`N = 1`:** The vertex has no selected incident edge, so it cannot have degree 1 or 4. No topmost candidate exists; print `-1`.\n- **No qualifying subgraph:** Represent “no candidate” explicitly (for example, with `None` or a negative-infinity sentinel); never treat an empty selection or a degree-0 vertex as valid.\n- **Any `N >= 2`:** Under the specified non-induced subgraph meaning, any input edge by itself is a qualifying two-vertex tree. The DP will find a candidate; this is a useful sanity check.\n- **`valid-alkane`:** The whole input tree is among the eligible selections, so the maximum cannot be smaller than its vertex count when it qualifies.\n- **`no-solution`:** If the candidate set is empty, output `-1`.\n- **`maximum`:** Compare all candidates, rather than stopping at the first valid one.\n\n## Input, type, and numerical guards\n\n1. Read and parse integer tokens; verify there is one `N` and exactly `N−1` endpoint pairs.\n2. Check `1 <= N <= 200000` and that each endpoint is in `1..N` before indexing adjacency lists.\n3. The contract guarantees the graph is a tree. Optionally validate connectivity/tree structure in linear time; if validating, track parent **edge IDs** so parallel edges are handled correctly. Malformed input is outside the stated preconditions, and the specification defines no output behavior for it.\n4. Use integer counts. Every DP value and the final answer is between `1` and `N`, so no overflow is possible in Python; optionally assert this bound during development.\n5. Convert 1-based endpoints to 0-based indices only after range checks. Use an iterative stack/queue and a parent/order array to build the traversal order without recursion.\n\n## Error handling\n\n`SPEC.json` lists no defined error conditions. For input outside the preconditions, fail fast (for example, report to standard error and exit nonzero); do not invent a normal-result value for malformed input.",
+      "usage": {
+        "prompt_tokens": 631,
+        "completion_tokens": 2526,
+        "total_tokens": 3157,
+        "reasoning_tokens": 1543,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.406,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge conn",
+      "response_text": "```python\nimport sys\n\ndef main():\n    data = list(map(int, sys.stdin.buffer.read().split()))\n    if not data:\n        return\n\n    n = data[0]\n    adj = [[] for _ in range(n)]\n    pos = 1\n    for _ in range(n - 1):\n        a = data[pos] - 1\n        b = data[pos + 1] - 1\n        pos += 2\n        adj[a].append(b)\n        adj[b].append(a)\n\n    parent = [-1] * n\n    order = [0]\n    for v in order:\n        for u in adj[v]:\n            if u != parent[v]:\n                parent[u] = v\n                order.append(u)\n\n    branch = [1] * n\n    answer = -1\n\n    for v in reversed(order):\n        top = []\n        for u in adj[v]:\n            if parent[u] == v:\n                value = branch[u]\n                i = 0\n                while i < len(top) and top[i] >= value:\n                    i += 1\n                if i < 4:\n                    top.insert(i, value)\n                    if len(top) > 4:\n                        top.pop()\n\n        if top:\n            answer = max(answer, 1 + top[0])\n        if len(top) >= 4:\n            answer = max(answer, 1 + sum(top[:4]))\n\n        if len(top) >= 3:\n            branch[v] = max(branch[v], 1 + sum(top[:3]))\n\n    sys.stdout.write(str(answer) + \"\\n\")\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1924,
+        "completion_tokens": 856,
+        "total_tokens": 2780,
+        "reasoning_tokens": 507,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.818,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport subprocess\nimport sys\n\n\ndef check(data, expected):\n    result = subprocess.run(\n        [sys.executable, \"solution.py\"],\n        input=data,\n        text=True,\n        capture_output=True,\n    )\n    assert result.returncode == 0, (\n        f\"Non-zero exit ({result.returncode}): {result.stderr}\"\n    )\n    assert result.stdout == f\"{expected}\\n\", (\n        f\"Expected {expected!r}, got {result.stdout!r}\"\n    )\n\n\n# A single vertex has degree 0, so no qualifying subgraph exists.\ncheck(\"1\\n\", -1)\n\n# A single edge is itself a qualifying tree.\ncheck(\"2\\n1 2\\n\", 2)\n\n# A 4-star is an alkane.\ncheck(\"5\\n1 2\\n1 3\\n1 4\\n1 5\\n\", 5)\n\n# Two adjacent degree-4 vertices form an 8-vertex alkane.\n# Smaller qualifying subgraphs also exist, so the maximum is 8.\ncheck(\n    \"8\\n1 2\\n1 3\\n1 4\\n1 5\\n2 6\\n2 7\\n2 8\\n\",\n    8,\n)\n```",
+      "usage": {
+        "prompt_tokens": 687,
+        "completion_tokens": 1396,
+        "total_tokens": 2083,
+        "reasoning_tokens": 1134,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 4621,
+    "completion_tokens": 6466,
+    "total_tokens": 11087,
+    "reasoning_tokens": 4209,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1764,
+    "completion_tokens": 294,
+    "total_tokens": 2058,
+    "reasoning_tokens": 276,
+    "cost_usd": 0.00032017
+  },
+  "total_usage": {
+    "prompt_tokens": 6385,
+    "completion_tokens": 6760,
+    "total_tokens": 13145,
+    "reasoning_tokens": 4485,
+    "cost_usd": 0.00032017
+  },
+  "wall_clock_sec": 67.669,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 26,
+    "total_tests": 35,
+    "pass_rate": 0.7429,
+    "failure_category": "WrongAnswer",
+    "failed_test_details": [
+      "Case 2 WA: expected='-1', got='2'",
+      "Case 4 WA: expected='-1', got='2'",
+      "Case 5 WA: expected='-1', got='2'",
+      "Case 12 WA: expected='-1', got='2'"
+    ],
+    "wall_clock_sec": 0.417,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": false
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": false
+      },
+      {
+        "id": "case_5",
+        "passed": false
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": false
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": false
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": false
+      },
+      {
+        "id": "case_25",
+        "passed": false
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": false
+      },
+      {
+        "id": "case_33",
+        "passed": false
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

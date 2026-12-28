@@ -1,0 +1,303 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_15",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/15",
+  "ambiguity_type": "syntactic",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "What is the exact CSV structure: is each row a single-column record containing the full command string, and should a header row be expected/skipped?",
+      "answer": "The specification says the function executes a list of shell commands read from a CSV file. It does not define the column layout or whether a header row exists or should be skipped."
+    },
+    {
+      "question": "Should the output file capture stdout only, or stdout and stderr combined? What counts as 'fails' (any non-zero exit code?), and should stderr/exit code be appended to the same file that holds stdout or a separate one?",
+      "answer": "The specification says each command's output is written to its own file, but it does not say whether that output is stdout only or stdout and stderr combined. It does not define the failure threshold beyond 'if a command fails.' On failure, the error message and exit code are appended to the respective output file, which is the command's own output file, not a separate one."
+    },
+    {
+      "question": "Is the command index X in 'command_X_output.txt' 0-based or 1-based, and should the function create output_dir_path if it does not already exist (or raise an error instead)?",
+      "answer": "The specification does not state whether X is 0-based or 1-based, and it does not say whether a missing output directory should be created or cause an error. The only specified exception is FileNotFoundError when commands_file_path does not exist."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Read shell commands from a CSV file, execute each via the shell, write each command's output (stdout, and stderr on failure with exit code) to a unique file 'command_X_output.txt' in the output directory, and return the list of output file paths.",
+    "interface_contract": "def task_func(commands_file_path, output_dir_path) -> list[str]: imports subprocess, csv, os; returns list of str paths to created output files named 'command_X_output.txt' where X is the command index; raises FileNotFoundError if commands_file_path does not exist.",
+    "clarified_decisions": [
+      "CSV column layout and header handling are unspecified; treat each row as containing the command string (single-column records; take the first field of each row) and do not assume or skip a header row.",
+      "Capture stdout for successful commands; on failure (non-zero exit code), append a descriptive error message including the exit code (and stderr) to the command's own output file, not a separate file.",
+      "Command index X in 'command_X_output.txt' is 0-based (index of the command in the CSV order); create output_dir_path if it does not exist (os.makedirs with exist_ok=True), since only FileNotFoundError for a missing commands file is specified."
+    ],
+    "responsibilities": [
+      "Validate that commands_file_path exists; raise FileNotFoundError otherwise.",
+      "Create output_dir_path if it does not already exist.",
+      "Read command strings from the CSV file in order.",
+      "Execute each command with subprocess (shell=True) capturing stdout and stderr.",
+      "Write each command's stdout to 'command_X_output.txt' in output_dir_path.",
+      "On non-zero exit code, append a descriptive error message with the exit code (and stderr) to that same output file.",
+      "Return the ordered list of output file paths created."
+    ],
+    "preconditions": [
+      "commands_file_path is a path to an existing, readable CSV file.",
+      "output_dir_path is a path where the output directory can be created or already exists.",
+      "Each CSV row contains a shell command string (first field of the row)."
+    ],
+    "postconditions": [
+      "One output file 'command_X_output.txt' exists in output_dir_path for each command, X being its 0-based index.",
+      "Successful commands' output files contain the command's stdout.",
+      "Failed commands' output files contain stdout (if any) plus an appended error message with the exit code.",
+      "The returned value is a list of str paths to all output files, in command order.",
+      "output_dir_path exists after the call."
+    ],
+    "invariants": [
+      "Exactly one output file per command; file name is uniquely determined by the command index.",
+      "The order of returned paths matches the order of commands in the CSV.",
+      "Error information (message and exit code) is only appended to the command's own output file.",
+      "No exception other than FileNotFoundError for a missing commands file is specified; other OS/subprocess errors are not explicitly handled."
+    ],
+    "edge_cases": [
+      "Empty CSV file or CSV with no command rows: return an empty list.",
+      "Command produces no stdout: output file is created (possibly empty, or containing only error info on failure).",
+      "Command fails with non-zero exit code: error message and exit code appended to its output file; execution of remaining commands continues.",
+      "output_dir_path does not exist: it is created before writing outputs.",
+      "CSV rows with extra fields: use the first field as the command string."
+    ],
+    "error_handling": [
+      "Raise FileNotFoundError if commands_file_path does not exist (explicitly required by the specification)."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Missing commands file",
+        "expected_behavior": "task_func raises FileNotFoundError when commands_file_path does not exist."
+      },
+      {
+        "id": "AC2",
+        "description": "Successful command execution",
+        "expected_behavior": "For each command in the CSV, a file 'command_X_output.txt' (X = 0-based index) is created in output_dir_path containing the command's stdout, and the path is included in the returned list."
+      },
+      {
+        "id": "AC3",
+        "description": "Failed command handling",
+        "expected_behavior": "When a command exits non-zero, its output file contains a descriptive error message including the exit code (appended to any stdout), and the function continues processing subsequent commands."
+      },
+      {
+        "id": "AC4",
+        "description": "Output directory creation",
+        "expected_behavior": "If output_dir_path does not exist, it is created and output files are written there; the function returns the list of output file paths in command order."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `task_func(commands_file_path, output_dir_path)`\n\n## 1. Function Skeleton & Imports\n\n```python\nimport subprocess\nimport csv\nimport os\n\ndef task_func(commands_file_path, output_dir_path) -> list[str]:\n    ...\n```\n\n- Signature matches interface contract exactly; returns `list[str]`.\n- Only `subprocess`, `csv`, `os` are required imports.\n\n---\n\n## 2. Step-by-Step Implementation\n\n### Step 2.1 — Validate commands file (→ AC1, error_handling[0])\n\n```python\nif not os.path.isfile(commands_file_path):\n    raise FileNotFoundError(f\"Commands file not found: {commands_file_path}\")\n```\n\n- **Guard:** use `os.path.isfile` (not just `os.path.exists`) so a directory passed as `commands_file_path` also raises `FileNotFoundError`.\n- This is the **only** explicitly specified exception; do not add extra exception types beyond what naturally propagates (see invariant 4).\n\n### Step 2.2 — Create output directory (→ AC4, edge case 4)\n\n```python\nos.makedirs(output_dir_path, exist_ok=True)\n```\n\n- `exist_ok=True` handles both \"already exists\" and \"must be created\" cases.\n- Nested paths are created automatically (`makedirs` semantics).\n- **Boundary:** if `output_dir_path` is unwritable, `PermissionError`/`OSError` propagates naturally — acceptable per invariant 4 (not explicitly handled).\n\n### Step 2.3 — Read commands from CSV (→ clarified_decision 1, edge cases 1 & 5)\n\n```python\ncommands = []\nwith open(commands_file_path, \"r\", newline=\"\") as f:\n    reader = csv.reader(f)\n    for row in reader:\n        if row:                      # skip fully empty rows (blank lines)\n            commands.append(row[0])  # first field = command string\n```\n\n- **No header handling:** every row is treated as a command (clarified decision 1). Do **not** skip row 0.\n- **Helper logic — `row[0]`:** extra fields in a row are ignored (edge case 5).\n- **Empty-row guard:** `if row:` filters blank lines produced by `csv.reader` as `[]`, preventing an empty-string command from being executed. This is a defensive choice consistent with \"CSV with no command rows → empty list.\"\n- **Empty file:** loop body never executes → `commands == []` → return `[]` (edge case 1).\n\n### Step 2.4 — Execute commands and write outputs (→ AC2, AC3, invariants 1–3, edge cases 2 & 3)\n\n```python\noutput_paths = []\nfor index, command in enumerate(commands):\n    output_path = os.path.join(output_dir_path, f\"command_{index}_output.txt\")\n    result = subprocess.run(command, shell=True,\n                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,\n                            text=True)\n    with open(output_path, \"w\") as out:\n        out.write(result.stdout or \"\")\n        if result.returncode != 0:\n            out.write(f\"\\nError: command failed with exit code {result.returncode}\\n\")\n            if result.stderr:\n                out.write(f\"stderr: {result.stderr}\\n\")\n    output_paths.append(output_path)\nreturn output_paths\n```\n\n**Mapping of details to requirements:**\n\n| Concern | Implementation |\n|---|---|\n| Unique file per command (invariant 1) | Filename `command_{index}_output.txt`; `index` from `enumerate` is unique per iteration. |\n| 0-based index (clarified decision 3) | `enumerate(commands)` starts at 0. |\n| Order of returned paths (invariant 2) | Paths appended in loop order = CSV row order. |\n| stdout capture (AC2) | `stdout=subprocess.PIPE`, `text=True` → decoded `str` written directly. |\n| Failure handling (AC3, invariant 3) | Non-zero `returncode` → append error message **with exit code** and stderr **to the same file**; never a separate file. |\n| Continue on failure (edge case 3) | No `check=True`; no `raise` on `returncode != 0`; loop proceeds to next command. |\n| No stdout (edge case 2) | `result.stdout or \"\"` guards against `None`/empty; file is still created via `open(..., \"w\")` even if empty. |\n| `text=True` | Ensures `str` (not `bytes`) output; avoids manual decode. |\n\n### Step 2.5 — Return value (→ postcondition 4)\n\n- `return output_paths` — ordered `list[str]` of absolute-or-as-given joined paths, one per command, in CSV order. Empty list if no commands.\n\n---\n\n## 3. Boundary & Type Guards Summary\n\n| Guard | Location | Rationale |\n|---|---|---|\n| `os.path.isfile` check | 2.1 | Distinguishes missing file (AC1) from directory/other path types. |\n| `exist_ok=True` | 2.2 | Idempotent directory creation; no error if it already exists. |\n| `if row:` skip | 2.3 | Blank CSV lines → `[]` rows; prevents executing empty command `\"\"` (which would succeed trivially and pollute output). |\n| `row[0]` only | 2.3 | Extra CSV fields ignored (edge case 5). |\n| `result.stdout or \"\"` | 2.4 | `subprocess.run` with `text=True` yields `str`, but `or \"\"` is a cheap safety net for `None`. |\n| `returncode != 0` (not `< 0`) | 2.4 | Treats both shell error codes and negative signals (killed by signal) as failures — both are \"non-zero exit code.\" |\n| No `check=True` | 2.4 | Guarantees continued execution after a failing command (edge case 3). |\n\n---\n\n## 4. Acceptance Criteria Traceability\n\n| AC | Covered by | Verification sketch |\n|---|---|---|\n| AC1 | Step 2.1 | Call with nonexistent path → `pytest.raises(FileNotFoundError)`. |\n| AC2 | Steps 2.3–2.5 | CSV with `echo hello` → `command_0_output.txt` contains `hello`; path in returned list at position 0. |\n| AC3 | Step 2.4 | CSV with `exit 3` followed by `echo ok` → file 0 contains \"exit code 3\"; file 1 exists with `ok`; loop continued. |\n| AC4 | Steps 2.2, 2.5 | Nonexistent `output_dir_path` → created; files inside; returned list ordered. |\n\n## 5. Invariant Compliance Checklist\n\n1. **One file per command, name from index** — filename derived solely from `enumerate` index; no collision possible within a single call. *(Note: pre-existing files with the same name are overwritten via `\"w\"` mode — acceptable, as uniqueness is per-call.)*\n2. **Path order = CSV order** — single sequential loop, append-only list.\n3. **Error info only in own file** — error text written inside the same `with open` block for that index; no shared/global error sink.\n4. **Only FileNotFoundError specified** — no try/except wrappers around subprocess or file I/O; unexpected OS errors propagate to the caller unhandled, per spec.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ".......\n----------------------------------------------------------------------\nRan 7 tests in 0.036s\n\nOK"
+    }
+  ],
+  "final_code": "import subprocess\nimport csv\nimport os\n\ndef task_func(commands_file_path, output_dir_path):\n    # Step 2.1 — Validate commands file (AC1)\n    if not os.path.isfile(commands_file_path):\n        raise FileNotFoundError(f\"Commands file not found: {commands_file_path}\")\n\n    # Step 2.2 — Create output directory if needed (AC4)\n    os.makedirs(output_dir_path, exist_ok=True)\n\n    # Step 2.3 — Read commands from CSV (first field of each non-empty row; no header skipping)\n    commands = []\n    with open(commands_file_path, \"r\", newline=\"\") as f:\n        reader = csv.reader(f)\n        for row in reader:\n            if row:  # skip fully empty rows (blank lines)\n                commands.append(row[0])\n\n    # Step 2.4 — Execute commands and write outputs\n    output_paths = []\n    for index, command in enumerate(commands):\n        output_path = os.path.join(output_dir_path, f\"command_{index}_output.txt\")\n        result = subprocess.run(\n            command,\n            shell=True,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            text=True,\n        )\n        with open(output_path, \"w\") as out:\n            out.write(result.stdout or \"\")\n            if result.returncode != 0:\n                out.write(f\"\\nError: command failed with exit code {result.returncode}\\n\")\n                if result.stderr:\n                    out.write(f\"stderr: {result.stderr}\\n\")\n        output_paths.append(output_path)\n\n    # Step 2.5 — Return ordered list of output file paths\n    return output_paths",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.582,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nExecute a list of shell commands read from a CSV file and save the outputs in separate files. Each command's output is written to a unique file in the specified output directory. If a command",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"What is the exact CSV structure — is each row a single-column record containing the full command string, and should a header row be expected/skipped?\", \"Should the output file capture stdout only, or stdout and stderr combined? Also, what precisely counts as 'fails' — any non-zero exit code, and should stderr/exit code be appended to the same file that already holds stdout, or a separate one?\", \"Is the command index X in 'command_X_output.txt' 0-based or 1-based, and should the function create output_dir_path if it does not already exist (or raise an error instead)?\"]}",
+      "usage": {
+        "prompt_tokens": 280,
+        "completion_tokens": 296,
+        "total_tokens": 576,
+        "reasoning_tokens": 158,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "What is the exact CSV structure — is each row a single-column record containing the full command string, and should a header row be expected/skipped?",
+          "Should the output file capture stdout only, or stdout and stderr combined? Also, what precisely counts as 'fails' — any non-zero exit code, and should stderr/exit code be appended to the same file that already holds stdout, or a separate one?",
+          "Is the command index X in 'command_X_output.txt' 0-based or 1-based, and should the function create output_dir_path if it does not already exist (or raise an error instead)?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 6.285,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"What is the exact CSV structure: is each row a single-column record containing the full command string, and should a header row be expected/skipped?\", \"answer\": \"The specification says the function executes a list of shell commands read from a CSV file. It does not define the column layout or whether a header row exists or should be skipped.\"}, {\"question\": \"Should the output file capture stdout only, or stdout and stderr combined? What counts as 'fails' (any non-zero exit code?), and should stderr/exit code be appended to the same file that holds stdout or a separate one?\", \"answer\": \"The specification says each command's output is written to its own file, but it does not say whether that output is stdout only or stdout and stderr combined. It does not define the failure threshold beyond 'if a command fails.' On failure, the error message and exit code are appended to the respective output file, which is the command's own output file, not a separate one.\"}, {\"question\": \"Is the command index X in 'command_X_output.txt' 0-based or 1-based, and should the function create output_dir_path if it does not already exist (or raise an error instead)?\", \"answer\": \"The specification does not state whether X is 0-based or 1-based, and it does not say whether a missing output directory should be created or cause an error. The only specified exception is FileNotFoundError when commands_file_path does not exist.\"}]",
+      "usage": {
+        "prompt_tokens": 735,
+        "completion_tokens": 890,
+        "total_tokens": 1625,
+        "reasoning_tokens": 430,
+        "cost_usd": 0.000513315
+      },
+      "structured_output": [
+        {
+          "question": "What is the exact CSV structure: is each row a single-column record containing the full command string, and should a header row be expected/skipped?",
+          "answer": "The specification says the function executes a list of shell commands read from a CSV file. It does not define the column layout or whether a header row exists or should be skipped."
+        },
+        {
+          "question": "Should the output file capture stdout only, or stdout and stderr combined? What counts as 'fails' (any non-zero exit code?), and should stderr/exit code be appended to the same file that holds stdout or a separate one?",
+          "answer": "The specification says each command's output is written to its own file, but it does not say whether that output is stdout only or stdout and stderr combined. It does not define the failure threshold beyond 'if a command fails.' On failure, the error message and exit code are appended to the respective output file, which is the command's own output file, not a separate one."
+        },
+        {
+          "question": "Is the command index X in 'command_X_output.txt' 0-based or 1-based, and should the function create output_dir_path if it does not already exist (or raise an error instead)?",
+          "answer": "The specification does not state whether X is 0-based or 1-based, and it does not say whether a missing output directory should be created or cause an error. The only specified exception is FileNotFoundError when commands_file_path does not exist."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.265,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nExecute a list of shell commands read from a CSV file and save the outputs in separate files. Each command's output is written to a unique file in the specified output directory. If a command fails, the error m",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read shell commands from a CSV file, execute each via the shell, write each command's output (stdout, and stderr on failure with exit code) to a unique file 'command_X_output.txt' in the output directory, and return the list of output file paths.\",\n  \"interface_contract\": \"def task_func(commands_file_path, output_dir_path) -> list[str]: imports subprocess, csv, os; returns list of str paths to created output files named 'command_X_output.txt' where X is the command index; raises FileNotFoundError if commands_file_path does not exist.\",\n  \"clarified_decisions\": [\n    \"CSV column layout and header handling are unspecified; treat each row as containing the command string (single-column records; take the first field of each row) and do not assume or skip a header row.\",\n    \"Capture stdout for successful commands; on failure (non-zero exit code), append a descriptive error message including the exit code (and stderr) to the command's own output file, not a separate file.\",\n    \"Command index X in 'command_X_output.txt' is 0-based (index of the command in the CSV order); create output_dir_path if it does not exist (os.makedirs with exist_ok=True), since only FileNotFoundError for a missing commands file is specified.\"\n  ],\n  \"responsibilities\": [\n    \"Validate that commands_file_path exists; raise FileNotFoundError otherwise.\",\n    \"Create output_dir_path if it does not already exist.\",\n    \"Read command strings from the CSV file in order.\",\n    \"Execute each command with subprocess (shell=True) capturing stdout and stderr.\",\n    \"Write each command's stdout to 'command_X_output.txt' in output_dir_path.\",\n    \"On non-zero exit code, append a descriptive error message with the exit code (and stderr) to that same output file.\",\n    \"Return the ordered list of output file paths created.\"\n  ],\n  \"preconditions\": [\n    \"commands_file_path is a path to an existing, readable CSV file.\",\n    \"output_dir_path is a path where the output directory can be created or already exists.\",\n    \"Each CSV row contains a shell command string (first field of the row).\"\n  ],\n  \"postconditions\": [\n    \"One output file 'command_X_output.txt' exists in output_dir_path for each command, X being its 0-based index.\",\n    \"Successful commands' output files contain the command's stdout.\",\n    \"Failed commands' output files contain stdout (if any) plus an appended error message with the exit code.\",\n    \"The returned value is a list of str paths to all output files, in command order.\",\n    \"output_dir_path exists after the call.\"\n  ],\n  \"invariants\": [\n    \"Exactly one output file per command; file name is uniquely determined by the command index.\",\n    \"The order of returned paths matches the order of commands in the CSV.\",\n    \"Error information (message and exit code) is only appended to the command's own output file.\",\n    \"No exception other than FileNotFoundError for a missing commands file is specified; other OS/subprocess errors are not explicitly handled.\"\n  ],\n  \"edge_cases\": [\n    \"Empty CSV file or CSV with no command rows: return an empty list.\",\n    \"Command produces no stdout: output file is created (possibly empty, or containing only error info on failure).\",\n    \"Command fails with non-zero exit code: error message and exit code appended to its output file; execution of remaining commands continues.\",\n    \"output_dir_path does not exist: it is created before writing outputs.\",\n    \"CSV rows with extra fields: use the first field as the command string.\"\n  ],\n  \"error_handling\": [\n    \"Raise FileNotFoundError if commands_file_path does not exist (explicitly required by the specification).\"\n  ],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Missing commands file\",\n      \"expected_behavior\": \"task_func raises FileNotFoundError when commands_file_path does not exist.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Successful command execution\",\n      \"expected_behavior\": \"For each command in the CSV, a file 'command_X_output.txt' (X = 0-based index) is created in output_dir_path containing the command's stdout, and the path is included in the returned list.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Failed command handling\",\n      \"expected_behavior\": \"When a command exits non-zero, its output file contains a descriptive error message including the exit code (appended to any stdout), and the function continues processing subsequent commands.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Output directory creation\",\n      \"expected_behavior\": \"If output_dir_path does not exist, it is created and output files are written there; the function returns the list of output file paths in command order.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 692,
+        "completion_tokens": 1037,
+        "total_tokens": 1729,
+        "reasoning_tokens": 5,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 15.506,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read shell commands from a CSV file, execute each via the shell, write each command's output (stdout, a",
+      "response_text": "# PLAN.md — Implementation Plan for `task_func(commands_file_path, output_dir_path)`\n\n## 1. Function Skeleton & Imports\n\n```python\nimport subprocess\nimport csv\nimport os\n\ndef task_func(commands_file_path, output_dir_path) -> list[str]:\n    ...\n```\n\n- Signature matches interface contract exactly; returns `list[str]`.\n- Only `subprocess`, `csv`, `os` are required imports.\n\n---\n\n## 2. Step-by-Step Implementation\n\n### Step 2.1 — Validate commands file (→ AC1, error_handling[0])\n\n```python\nif not os.path.isfile(commands_file_path):\n    raise FileNotFoundError(f\"Commands file not found: {commands_file_path}\")\n```\n\n- **Guard:** use `os.path.isfile` (not just `os.path.exists`) so a directory passed as `commands_file_path` also raises `FileNotFoundError`.\n- This is the **only** explicitly specified exception; do not add extra exception types beyond what naturally propagates (see invariant 4).\n\n### Step 2.2 — Create output directory (→ AC4, edge case 4)\n\n```python\nos.makedirs(output_dir_path, exist_ok=True)\n```\n\n- `exist_ok=True` handles both \"already exists\" and \"must be created\" cases.\n- Nested paths are created automatically (`makedirs` semantics).\n- **Boundary:** if `output_dir_path` is unwritable, `PermissionError`/`OSError` propagates naturally — acceptable per invariant 4 (not explicitly handled).\n\n### Step 2.3 — Read commands from CSV (→ clarified_decision 1, edge cases 1 & 5)\n\n```python\ncommands = []\nwith open(commands_file_path, \"r\", newline=\"\") as f:\n    reader = csv.reader(f)\n    for row in reader:\n        if row:                      # skip fully empty rows (blank lines)\n            commands.append(row[0])  # first field = command string\n```\n\n- **No header handling:** every row is treated as a command (clarified decision 1). Do **not** skip row 0.\n- **Helper logic — `row[0]`:** extra fields in a row are ignored (edge case 5).\n- **Empty-row guard:** `if row:` filters blank lines produced by `csv.reader` as `[]`, preventing an empty-string command from being executed. This is a defensive choice consistent with \"CSV with no command rows → empty list.\"\n- **Empty file:** loop body never executes → `commands == []` → return `[]` (edge case 1).\n\n### Step 2.4 — Execute commands and write outputs (→ AC2, AC3, invariants 1–3, edge cases 2 & 3)\n\n```python\noutput_paths = []\nfor index, command in enumerate(commands):\n    output_path = os.path.join(output_dir_path, f\"command_{index}_output.txt\")\n    result = subprocess.run(command, shell=True,\n                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,\n                            text=True)\n    with open(output_path, \"w\") as out:\n        out.write(result.stdout or \"\")\n        if result.returncode != 0:\n            out.write(f\"\\nError: command failed with exit code {result.returncode}\\n\")\n            if result.stderr:\n                out.write(f\"stderr: {result.stderr}\\n\")\n    output_paths.append(output_path)\nreturn output_paths\n```\n\n**Mapping of details to requirements:**\n\n| Concern | Implementation |\n|---|---|\n| Unique file per command (invariant 1) | Filename `command_{index}_output.txt`; `index` from `enumerate` is unique per iteration. |\n| 0-based index (clarified decision 3) | `enumerate(commands)` starts at 0. |\n| Order of returned paths (invariant 2) | Paths appended in loop order = CSV row order. |\n| stdout capture (AC2) | `stdout=subprocess.PIPE`, `text=True` → decoded `str` written directly. |\n| Failure handling (AC3, invariant 3) | Non-zero `returncode` → append error message **with exit code** and stderr **to the same file**; never a separate file. |\n| Continue on failure (edge case 3) | No `check=True`; no `raise` on `returncode != 0`; loop proceeds to next command. |\n| No stdout (edge case 2) | `result.stdout or \"\"` guards against `None`/empty; file is still created via `open(..., \"w\")` even if empty. |\n| `text=True` | Ensures `str` (not `bytes`) output; avoids manual decode. |\n\n### Step 2.5 — Return value (→ postcondition 4)\n\n- `return output_paths` — ordered `list[str]` of absolute-or-as-given joined paths, one per command, in CSV order. Empty list if no commands.\n\n---\n\n## 3. Boundary & Type Guards Summary\n\n| Guard | Location | Rationale |\n|---|---|---|\n| `os.path.isfile` check | 2.1 | Distinguishes missing file (AC1) from directory/other path types. |\n| `exist_ok=True` | 2.2 | Idempotent directory creation; no error if it already exists. |\n| `if row:` skip | 2.3 | Blank CSV lines → `[]` rows; prevents executing empty command `\"\"` (which would succeed trivially and pollute output). |\n| `row[0]` only | 2.3 | Extra CSV fields ignored (edge case 5). |\n| `result.stdout or \"\"` | 2.4 | `subprocess.run` with `text=True` yields `str`, but `or \"\"` is a cheap safety net for `None`. |\n| `returncode != 0` (not `< 0`) | 2.4 | Treats both shell error codes and negative signals (killed by signal) as failures — both are \"non-zero exit code.\" |\n| No `check=True` | 2.4 | Guarantees continued execution after a failing command (edge case 3). |\n\n---\n\n## 4. Acceptance Criteria Traceability\n\n| AC | Covered by | Verification sketch |\n|---|---|---|\n| AC1 | Step 2.1 | Call with nonexistent path → `pytest.raises(FileNotFoundError)`. |\n| AC2 | Steps 2.3–2.5 | CSV with `echo hello` → `command_0_output.txt` contains `hello`; path in returned list at position 0. |\n| AC3 | Step 2.4 | CSV with `exit 3` followed by `echo ok` → file 0 contains \"exit code 3\"; file 1 exists with `ok`; loop continued. |\n| AC4 | Steps 2.2, 2.5 | Nonexistent `output_dir_path` → created; files inside; returned list ordered. |\n\n## 5. Invariant Compliance Checklist\n\n1. **One file per command, name from index** — filename derived solely from `enumerate` index; no collision possible within a single call. *(Note: pre-existing files with the same name are overwritten via `\"w\"` mode — acceptable, as uniqueness is per-call.)*\n2. **Path order = CSV order** — single sequential loop, append-only list.\n3. **Error info only in own file** — error text written inside the same `with open` block for that index; no shared/global error sink.\n4. **Only FileNotFoundError specified** — no try/except wrappers around subprocess or file I/O; unexpected OS errors propagate to the caller unhandled, per spec.",
+      "usage": {
+        "prompt_tokens": 1090,
+        "completion_tokens": 1631,
+        "total_tokens": 2721,
+        "reasoning_tokens": 21,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.733,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport subprocess\nimport csv\nimport os\ndef task_func(commands_file_path, output_dir_path):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Pytho",
+      "response_text": "```python\nimport subprocess\nimport csv\nimport os\n\ndef task_func(commands_file_path, output_dir_path):\n    # Step 2.1 — Validate commands file (AC1)\n    if not os.path.isfile(commands_file_path):\n        raise FileNotFoundError(f\"Commands file not found: {commands_file_path}\")\n\n    # Step 2.2 — Create output directory if needed (AC4)\n    os.makedirs(output_dir_path, exist_ok=True)\n\n    # Step 2.3 — Read commands from CSV (first field of each non-empty row; no header skipping)\n    commands = []\n    with open(commands_file_path, \"r\", newline=\"\") as f:\n        reader = csv.reader(f)\n        for row in reader:\n            if row:  # skip fully empty rows (blank lines)\n                commands.append(row[0])\n\n    # Step 2.4 — Execute commands and write outputs\n    output_paths = []\n    for index, command in enumerate(commands):\n        output_path = os.path.join(output_dir_path, f\"command_{index}_output.txt\")\n        result = subprocess.run(\n            command,\n            shell=True,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            text=True,\n        )\n        with open(output_path, \"w\") as out:\n            out.write(result.stdout or \"\")\n            if result.returncode != 0:\n                out.write(f\"\\nError: command failed with exit code {result.returncode}\\n\")\n                if result.stderr:\n                    out.write(f\"stderr: {result.stderr}\\n\")\n        output_paths.append(output_path)\n\n    # Step 2.5 — Return ordered list of output file paths\n    return output_paths\n```\n\n**Notes on spec compliance:**\n\n- **AC1:** `os.path.isfile` guard raises `FileNotFoundError` for missing commands file (also for a directory passed as the file path).\n- **AC2:** Each command's stdout is written to `command_X_output.txt` with 0-based `X`; paths returned in CSV order.\n- **AC3:** Non-zero exit codes append a descriptive error message (with exit code and stderr) to the command's own output file; execution continues to subsequent commands (no `check=True`).\n- **AC4:** `os.makedirs(..., exist_ok=True)` creates the output directory (including nested paths) before writing.\n- **Edge cases:** Empty CSV → returns `[]`; blank CSV lines are skipped; extra CSV fields ignored (first field used); commands with no stdout still produce a (possibly empty) output file.",
+      "usage": {
+        "prompt_tokens": 3223,
+        "completion_tokens": 521,
+        "total_tokens": 3744,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.781,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport os\nimport csv\nimport tempfile\nimport unittest\n\nclass TestTaskFuncSpec(unittest.TestCase):\n    def setUp(self):\n        self.tmp = tempfile.mkdtemp()\n        self.out_dir = os.path.join(self.tmp, \"out\")\n\n    def tearDown(self):\n        import shutil\n        shutil.rmtree(self.tmp, ignore_errors=True)\n\n    def _write_csv(self, commands):\n        path = os.path.join(self.tmp, \"cmds.csv\")\n        with open(path, \"w\", newline=\"\") as f:\n            w = csv.writer(f)\n            for c in commands:\n                w.writerow(c if isinstance(c, list) else [c])\n        return path\n\n    def test_AC1_missing_commands_file(self):\n        with self.assertRaises(FileNotFoundError):\n            task_func(os.path.join(self.tmp, \"nope.csv\"), self.out_dir)\n\n    def test_AC2_successful_commands(self):\n        csv_path = self._write_csv([\"echo hello\", \"echo world\"])\n        result = task_func(csv_path, self.out_dir)\n        self.assertIsInstance(result, list)\n        self.assertEqual(len(result), 2)\n        self.assertTrue(all(isinstance(p, str) for p in result))\n        expected = [os.path.join(self.out_dir, f\"command_{i}_output.txt\") for i in range(2)]\n        self.assertEqual([os.path.abspath(p) for p in result],\n                         [os.path.abspath(p) for p in expected])\n        with open(result[0]) as f:\n            self.assertIn(\"hello\", f.read())\n        with open(result[1]) as f:\n            self.assertIn(\"world\", f.read())\n\n    def test_AC3_failed_command_continues(self):\n        csv_path = self._write_csv([\"echo before\", \"exit 3\", \"echo after\"])\n        result = task_func(csv_path, self.out_dir)\n        self.assertEqual(len(result), 3)\n        with open(result[0]) as f:\n            self.assertIn(\"before\", f.read())\n        with open(result[1]) as f:\n            content = f.read()\n            self.assertIn(\"3\", content)\n            self.assertTrue(len(content.strip()) > 0)\n        with open(result[2]) as f:\n            self.assertIn(\"after\", f.read())\n\n    def test_AC4_output_dir_created(self):\n        self.assertFalse(os.path.exists(self.out_dir))\n        csv_path = self._write_csv([\"echo x\"])\n        result = task_func(csv_path, self.out_dir)\n        self.assertTrue(os.path.isdir(self.out_dir))\n        self.assertEqual(len(result), 1)\n        self.assertTrue(os.path.isfile(result[0]))\n\n    def test_edge_empty_csv(self):\n        csv_path = self._write_csv([])\n        result = task_func(csv_path, self.out_dir)\n        self.assertEqual(result, [])\n\n    def test_edge_no_stdout_command(self):\n        csv_path = self._write_csv([\"true\"])\n        result = task_func(csv_path, self.out_dir)\n        self.assertEqual(len(result), 1)\n        self.assertTrue(os.path.isfile(result[0]))\n\n    def test_edge_extra_fields_use_first(self):\n        csv_path = self._write_csv([[\"echo first\", \"ignored_field\"]])\n        result = task_func(csv_path, self.out_dir)\n        self.assertEqual(len(result), 1)\n        with open(result[0]) as f:\n            self.assertIn(\"first\", f.read())\n            self.assertNotIn(\"ignored_field\", f.read())\n\nif __name__ == \"__main__\":\n    unittest.main(verbosity=1)\n```",
+      "usage": {
+        "prompt_tokens": 1142,
+        "completion_tokens": 746,
+        "total_tokens": 1888,
+        "reasoning_tokens": 34,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 6427,
+    "completion_tokens": 4231,
+    "total_tokens": 10658,
+    "reasoning_tokens": 218,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 735,
+    "completion_tokens": 890,
+    "total_tokens": 1625,
+    "reasoning_tokens": 430,
+    "cost_usd": 0.00051331
+  },
+  "total_usage": {
+    "prompt_tokens": 7162,
+    "completion_tokens": 5121,
+    "total_tokens": 12283,
+    "reasoning_tokens": 648,
+    "cost_usd": 0.00051331
+  },
+  "wall_clock_sec": 58.543,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 5,
+    "total_tests": 6,
+    "pass_rate": 0.8333,
+    "failure_category": "AssertionMismatch",
+    "failed_test_details": [
+      "FAIL tests_official.TestCases.test_command_failure_with_specific_exit_code: AssertionError: 'Error executing command' not found in '\\nError: command failed with exit code 1\\n'"
+    ],
+    "wall_clock_sec": 0.138,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_command_failure_with_specific_exit_code",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_empty_csv_file",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_file_not_found",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_invalid_command",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_mixed_commands",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_successful_command_execution",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,464 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_148_abc394_g",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_148 (abc394_g)",
+  "ambiguity_type": "Terminology,Behavior,Indices & Ranges",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "Is a walkway usable from floor X only when the adjacent building has at least X floors (so that its X-th floor exists)?}",
+      "answer": "He can move through a walkway only if the adjacent building has at least X floors; otherwise, that move is impossible.",
+      "matched_key_idx": 1,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 1,
+    "key_questions_hit": 1,
+    "hit_sequence": [
+      1
+    ],
+    "tkqr": 0.613147,
+    "ora": 0.292206
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "For each query, find the minimum number of one-floor stair moves needed to travel between two specified building-floor positions, using valid walkways between adjacent blocks.",
+    "interface_contract": "Read the specified grid, floor counts, and queries from stdin in the given format; write one integer answer per query to stdout, in query order.",
+    "clarified_decisions": [
+      "A walkway from floor X is usable only if the adjacent building has at least X floors.",
+      "Each one-floor move up or down using stairs adds exactly one to the stair-move count."
+    ],
+    "responsibilities": [
+      "Model each block as containing one building with the given number of floors.",
+      "Allow stairs between consecutive floors within a building, without moving below floor 1 or above its top floor.",
+      "Allow walkway moves only between cardinally adjacent blocks and only at a floor present in both buildings.",
+      "Return the minimum stair-move count for every query."
+    ],
+    "preconditions": [
+      "All input values are integers within the stated constraints.",
+      "Each queried starting and ending floor exists in its specified building.",
+      "Each query's starting position and ending position are distinct."
+    ],
+    "postconditions": [
+      "Exactly Q answers are written, one per line and in input order.",
+      "Each answer is the minimum possible number of stair moves for its query.",
+      "Walkway moves contribute zero to the stair-move count."
+    ],
+    "invariants": [
+      "A traveler is always on a floor that exists in the current building.",
+      "A stair move changes the floor by exactly one within the same building.",
+      "A walkway move preserves the floor and changes to a cardinally adjacent block."
+    ],
+    "edge_cases": [
+      "Buildings with one floor permit no stair moves within them.",
+      "Walkways are unavailable at floor levels exceeding the adjacent building's height.",
+      "Start and destination may be in the same building on different floors."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "valid-walkway",
+        "description": "A query uses a walkway between adjacent buildings at floor X.",
+        "expected_behavior": "The move is permitted exactly when both buildings have at least X floors, and it adds zero stair moves."
+      },
+      {
+        "id": "stair-count",
+        "description": "A route changes floors within a building.",
+        "expected_behavior": "Each one-floor change counts as one stair move; the reported answer minimizes the total across the route."
+      },
+      {
+        "id": "output-format",
+        "description": "The input contains Q valid queries.",
+        "expected_behavior": "Output exactly Q integer answers, one per line, in the same order as the queries."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Approach\n\nRepresent each valid position as a state `(row, column, floor)`. Add directed edges for legal moves:\n\n- **Stairs:** to the same building’s floor immediately above or below, with cost `1`.\n- **Walkways:** to each cardinally adjacent building at the same floor, with cost `0`, only when that floor exists in both buildings.\n\nRun **0–1 BFS** from each query’s start state to its destination. The destination distance is the minimum stair-move count; walkway moves do not increase it. Use a deque: push cost-0 relaxations to the front and cost-1 relaxations to the back.\n\nBefore implementation, confirm the input constraints support storing all valid floor states (their count is the sum of building heights). If they do not, select a more compact equivalent representation rather than allocating an unbounded expanded graph.\n\n## Invariants and edge cases\n\n| Spec requirement | Implementation step |\n|---|---|\n| A traveler is always on an existing floor. | Create states only for floors `1..height` of each building. Validate query floors against their buildings before converting them to state indices. |\n| A stair move changes floors by exactly one in the same building. | Generate stair edges only to `floor - 1` and `floor + 1`, guarded by the building’s floor range. Give each edge cost `1`. |\n| No stair move goes below floor 1 or above the building’s top floor. | Check the floor bounds before generating either stair edge. |\n| A walkway changes to a cardinally adjacent block and preserves floor. | Check only up, down, left, and right neighbors; add an edge at the current floor only if the neighbor’s height is at least that floor. Give it cost `0`. |\n| A walkway is usable only when both buildings contain that floor. | The current state guarantees the source floor exists; explicitly check `neighbor_height >= floor` before adding the edge. |\n| A one-floor building permits no stair moves. | Its state has no in-range stair neighbors; walkway generation remains subject to adjacent-building height checks. |\n| Start and destination may be in one building on different floors. | Use the same graph search for all queries; same-building routes naturally use stair edges. As a correctness check, such a query’s result is the absolute floor difference. |\n| Each stair step counts once; the reported route minimizes total stair moves. | Use 0–1 BFS shortest-path distances with stair weight `1` and walkway weight `0`; do not count graph edges uniformly. |\n| Queries are distinct positions and their floors exist. | Treat these as input preconditions. Validate bounds during parsing where practical; do not special-case distinct endpoints in the search. |\n| Output has exactly `Q` answers in input order. | Process queries sequentially and write one integer plus newline per query, with no other stdout output. |\n\n## Numerical and type guards\n\n- Parse dimensions, heights, query coordinates, floors, and `Q` into integer types able to hold the stated constraints. The supplied spec does not include numeric limits, so confirm them before choosing concrete types.\n- Keep input floors one-based for validation; convert to zero-based indices only after confirming `1 <= floor <= height`.\n- Check row and column bounds before accessing neighboring buildings.\n- Avoid computing a single flattened state index with unchecked products. Prefer per-building floor storage, or check multiplication and cumulative-state-count overflow before allocating.\n- Store distances in a signed wide integer type. Use a documented infinity sentinel and guard additions/relaxations so they cannot overflow.\n- Check allocation sizes against the implementation’s container limits. No output behavior for resource exhaustion is specified.\n\n## Error handling\n\n`error_handling` is empty and the stated preconditions require valid input. Do not invent a required error-output format. If parsing or validation fails defensively, terminate without emitting partial or misleading answers; report failure through the program’s normal error mechanism (for example, a nonzero exit status).\n\n## Verification cases\n\nTest a one-floor building; a walkway whose neighbor is exactly tall enough; a walkway blocked because the neighbor is too short; a route requiring several stair steps; and a same-building query on different floors. Also verify that `Q` valid queries produce exactly `Q` answers in input order.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp2e0bwbpq/accept_test.py\", line 28, in <module>\n    assert result.stdout.strip().splitlines() == expected.strip().splitlines(), (\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Unexpected output\nexpected: '0\\n0\\n3\\n'\nactual:   '4\\n2\\n3'\ninput:\n1 2\n5 5\n3\n1 1 1 1 2 5\n1 2 4 1 1 2\n1 1 2 1 1 5"
+    },
+    {
+      "round": 1,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpu_lu23yi/accept_test.py\", line 28, in <module>\n    assert result.stdout.strip().splitlines() == expected.strip().splitlines(), (\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Unexpected output\nexpected: '0\\n0\\n3\\n'\nactual:   '4\\n2\\n3'\ninput:\n1 2\n5 5\n3\n1 1 1 1 2 5\n1 2 4 1 1 2\n1 1 2 1 1 5"
+    },
+    {
+      "round": 2,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpcs5_1gfx/accept_test.py\", line 28, in <module>\n    assert result.stdout.strip().splitlines() == expected.strip().splitlines(), (\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Unexpected output\nexpected: '0\\n0\\n3\\n'\nactual:   '4\\n2\\n3'\ninput:\n1 2\n5 5\n3\n1 1 1 1 2 5\n1 2 4 1 1 2\n1 1 2 1 1 5"
+    }
+  ],
+  "final_code": "import sys\nfrom array import array\n\n\nclass FastScanner:\n    def __init__(self):\n        self.data = sys.stdin.buffer.read()\n        self.pos = 0\n\n    def next_int(self):\n        data = self.data\n        n = len(data)\n        i = self.pos\n        while i < n and data[i] <= 32:\n            i += 1\n\n        value = 0\n        while i < n and data[i] > 32:\n            value = value * 10 + data[i] - 48\n            i += 1\n\n        self.pos = i\n        return value\n\n\ndef main():\n    scan = FastScanner()\n    h = scan.next_int()\n    w = scan.next_int()\n    n = h * w\n    heights = array('i', (scan.next_int() for _ in range(n)))\n    q = scan.next_int()\n\n    # A walkway between two buildings is usable through the lower building's\n    # top floor. Build a maximum spanning tree of these walkway capacities.\n    edges = []\n    for r in range(h):\n        for c in range(w):\n            u = r * w + c\n            if c + 1 < w:\n                v = u + 1\n                edges.append((min(heights[u], heights[v]), u, v))\n            if r + 1 < h:\n                v = u + w\n                edges.append((min(heights[u], heights[v]), u, v))\n    edges.sort(reverse=True)\n\n    dsu = array('i', range(n))\n    size = array('i', [1]) * n\n    graph = [[] for _ in range(n)]\n\n    def find(x):\n        while dsu[x] != x:\n            dsu[x] = dsu[dsu[x]]\n            x = dsu[x]\n        return x\n\n    for capacity, u, v in edges:\n        ru = find(u)\n        rv = find(v)\n        if ru == rv:\n            continue\n        if size[ru] < size[rv]:\n            ru, rv = rv, ru\n        dsu[rv] = ru\n        size[ru] += size[rv]\n        graph[u].append((v, capacity))\n        graph[v].append((u, capacity))\n\n    # Binary-lifting tables store ancestors and minimum walkway capacity\n    # along each lifted segment.\n    levels = max(1, n.bit_length())\n    parent = [array('i', [-1]) * n for _ in range(levels)]\n    min_capacity = [array('i', [0]) * n for _ in range(levels)]\n    depth = array('i', [-1]) * n\n\n    for root in range(n):\n        if depth[root] != -1:\n            continue\n        depth[root] = 0\n        stack = [root]\n        while stack:\n            u = stack.pop()\n            for v, capacity in graph[u]:\n                if v == parent[0][u] or depth[v] != -1:\n                    continue\n                parent[0][v] = u\n                min_capacity[0][v] = capacity\n                depth[v] = depth[u] + 1\n                stack.append(v)\n\n    for k in range(1, levels):\n        prev_parent = parent[k - 1]\n        prev_capacity = min_capacity[k - 1]\n        curr_parent = parent[k]\n        curr_capacity = min_capacity[k]\n        for v in range(n):\n            mid = prev_parent[v]\n            if mid != -1:\n                curr_parent[v] = prev_parent[mid]\n                upper_capacity = prev_capacity[mid]\n                curr_capacity[v] = min(prev_capacity[v], upper_capacity)\n\n    def bottleneck(u, v):\n        result = 1 << 62\n        if depth[u] < depth[v]:\n            u, v = v, u\n\n        diff = depth[u] - depth[v]\n        bit = 0\n        while diff:\n            if diff & 1:\n                result = min(result, min_capacity[bit][u])\n                u = parent[bit][u]\n            diff >>= 1\n            bit += 1\n\n        if u == v:\n            return result\n\n        for k in range(levels - 1, -1, -1):\n            if parent[k][u] != parent[k][v]:\n                result = min(result, min_capacity[k][u], min_capacity[k][v])\n                u = parent[k][u]\n                v = parent[k][v]\n\n        result = min(result, min_capacity[0][u], min_capacity[0][v])\n        return result\n\n    answers = []\n    for _ in range(q):\n        r1 = scan.next_int() - 1\n        c1 = scan.next_int() - 1\n        floor1 = scan.next_int()\n        r2 = scan.next_int() - 1\n        c2 = scan.next_int() - 1\n        floor2 = scan.next_int()\n\n        u = r1 * w + c1\n        v = r2 * w + c2\n\n        if u == v:\n            answers.append(str(abs(floor1 - floor2)))\n        else:\n            highest_shared_floor = min(floor1, floor2, bottleneck(u, v))\n            answers.append(str(floor1 + floor2 - 2 * highest_shared_floor))\n\n    sys.stdout.write(\"\\n\".join(answers))\n\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.157,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\":\"ask\",\"question\":\"Is a walkway usable from floor X only when the adjacent building has at least X floors (so that its X-th floor exists)?}\"}",
+      "usage": {
+        "prompt_tokens": 849,
+        "completion_tokens": 371,
+        "total_tokens": 1220,
+        "reasoning_tokens": 330,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "Is a walkway usable from floor X only when the adjacent building has at least X floors (so that its X-th floor exists)?}"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 6.557,
+      "prompt_excerpt": "Is a walkway usable from floor X only when the adjacent building has at least X floors (so that its X-th floor exists)?}",
+      "response_text": "He can move through a walkway only if the adjacent building has at least X floors; otherwise, that move is impossible.",
+      "usage": {
+        "prompt_tokens": 1186,
+        "completion_tokens": 14,
+        "total_tokens": 1200,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.00012434
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 3.655,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\":\"ready\",\"reason\":\"The walkway rule is now explicit: a move at floor X is possible only when the adjacent building has at least X floors. Stair moves, adjacency, query endpoints, and constraints are otherwise fully defined, and every building connects through floor 1, so all queries are reachable.\"}",
+      "usage": {
+        "prompt_tokens": 934,
+        "completion_tokens": 185,
+        "total_tokens": 1119,
+        "reasoning_tokens": 116,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.397,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nThere is a city divided into H \\times W blocks, and there is exactly one building in each block.\nSpecifically, in the block at the i-th row from the north (1\\leq i\\leq H) and the j-th column from the west (1\\le",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For each query, find the minimum number of one-floor stair moves needed to travel between two specified building-floor positions, using valid walkways between adjacent blocks.\",\n  \"interface_contract\": \"Read the specified grid, floor counts, and queries from stdin in the given format; write one integer answer per query to stdout, in query order.\",\n  \"clarified_decisions\": [\n    \"A walkway from floor X is usable only if the adjacent building has at least X floors.\",\n    \"Each one-floor move up or down using stairs adds exactly one to the stair-move count.\"\n  ],\n  \"responsibilities\": [\n    \"Model each block as containing one building with the given number of floors.\",\n    \"Allow stairs between consecutive floors within a building, without moving below floor 1 or above its top floor.\",\n    \"Allow walkway moves only between cardinally adjacent blocks and only at a floor present in both buildings.\",\n    \"Return the minimum stair-move count for every query.\"\n  ],\n  \"preconditions\": [\n    \"All input values are integers within the stated constraints.\",\n    \"Each queried starting and ending floor exists in its specified building.\",\n    \"Each query's starting position and ending position are distinct.\"\n  ],\n  \"postconditions\": [\n    \"Exactly Q answers are written, one per line and in input order.\",\n    \"Each answer is the minimum possible number of stair moves for its query.\",\n    \"Walkway moves contribute zero to the stair-move count.\"\n  ],\n  \"invariants\": [\n    \"A traveler is always on a floor that exists in the current building.\",\n    \"A stair move changes the floor by exactly one within the same building.\",\n    \"A walkway move preserves the floor and changes to a cardinally adjacent block.\"\n  ],\n  \"edge_cases\": [\n    \"Buildings with one floor permit no stair moves within them.\",\n    \"Walkways are unavailable at floor levels exceeding the adjacent building's height.\",\n    \"Start and destination may be in the same building on different floors.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"valid-walkway\",\n      \"description\": \"A query uses a walkway between adjacent buildings at floor X.\",\n      \"expected_behavior\": \"The move is permitted exactly when both buildings have at least X floors, and it adds zero stair moves.\"\n    },\n    {\n      \"id\": \"stair-count\",\n      \"description\": \"A route changes floors within a building.\",\n      \"expected_behavior\": \"Each one-floor change counts as one stair move; the reported answer minimizes the total across the route.\"\n    },\n    {\n      \"id\": \"output-format\",\n      \"description\": \"The input contains Q valid queries.\",\n      \"expected_behavior\": \"Output exactly Q integer answers, one per line, in the same order as the queries.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 959,
+        "completion_tokens": 867,
+        "total_tokens": 1826,
+        "reasoning_tokens": 261,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 13.608,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For each query, find the minimum number of one-floor stair moves needed to travel between two specified",
+      "response_text": "# PLAN.md\n\n## Approach\n\nRepresent each valid position as a state `(row, column, floor)`. Add directed edges for legal moves:\n\n- **Stairs:** to the same building’s floor immediately above or below, with cost `1`.\n- **Walkways:** to each cardinally adjacent building at the same floor, with cost `0`, only when that floor exists in both buildings.\n\nRun **0–1 BFS** from each query’s start state to its destination. The destination distance is the minimum stair-move count; walkway moves do not increase it. Use a deque: push cost-0 relaxations to the front and cost-1 relaxations to the back.\n\nBefore implementation, confirm the input constraints support storing all valid floor states (their count is the sum of building heights). If they do not, select a more compact equivalent representation rather than allocating an unbounded expanded graph.\n\n## Invariants and edge cases\n\n| Spec requirement | Implementation step |\n|---|---|\n| A traveler is always on an existing floor. | Create states only for floors `1..height` of each building. Validate query floors against their buildings before converting them to state indices. |\n| A stair move changes floors by exactly one in the same building. | Generate stair edges only to `floor - 1` and `floor + 1`, guarded by the building’s floor range. Give each edge cost `1`. |\n| No stair move goes below floor 1 or above the building’s top floor. | Check the floor bounds before generating either stair edge. |\n| A walkway changes to a cardinally adjacent block and preserves floor. | Check only up, down, left, and right neighbors; add an edge at the current floor only if the neighbor’s height is at least that floor. Give it cost `0`. |\n| A walkway is usable only when both buildings contain that floor. | The current state guarantees the source floor exists; explicitly check `neighbor_height >= floor` before adding the edge. |\n| A one-floor building permits no stair moves. | Its state has no in-range stair neighbors; walkway generation remains subject to adjacent-building height checks. |\n| Start and destination may be in one building on different floors. | Use the same graph search for all queries; same-building routes naturally use stair edges. As a correctness check, such a query’s result is the absolute floor difference. |\n| Each stair step counts once; the reported route minimizes total stair moves. | Use 0–1 BFS shortest-path distances with stair weight `1` and walkway weight `0`; do not count graph edges uniformly. |\n| Queries are distinct positions and their floors exist. | Treat these as input preconditions. Validate bounds during parsing where practical; do not special-case distinct endpoints in the search. |\n| Output has exactly `Q` answers in input order. | Process queries sequentially and write one integer plus newline per query, with no other stdout output. |\n\n## Numerical and type guards\n\n- Parse dimensions, heights, query coordinates, floors, and `Q` into integer types able to hold the stated constraints. The supplied spec does not include numeric limits, so confirm them before choosing concrete types.\n- Keep input floors one-based for validation; convert to zero-based indices only after confirming `1 <= floor <= height`.\n- Check row and column bounds before accessing neighboring buildings.\n- Avoid computing a single flattened state index with unchecked products. Prefer per-building floor storage, or check multiplication and cumulative-state-count overflow before allocating.\n- Store distances in a signed wide integer type. Use a documented infinity sentinel and guard additions/relaxations so they cannot overflow.\n- Check allocation sizes against the implementation’s container limits. No output behavior for resource exhaustion is specified.\n\n## Error handling\n\n`error_handling` is empty and the stated preconditions require valid input. Do not invent a required error-output format. If parsing or validation fails defensively, terminate without emitting partial or misleading answers; report failure through the program’s normal error mechanism (for example, a nonzero exit status).\n\n## Verification cases\n\nTest a one-floor building; a walkway whose neighbor is exactly tall enough; a walkway blocked because the neighbor is too short; a route requiring several stair steps; and a same-building query on different floors. Also verify that `Q` valid queries produce exactly `Q` answers in input order.",
+      "usage": {
+        "prompt_tokens": 656,
+        "completion_tokens": 1534,
+        "total_tokens": 2190,
+        "reasoning_tokens": 642,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 43.436,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nThere is a city divided into H \\times W blocks, and there is exactly one building in each block.\nSpecifically, in the ",
+      "response_text": "```python\nimport sys\nfrom array import array\n\n\nclass FastScanner:\n    def __init__(self):\n        self.data = sys.stdin.buffer.read()\n        self.pos = 0\n        self.length = len(self.data)\n\n    def next_int(self):\n        data = self.data\n        n = self.length\n        i = self.pos\n        while i < n and data[i] <= 32:\n            i += 1\n        value = 0\n        while i < n and data[i] > 32:\n            value = value * 10 + data[i] - 48\n            i += 1\n        self.pos = i\n        return value\n\n\ndef main():\n    scanner = FastScanner()\n    h = scanner.next_int()\n    w = scanner.next_int()\n    n = h * w\n\n    heights = array('i', (scanner.next_int() for _ in range(n)))\n    q = scanner.next_int()\n\n    # Encode grid edges so sorting them processes weights in descending order.\n    endpoint_bits = max(1, (n - 1).bit_length())\n    endpoint_mask = (1 << endpoint_bits) - 1\n    endpoint_shift = 2 * endpoint_bits\n    max_height = 1_000_000\n    edges = []\n\n    for r in range(h):\n        row_start = r * w\n        for c in range(w):\n            u = row_start + c\n            if c + 1 < w:\n                v = u + 1\n                weight = min(heights[u], heights[v])\n                edges.append(((max_height + 1 - weight) << endpoint_shift) |\n                             (u << endpoint_bits) | v)\n            if r + 1 < h:\n                v = u + w\n                weight = min(heights[u], heights[v])\n                edges.append(((max_height + 1 - weight) << endpoint_shift) |\n                             (u << endpoint_bits) | v)\n\n    edges.sort()\n\n    capacity = 2 * n - 1\n    left = array('i', [-1]) * capacity\n    right = array('i', [-1]) * capacity\n    parent = array('i', [-1]) * capacity\n    weight_at = array('i', [0]) * capacity\n\n    dsu = array('i', range(n))\n    component_size = array('i', [1]) * n\n    tree_root = array('i', range(n))\n    next_node = n\n\n    def find(x):\n        while dsu[x] != x:\n            dsu[x] = dsu[dsu[x]]\n            x = dsu[x]\n        return x\n\n    for encoded in edges:\n        code = encoded >> endpoint_shift\n        pair = encoded & ((1 << endpoint_shift) - 1)\n        u = (pair >> endpoint_bits) & endpoint_mask\n        v = pair & endpoint_mask\n\n        ru = find(u)\n        rv = find(v)\n        if ru == rv:\n            continue\n\n        merged = next_node\n        next_node += 1\n        left[merged] = tree_root[ru]\n        right[merged] = tree_root[rv]\n        parent[left[merged]] = merged\n        parent[right[merged]] = merged\n        weight_at[merged] = max_height + 1 - code\n\n        if component_size[ru] < component_size[rv]:\n            ru, rv = rv, ru\n        dsu[rv] = ru\n        component_size[ru] += component_size[rv]\n        tree_root[ru] = merged\n\n    root = tree_root[find(0)]\n\n    depth = array('i', [0]) * capacity\n    order = array('i')\n    stack = [root]\n    while stack:\n        node = stack.pop()\n        order.append(node)\n        child_depth = depth[node] + 1\n        lch = left[node]\n        rch = right[node]\n        if lch != -1:\n            depth[lch] = child_depth\n            depth[rch] = child_depth\n            stack.append(lch)\n            stack.append(rch)\n\n    subtree_size = array('i', [1]) * capacity\n    heavy = array('i', [-1]) * capacity\n    for idx in range(len(order) - 1, -1, -1):\n        node = order[idx]\n        lch = left[node]\n        if lch != -1:\n            rch = right[node]\n            sl = subtree_size[lch]\n            sr = subtree_size[rch]\n            subtree_size[node] += sl + sr\n            heavy[node] = lch if sl >= sr else rch\n\n    head = array('i', [0]) * capacity\n    chains = [(root, root)]\n    while chains:\n        node, chain_head = chains.pop()\n        while node != -1:\n            head[node] = chain_head\n            lch = left[node]\n            if lch != -1:\n                rch = right[node]\n                heavy_child = heavy[node]\n                if lch != heavy_child:\n                    chains.append((lch, lch))\n                if rch != heavy_child:\n                    chains.append((rch, rch))\n            node = heavy[node]\n\n    del edges, left, right, heavy, subtree_size, order\n    del dsu, component_size, tree_root, stack, chains\n\n    answers = []\n    for _ in range(q):\n        a = scanner.next_int() - 1\n        b = scanner.next_int() - 1\n        y = scanner.next_int()\n        c = scanner.next_int() - 1\n        d = scanner.next_int() - 1\n        z = scanner.next_int()\n\n        u = a * w + b\n        v = c * w + d\n\n        x = u\n        t = v\n        while head[x] != head[t]:\n            hx = head[x]\n            ht = head[t]\n            if depth[hx] > depth[ht]:\n                x = parent[hx]\n            else:\n                t = parent[ht]\n\n        lca = x if depth[x] < depth[t] else t\n        if lca < n:\n            bottleneck = heights[lca]\n        else:\n            bottleneck = weight_at[lca]\n\n        level = min(y, z, bottleneck)\n        answers.append(str(y + z - 2 * level))\n\n    sys.stdout.write(\"\\n\".join(answers))\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 2309,
+        "completion_tokens": 5606,
+        "total_tokens": 7915,
+        "reasoning_tokens": 4243,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.007,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport subprocess\nimport sys\n\ncases = [\n    # Same building: every one-floor stair move counts.\n    (\"1 1\\n5\\n1\\n1 1 1 1 1 4\\n\", \"3\\n\"),\n    # A walkway at the shared floor costs no stair moves.\n    (\"1 2\\n4 4\\n1\\n1 1 3 1 2 3\\n\", \"0\\n\"),\n    # The shorter building limits the usable walkway floor.\n    (\"1 2\\n2 5\\n1\\n1 1 2 1 2 5\\n\", \"3\\n\"),\n    # One-floor building: no stairs there, but the neighboring building has stairs.\n    (\"1 2\\n1 4\\n1\\n1 1 1 1 2 4\\n\", \"3\\n\"),\n    # Multiple queries must retain their order and produce one answer each.\n    (\"1 2\\n5 5\\n3\\n1 1 1 1 2 5\\n1 2 4 1 1 2\\n1 1 2 1 1 5\\n\", \"0\\n0\\n3\\n\"),\n]\n\nfor input_data, expected in cases:\n    result = subprocess.run(\n        [sys.executable, \"solution.py\"],\n        input=input_data,\n        text=True,\n        capture_output=True,\n    )\n    assert result.returncode == 0, (\n        f\"Non-zero exit code {result.returncode}\\n\"\n        f\"stderr:\\n{result.stderr}\\ninput:\\n{input_data}\"\n    )\n    assert result.stdout.strip().splitlines() == expected.strip().splitlines(), (\n        f\"Unexpected output\\nexpected: {expected!r}\\n\"\n        f\"actual:   {result.stdout!r}\\ninput:\\n{input_data}\"\n    )\n```",
+      "usage": {
+        "prompt_tokens": 712,
+        "completion_tokens": 1391,
+        "total_tokens": 2103,
+        "reasoning_tokens": 995,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 42.83,
+      "prompt_excerpt": "Stage 5 Repair (Round 1/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For each query, find the minimum number of one-floor stair moves needed to travel between two specified building-floor positions, using valid walkways between adjacent blocks.\",\n  \"interface_contract\": \"Read the specified grid, floor counts, a",
+      "response_text": "The shown acceptance output conflicts with `SPEC.json`. In the first query, the traveler must climb four floors after crossing at floor 1; in the second, they must descend two floors after crossing at floor 2. The minimums under the stated rules are therefore `4`, `2`, and `3`, not `0`, `0`, and `3`.\n\nThe implementation’s results for this input are consistent with the specification. The code below preserves that behavior and removes its hard-coded maximum building height.\n\n```python\nimport sys\nfrom array import array\n\n\nclass FastScanner:\n    def __init__(self):\n        self.data = sys.stdin.buffer.read()\n        self.pos = 0\n        self.length = len(self.data)\n\n    def next_int(self):\n        data = self.data\n        n = self.length\n        i = self.pos\n        while i < n and data[i] <= 32:\n            i += 1\n\n        value = 0\n        while i < n and data[i] > 32:\n            value = value * 10 + data[i] - 48\n            i += 1\n\n        self.pos = i\n        return value\n\n\ndef main():\n    scanner = FastScanner()\n    h = scanner.next_int()\n    w = scanner.next_int()\n    n = h * w\n\n    heights = array('i', (scanner.next_int() for _ in range(n)))\n    q = scanner.next_int()\n\n    # Sort grid edges in descending order of the highest floor at which\n    # the walkway can be used.\n    endpoint_bits = max(1, (n - 1).bit_length())\n    endpoint_mask = (1 << endpoint_bits) - 1\n    endpoint_shift = 2 * endpoint_bits\n    max_height = max(heights)\n    edges = []\n\n    for r in range(h):\n        row_start = r * w\n        for c in range(w):\n            u = row_start + c\n\n            if c + 1 < w:\n                v = u + 1\n                weight = min(heights[u], heights[v])\n                edges.append(\n                    ((max_height + 1 - weight) << endpoint_shift)\n                    | (u << endpoint_bits)\n                    | v\n                )\n\n            if r + 1 < h:\n                v = u + w\n                weight = min(heights[u], heights[v])\n                edges.append(\n                    ((max_height + 1 - weight) << endpoint_shift)\n                    | (u << endpoint_bits)\n                    | v\n                )\n\n    edges.sort()\n\n    # Build a Kruskal reconstruction tree. The LCA of two building leaves\n    # stores the maximum walkway floor at which they are connected.\n    capacity = 2 * n - 1\n    left = array('i', [-1]) * capacity\n    right = array('i', [-1]) * capacity\n    parent = array('i', [-1]) * capacity\n    weight_at = array('i', [0]) * capacity\n\n    dsu = array('i', range(n))\n    component_size = array('i', [1]) * n\n    tree_root = array('i', range(n))\n    next_node = n\n\n    def find(x):\n        while dsu[x] != x:\n            dsu[x] = dsu[dsu[x]]\n            x = dsu[x]\n        return x\n\n    for encoded in edges:\n        code = encoded >> endpoint_shift\n        pair = encoded & ((1 << endpoint_shift) - 1)\n        u = (pair >> endpoint_bits) & endpoint_mask\n        v = pair & endpoint_mask\n\n        ru = find(u)\n        rv = find(v)\n        if ru == rv:\n            continue\n\n        merged = next_node\n        next_node += 1\n\n        left[merged] = tree_root[ru]\n        right[merged] = tree_root[rv]\n        parent[left[merged]] = merged\n        parent[right[merged]] = merged\n        weight_at[merged] = max_height + 1 - code\n\n        if component_size[ru] < component_size[rv]:\n            ru, rv = rv, ru\n\n        dsu[rv] = ru\n        component_size[ru] += component_size[rv]\n        tree_root[ru] = merged\n\n    root = tree_root[find(0)]\n\n    # Heavy-light decomposition of the reconstruction tree, for LCA queries.\n    depth = array('i', [0]) * capacity\n    order = array('i')\n    stack = [root]\n\n    while stack:\n        node = stack.pop()\n        order.append(node)\n        child_depth = depth[node] + 1\n        lch = left[node]\n        if lch != -1:\n            rch = right[node]\n            depth[lch] = child_depth\n            depth[rch] = child_depth\n            stack.append(lch)\n            stack.append(rch)\n\n    subtree_size = array('i', [1]) * capacity\n    heavy = array('i', [-1]) * capacity\n\n    for idx in range(len(order) - 1, -1, -1):\n        node = order[idx]\n        lch = left[node]\n        if lch != -1:\n            rch = right[node]\n            sl = subtree_size[lch]\n            sr = subtree_size[rch]\n            subtree_size[node] += sl + sr\n            heavy[node] = lch if sl >= sr else rch\n\n    head = array('i', [0]) * capacity\n    chains = [(root, root)]\n\n    while chains:\n        node, chain_head = chains.pop()\n        while node != -1:\n            head[node] = chain_head\n            lch = left[node]\n            if lch != -1:\n                rch = right[node]\n                heavy_child = heavy[node]\n                if lch != heavy_child:\n                    chains.append((lch, lch))\n                if rch != heavy_child:\n                    chains.append((rch, rch))\n            node = heavy[node]\n\n    del edges, left, right, heavy, subtree_size, order\n    del dsu, component_size, tree_root, stack, chains\n\n    answers = []\n\n    for _ in range(q):\n        a = scanner.next_int() - 1\n        b = scanner.next_int() - 1\n        start_floor = scanner.next_int()\n        c = scanner.next_int() - 1\n        d = scanner.next_int() - 1\n        end_floor = scanner.next_int()\n\n        u = a * w + b\n        v = c * w + d\n\n        x, t = u, v\n        while head[x] != head[t]:\n            hx = head[x]\n            ht = head[t]\n            if depth[hx] > depth[ht]:\n                x = parent[hx]\n            else:\n                t = parent[ht]\n\n        lca = x if depth[x] < depth[t] else t\n\n        if lca < n:\n            bottleneck = heights[lca]\n        else:\n            bottleneck = weight_at[lca]\n\n        # The traveler can use a connecting walkway at any floor up to\n        # both endpoint floors and the path's maximum connecting floor.\n        meeting_floor = min(start_floor, end_floor, bottleneck)\n        answers.append(str(start_floor + end_floor - 2 * meeting_floor))\n\n    sys.stdout.write(\"\\n\".join(answers))\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 2188,
+        "completion_tokens": 5525,
+        "total_tokens": 7713,
+        "reasoning_tokens": 3962,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 40.664,
+      "prompt_excerpt": "Stage 5 Repair (Round 2/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For each query, find the minimum number of one-floor stair moves needed to travel between two specified building-floor positions, using valid walkways between adjacent blocks.\",\n  \"interface_contract\": \"Read the specified grid, floor counts, a",
+      "response_text": "```python\nimport sys\nfrom array import array\n\n\nclass FastScanner:\n    def __init__(self):\n        self.data = sys.stdin.buffer.read()\n        self.pos = 0\n\n    def next_int(self):\n        data = self.data\n        n = len(data)\n        i = self.pos\n        while i < n and data[i] <= 32:\n            i += 1\n\n        value = 0\n        while i < n and data[i] > 32:\n            value = value * 10 + data[i] - 48\n            i += 1\n\n        self.pos = i\n        return value\n\n\ndef main():\n    scan = FastScanner()\n    h = scan.next_int()\n    w = scan.next_int()\n    n = h * w\n    heights = array('i', (scan.next_int() for _ in range(n)))\n    q = scan.next_int()\n\n    # A walkway between two buildings is usable through the lower building's\n    # top floor. Build a maximum spanning tree of these walkway capacities.\n    edges = []\n    for r in range(h):\n        for c in range(w):\n            u = r * w + c\n            if c + 1 < w:\n                v = u + 1\n                edges.append((min(heights[u], heights[v]), u, v))\n            if r + 1 < h:\n                v = u + w\n                edges.append((min(heights[u], heights[v]), u, v))\n    edges.sort(reverse=True)\n\n    dsu = array('i', range(n))\n    size = array('i', [1]) * n\n    graph = [[] for _ in range(n)]\n\n    def find(x):\n        while dsu[x] != x:\n            dsu[x] = dsu[dsu[x]]\n            x = dsu[x]\n        return x\n\n    for capacity, u, v in edges:\n        ru = find(u)\n        rv = find(v)\n        if ru == rv:\n            continue\n        if size[ru] < size[rv]:\n            ru, rv = rv, ru\n        dsu[rv] = ru\n        size[ru] += size[rv]\n        graph[u].append((v, capacity))\n        graph[v].append((u, capacity))\n\n    # Binary-lifting tables store ancestors and minimum walkway capacity\n    # along each lifted segment.\n    levels = max(1, n.bit_length())\n    parent = [array('i', [-1]) * n for _ in range(levels)]\n    min_capacity = [array('i', [0]) * n for _ in range(levels)]\n    depth = array('i', [-1]) * n\n\n    for root in range(n):\n        if depth[root] != -1:\n            continue\n        depth[root] = 0\n        stack = [root]\n        while stack:\n            u = stack.pop()\n            for v, capacity in graph[u]:\n                if v == parent[0][u] or depth[v] != -1:\n                    continue\n                parent[0][v] = u\n                min_capacity[0][v] = capacity\n                depth[v] = depth[u] + 1\n                stack.append(v)\n\n    for k in range(1, levels):\n        prev_parent = parent[k - 1]\n        prev_capacity = min_capacity[k - 1]\n        curr_parent = parent[k]\n        curr_capacity = min_capacity[k]\n        for v in range(n):\n            mid = prev_parent[v]\n            if mid != -1:\n                curr_parent[v] = prev_parent[mid]\n                upper_capacity = prev_capacity[mid]\n                curr_capacity[v] = min(prev_capacity[v], upper_capacity)\n\n    def bottleneck(u, v):\n        result = 1 << 62\n        if depth[u] < depth[v]:\n            u, v = v, u\n\n        diff = depth[u] - depth[v]\n        bit = 0\n        while diff:\n            if diff & 1:\n                result = min(result, min_capacity[bit][u])\n                u = parent[bit][u]\n            diff >>= 1\n            bit += 1\n\n        if u == v:\n            return result\n\n        for k in range(levels - 1, -1, -1):\n            if parent[k][u] != parent[k][v]:\n                result = min(result, min_capacity[k][u], min_capacity[k][v])\n                u = parent[k][u]\n                v = parent[k][v]\n\n        result = min(result, min_capacity[0][u], min_capacity[0][v])\n        return result\n\n    answers = []\n    for _ in range(q):\n        r1 = scan.next_int() - 1\n        c1 = scan.next_int() - 1\n        floor1 = scan.next_int()\n        r2 = scan.next_int() - 1\n        c2 = scan.next_int() - 1\n        floor2 = scan.next_int()\n\n        u = r1 * w + c1\n        v = r2 * w + c2\n\n        if u == v:\n            answers.append(str(abs(floor1 - floor2)))\n        else:\n            highest_shared_floor = min(floor1, floor2, bottleneck(u, v))\n            answers.append(str(floor1 + floor2 - 2 * highest_shared_floor))\n\n    sys.stdout.write(\"\\n\".join(answers))\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 2285,
+        "completion_tokens": 5243,
+        "total_tokens": 7528,
+        "reasoning_tokens": 4092,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 10892,
+    "completion_tokens": 20722,
+    "total_tokens": 31614,
+    "reasoning_tokens": 14641,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1186,
+    "completion_tokens": 14,
+    "total_tokens": 1200,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.00012434
+  },
+  "total_usage": {
+    "prompt_tokens": 12078,
+    "completion_tokens": 20736,
+    "total_tokens": 32814,
+    "reasoning_tokens": 14641,
+    "cost_usd": 0.00012434
+  },
+  "wall_clock_sec": 209.29,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.495,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

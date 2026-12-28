@@ -1,0 +1,288 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_3",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/3",
+  "ambiguity_type": "syntactic",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "The spec says each list has 1 to 10 integers from 0 to 100. Are both bounds inclusive, with the list length drawn uniformly from {1..10} and each integer drawn uniformly from {0..100}, and should each key's list length be chosen independently?",
+      "answer": "The specification gives the ranges: each list has 1 to 10 integers, and the integers range from 0 to 100. It does not specify the sampling distribution (uniform or otherwise) or whether each key's list length is chosen independently."
+    },
+    {
+      "question": "How should the function handle duplicate letters in LETTERS (e.g., ['A', 'A']), since dictionary keys must be unique? Should the duplicate be ignored, overwritten, or should the input be rejected?",
+      "answer": "The specification does not address duplicate letters in LETTERS."
+    },
+    {
+      "question": "What should happen for an empty LETTERS list, or for non-letter or non-string items? Should the function return an empty dict, raise an error, or accept any hashable key? Also, should the random generation be seedable for reproducible results?",
+      "answer": "The specification does not address empty input, non-letter or non-string items, or seeding for reproducible results."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Implement task_func(LETTERS) that builds a dictionary mapping each key in LETTERS to the arithmetic mean of a randomly generated list of integers, and returns that dictionary of means.",
+    "interface_contract": "def task_func(LETTERS) -> dict; LETTERS is an input sequence of keys; the return value maps each key to a float mean of its generated integer list. Required imports: random, numpy as np. No default parameters.",
+    "clarified_decisions": [
+      "List length is 1 to 10 integers; the sampling distribution and whether each key's length is drawn independently are unspecified, so tests must not assume a particular distribution.",
+      "Integer values range over 0 to 100 inclusive; the sampling distribution is unspecified.",
+      "Handling of duplicate letters in LETTERS is unspecified; tests must not assert a particular duplicate policy.",
+      "Behavior for empty LETTERS, non-letter items, and non-string items is unspecified; tests must not assert a particular outcome for these inputs.",
+      "Seeding for reproducibility is unspecified; results are not required to be deterministic."
+    ],
+    "responsibilities": [
+      "For each key in LETTERS, generate a random list of 1 to 10 integers in the range 0 to 100.",
+      "Compute the arithmetic mean of each generated list.",
+      "Return a dictionary mapping each key to its computed mean."
+    ],
+    "preconditions": [
+      "LETTERS is an iterable of hashable keys intended to be single letters (for example, ['a', 'b']).",
+      "The random and numpy modules are available for import."
+    ],
+    "postconditions": [
+      "The return value is a dict.",
+      "Every distinct key from LETTERS appears as a key in the returned dict.",
+      "Each value is a numeric mean of a list of integers in the range 0 to 100 with length between 1 and 10."
+    ],
+    "invariants": [
+      "Each generated integer lies within 0 to 100 inclusive.",
+      "Each generated list contains between 1 and 10 integers inclusive.",
+      "Each mean lies within 0 to 100 inclusive."
+    ],
+    "edge_cases": [
+      "Empty LETTERS: outcome unspecified; tests must not assert a specific result.",
+      "Duplicate letters in LETTERS: outcome unspecified; tests must not assert a specific result.",
+      "Non-letter or non-string items in LETTERS: outcome unspecified; tests must not assert a specific result.",
+      "Single-letter input: returns a dict with exactly one entry whose value is a mean within 0 to 100."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC-1",
+        "description": "Return type for a valid letter list.",
+        "expected_behavior": "task_func(['a', 'b', 'c']) returns an object of type dict."
+      },
+      {
+        "id": "AC-2",
+        "description": "Keys match the input letters.",
+        "expected_behavior": "The set of keys in the returned dict equals the set of input letters."
+      },
+      {
+        "id": "AC-3",
+        "description": "Values are valid means.",
+        "expected_behavior": "Each value is a number between 0 and 100 inclusive."
+      },
+      {
+        "id": "AC-4",
+        "description": "Generated lists respect length and value bounds.",
+        "expected_behavior": "Across repeated calls, the internally generated lists have lengths from 1 to 10 and integer values from 0 to 100, so their means fall within 0 to 100."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md: `task_func(LETTERS)`\n\n## 1. Scope\n\nImplement `task_func(LETTERS) -> dict` in a single module. For each key in `LETTERS`, generate a random integer list and store the arithmetic mean of that list. No default parameters, no seeding, no error-handling layer (SPEC `error_handling` is empty).\n\n## 2. Module Layout\n\n```\ntask_func.py\n  imports: random, numpy as np\n  _sample_values() -> list[int]      # helper: one random list\n  task_func(LETTERS) -> dict         # public entry point\ntests/test_task_func.py\n```\n\n## 3. Implementation Steps\n\n**Step 1: Helper `_sample_values()`**\n- Draw `n = random.randint(1, 10)` (inclusive on both ends).\n- Return `[random.randint(0, 100) for _ in range(n)]`.\n- Length is drawn independently on every call, which the SPEC permits.\n- Calls only the module-level `random` functions, so tests can spy on them (see AC-4).\n\n**Step 2: Public function `task_func(LETTERS)`**\n- Initialize `result = {}`.\n- Iterate `for key in LETTERS:`. Generate `values = _sample_values()`, then set `result[key] = float(np.mean(values))`.\n- Return `result`.\n- Natural Python semantics apply: an empty input returns `{}`, and a duplicate key is overwritten by its later draw. The SPEC leaves both unspecified, so no code enforces a policy.\n\n**Step 3: Type normalization**\n- Wrap `np.mean` output in `float(...)` so every value is a builtin `float`, not `np.float64`. This keeps return types uniform and JSON-friendly.\n\n**Step 4: No additional validation**\n- Do not add `try/except`, type checks, or input coercion. Non-iterable `LETTERS` raises `TypeError` and unhashable items raise `TypeError` from the dict assignment. These propagate because the SPEC defines no error contract.\n\n## 4. Numerical and Type Boundary Guards\n\n| Boundary | Guard / Rationale |\n|---|---|\n| Length bounds 1 and 10 | `randint(1, 10)` is inclusive. Empty lists are impossible, so `np.mean` never divides by zero. |\n| Value bounds 0 and 100 | `randint(0, 100)` is inclusive. |\n| Mean range [0, 100] | The sum is an exact integer ≤ 100·n. Dividing by n under IEEE-754 rounds to a value ≤ 100.0, and the mean is ≥ 0. No clamping is needed, so none is added (clamping would hide bugs). |\n| Numeric type | Output is `float`, not `np.float64` or `int`. |\n| Key type | Keys are stored as given. No conversion, so hashability is the caller's responsibility. |\n| Internal invariant checks | Optional `assert` statements in `_sample_values` (length in [1, 10], values in [0, 100]). These are developer checks, not an error contract. They must not be the only enforcement. |\n\n## 5. Traceability Matrix\n\n| SPEC item | Type | Implementation step | Verification |\n|---|---|---|---|\n| AC-1 return type | AC | Step 2 returns `dict` | `isinstance(task_func(['a','b','c']), dict)` |\n| AC-2 keys match letters | AC / postcondition | Step 2 inserts every key | `set(result) == set(['a','b','c'])` |\n| AC-3 values in [0, 100] | AC / postcondition | Step 1 bounds + Step 3 float | Each value satisfies `0 <= v <= 100` and is `float` |\n| AC-4 list length and value bounds | AC / invariants 1–3 | Step 1 `randint(1,10)`, `randint(0,100)` | Spy on `random.randint` across many calls: lengths and values stay in range |\n| Invariant: integers in [0, 100] | invariant | Step 1 | Spy test (above) plus optional internal `assert` |\n| Invariant: list length in [1, 10] | invariant | Step 1 | Spy test: record `n` from the first `randint` call |\n| Invariant: mean in [0, 100] | invariant | Section 4 | Many repeated calls with a fixed seed; check bounds |\n| Postcondition: dict result | postcondition | Step 2 | Type check |\n| Postcondition: every key present | postcondition | Step 2 | Set equality |\n| Postcondition: numeric values | postcondition | Step 3 | `isinstance(v, float)` |\n| Edge: single letter | edge case | Step 2 | `len(result) == 1`, value in [0, 100] |\n| Edge: empty `LETTERS` | edge (unspecified) | Natural `{}` | Not asserted (per SPEC) |\n| Edge: duplicate letters | edge (unspecified) | Last-write-wins by dict semantics | Not asserted (per SPEC) |\n| Edge: non-letter / non-string items | edge (unspecified) | No validation | Not asserted (per SPEC) |\n| Error handling | none defined | Section 3, Step 4 | No error tests; exceptions from Python are not asserted |\n| Seeding | unspecified | None | Tests must not rely on determinism |\n| Distribution | unspecified | Uniform via `randint` (an implementation choice only) | Tests must not assert uniformity |\n\n## 6. Test Plan\n\n1. **Smoke:** `task_func(['a','b','c'])` returns a dict with exactly those keys and float values in [0, 100].\n2. **Single letter:** `task_func(['z'])` returns one entry.\n3. **Bounds (AC-4):** Wrap `random.randint` with a recorder (using `unittest.mock.patch` with `wraps=`). Run the function many times. Verify that every length draw is in [1, 10] and every value draw is in [0, 100]. Also verify that the mean of each generated list matches the stored value, which checks the helper-to-mean wiring.\n4. **Mean range:** Run 1,000+ iterations with varied inputs and check all values are in [0, 100].\n5. **Non-assertions:** Do not write tests for empty input, duplicates, or non-letter items beyond a smoke check that they do not hang.\n6. **Lint/type:** Confirm the module imports only `random` and `numpy`, and that `task_func` has no default parameters.\n\n## 7. Acceptance Checklist\n\n- [ ] `task_func(LETTERS)` has no default parameters.\n- [ ] `_sample_values` length is `randint(1, 10)`, and each value is `randint(0, 100)`.\n- [ ] Each mean is stored as a builtin `float`.\n- [ ] All four AC items pass.\n- [ ] No tests assert unspecified behavior (empty input, duplicates, non-letters, distribution, seeding).\n- [ ] No error handling is added beyond Python's natural exceptions.\n\n## 8. Risks and Notes\n\n- **Observability of AC-4:** The generated lists are not returned, so AC-4 can only be verified by spying on `random` or by refactoring the helper. The spy approach keeps the public signature unchanged.\n- **Non-determinism:** Output varies per call. Tests must use statistical bounds, not exact values.\n- **numpy dependency:** Required by the interface contract, so `np.mean` is used even though `sum/len` would work.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "----------------------------------------------------------------------\nRan 6 tests in 0.004s\n\nOK"
+    }
+  ],
+  "final_code": "import random\nimport numpy as np\n\ndef _sample_values():\n    n = random.randint(1, 10)\n    values = [random.randint(0, 100) for _ in range(n)]\n    assert 1 <= len(values) <= 10\n    assert all(0 <= v <= 100 for v in values)\n    return values\n\ndef task_func(LETTERS):\n    result = {}\n    for key in LETTERS:\n        values = _sample_values()\n        result[key] = float(np.mean(values))\n    return result",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.03,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nCreate a dictionary where keys are specified letters and values are lists of random integers then calculate the mean of these integers for each key and return a dictionary of these means.\nThe",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"The spec says each list has 1 to 10 integers from 0 to 100. Are both bounds inclusive, with the list length drawn uniformly from {1..10} and each integer drawn uniformly from {0..100}, and should each key's list length be chosen independently?\", \"How should the function handle duplicate letters in LETTERS (e.g., ['A', 'A']), since dictionary keys must be unique? Should the duplicate be ignored, overwritten, or should the input be rejected?\", \"What should happen for an empty LETTERS list, or for non-letter or non-string items? Should the function return an empty dict, raise an error, or accept any hashable key? Also, should the random generation be seedable for reproducible results?\"]}",
+      "usage": {
+        "prompt_tokens": 346,
+        "completion_tokens": 574,
+        "total_tokens": 920,
+        "reasoning_tokens": 326,
+        "cost_usd": 0.000318384
+      },
+      "structured_output": {
+        "questions": [
+          "The spec says each list has 1 to 10 integers from 0 to 100. Are both bounds inclusive, with the list length drawn uniformly from {1..10} and each integer drawn uniformly from {0..100}, and should each key's list length be chosen independently?",
+          "How should the function handle duplicate letters in LETTERS (e.g., ['A', 'A']), since dictionary keys must be unique? Should the duplicate be ignored, overwritten, or should the input be rejected?",
+          "What should happen for an empty LETTERS list, or for non-letter or non-string items? Should the function return an empty dict, raise an error, or accept any hashable key? Also, should the random generation be seedable for reproducible results?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 4.627,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"The spec says each list has 1 to 10 integers from 0 to 100. Are both bounds inclusive, with the list length drawn uniformly from {1..10} and each integer drawn uniformly from {0..100}, and should each key's list length be chosen independently?\", \"answer\": \"The specification gives the ranges: each list has 1 to 10 integers, and the integers range from 0 to 100. It does not specify the sampling distribution (uniform or otherwise) or whether each key's list length is chosen independently.\"}, {\"question\": \"How should the function handle duplicate letters in LETTERS (e.g., ['A', 'A']), since dictionary keys must be unique? Should the duplicate be ignored, overwritten, or should the input be rejected?\", \"answer\": \"The specification does not address duplicate letters in LETTERS.\"}, {\"question\": \"What should happen for an empty LETTERS list, or for non-letter or non-string items? Should the function return an empty dict, raise an error, or accept any hashable key? Also, should the random generation be seedable for reproducible results?\", \"answer\": \"The specification does not address empty input, non-letter or non-string items, or seeding for reproducible results.\"}]",
+      "usage": {
+        "prompt_tokens": 717,
+        "completion_tokens": 838,
+        "total_tokens": 1555,
+        "reasoning_tokens": 437,
+        "cost_usd": 0.000485793
+      },
+      "structured_output": [
+        {
+          "question": "The spec says each list has 1 to 10 integers from 0 to 100. Are both bounds inclusive, with the list length drawn uniformly from {1..10} and each integer drawn uniformly from {0..100}, and should each key's list length be chosen independently?",
+          "answer": "The specification gives the ranges: each list has 1 to 10 integers, and the integers range from 0 to 100. It does not specify the sampling distribution (uniform or otherwise) or whether each key's list length is chosen independently."
+        },
+        {
+          "question": "How should the function handle duplicate letters in LETTERS (e.g., ['A', 'A']), since dictionary keys must be unique? Should the duplicate be ignored, overwritten, or should the input be rejected?",
+          "answer": "The specification does not address duplicate letters in LETTERS."
+        },
+        {
+          "question": "What should happen for an empty LETTERS list, or for non-letter or non-string items? Should the function return an empty dict, raise an error, or accept any hashable key? Also, should the random generation be seedable for reproducible results?",
+          "answer": "The specification does not address empty input, non-letter or non-string items, or seeding for reproducible results."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.906,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nCreate a dictionary where keys are specified letters and values are lists of random integers then calculate the mean of these integers for each key and return a dictionary of these means.\nThe function should ou",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Implement task_func(LETTERS) that builds a dictionary mapping each key in LETTERS to the arithmetic mean of a randomly generated list of integers, and returns that dictionary of means.\",\n  \"interface_contract\": \"def task_func(LETTERS) -> dict; LETTERS is an input sequence of keys; the return value maps each key to a float mean of its generated integer list. Required imports: random, numpy as np. No default parameters.\",\n  \"clarified_decisions\": [\n    \"List length is 1 to 10 integers; the sampling distribution and whether each key's length is drawn independently are unspecified, so tests must not assume a particular distribution.\",\n    \"Integer values range over 0 to 100 inclusive; the sampling distribution is unspecified.\",\n    \"Handling of duplicate letters in LETTERS is unspecified; tests must not assert a particular duplicate policy.\",\n    \"Behavior for empty LETTERS, non-letter items, and non-string items is unspecified; tests must not assert a particular outcome for these inputs.\",\n    \"Seeding for reproducibility is unspecified; results are not required to be deterministic.\"\n  ],\n  \"responsibilities\": [\n    \"For each key in LETTERS, generate a random list of 1 to 10 integers in the range 0 to 100.\",\n    \"Compute the arithmetic mean of each generated list.\",\n    \"Return a dictionary mapping each key to its computed mean.\"\n  ],\n  \"preconditions\": [\n    \"LETTERS is an iterable of hashable keys intended to be single letters (for example, ['a', 'b']).\",\n    \"The random and numpy modules are available for import.\"\n  ],\n  \"postconditions\": [\n    \"The return value is a dict.\",\n    \"Every distinct key from LETTERS appears as a key in the returned dict.\",\n    \"Each value is a numeric mean of a list of integers in the range 0 to 100 with length between 1 and 10.\"\n  ],\n  \"invariants\": [\n    \"Each generated integer lies within 0 to 100 inclusive.\",\n    \"Each generated list contains between 1 and 10 integers inclusive.\",\n    \"Each mean lies within 0 to 100 inclusive.\"\n  ],\n  \"edge_cases\": [\n    \"Empty LETTERS: outcome unspecified; tests must not assert a specific result.\",\n    \"Duplicate letters in LETTERS: outcome unspecified; tests must not assert a specific result.\",\n    \"Non-letter or non-string items in LETTERS: outcome unspecified; tests must not assert a specific result.\",\n    \"Single-letter input: returns a dict with exactly one entry whose value is a mean within 0 to 100.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC-1\",\n      \"description\": \"Return type for a valid letter list.\",\n      \"expected_behavior\": \"task_func(['a', 'b', 'c']) returns an object of type dict.\"\n    },\n    {\n      \"id\": \"AC-2\",\n      \"description\": \"Keys match the input letters.\",\n      \"expected_behavior\": \"The set of keys in the returned dict equals the set of input letters.\"\n    },\n    {\n      \"id\": \"AC-3\",\n      \"description\": \"Values are valid means.\",\n      \"expected_behavior\": \"Each value is a number between 0 and 100 inclusive.\"\n    },\n    {\n      \"id\": \"AC-4\",\n      \"description\": \"Generated lists respect length and value bounds.\",\n      \"expected_behavior\": \"Across repeated calls, the internally generated lists have lengths from 1 to 10 and integer values from 0 to 100, so their means fall within 0 to 100.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 907,
+        "completion_tokens": 1827,
+        "total_tokens": 2734,
+        "reasoning_tokens": 598,
+        "cost_usd": 0.000994158
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 17.829,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Implement task_func(LETTERS) that builds a dictionary mapping each key in LETTERS to the arithmetic mea",
+      "response_text": "# PLAN.md: `task_func(LETTERS)`\n\n## 1. Scope\n\nImplement `task_func(LETTERS) -> dict` in a single module. For each key in `LETTERS`, generate a random integer list and store the arithmetic mean of that list. No default parameters, no seeding, no error-handling layer (SPEC `error_handling` is empty).\n\n## 2. Module Layout\n\n```\ntask_func.py\n  imports: random, numpy as np\n  _sample_values() -> list[int]      # helper: one random list\n  task_func(LETTERS) -> dict         # public entry point\ntests/test_task_func.py\n```\n\n## 3. Implementation Steps\n\n**Step 1: Helper `_sample_values()`**\n- Draw `n = random.randint(1, 10)` (inclusive on both ends).\n- Return `[random.randint(0, 100) for _ in range(n)]`.\n- Length is drawn independently on every call, which the SPEC permits.\n- Calls only the module-level `random` functions, so tests can spy on them (see AC-4).\n\n**Step 2: Public function `task_func(LETTERS)`**\n- Initialize `result = {}`.\n- Iterate `for key in LETTERS:`. Generate `values = _sample_values()`, then set `result[key] = float(np.mean(values))`.\n- Return `result`.\n- Natural Python semantics apply: an empty input returns `{}`, and a duplicate key is overwritten by its later draw. The SPEC leaves both unspecified, so no code enforces a policy.\n\n**Step 3: Type normalization**\n- Wrap `np.mean` output in `float(...)` so every value is a builtin `float`, not `np.float64`. This keeps return types uniform and JSON-friendly.\n\n**Step 4: No additional validation**\n- Do not add `try/except`, type checks, or input coercion. Non-iterable `LETTERS` raises `TypeError` and unhashable items raise `TypeError` from the dict assignment. These propagate because the SPEC defines no error contract.\n\n## 4. Numerical and Type Boundary Guards\n\n| Boundary | Guard / Rationale |\n|---|---|\n| Length bounds 1 and 10 | `randint(1, 10)` is inclusive. Empty lists are impossible, so `np.mean` never divides by zero. |\n| Value bounds 0 and 100 | `randint(0, 100)` is inclusive. |\n| Mean range [0, 100] | The sum is an exact integer ≤ 100·n. Dividing by n under IEEE-754 rounds to a value ≤ 100.0, and the mean is ≥ 0. No clamping is needed, so none is added (clamping would hide bugs). |\n| Numeric type | Output is `float`, not `np.float64` or `int`. |\n| Key type | Keys are stored as given. No conversion, so hashability is the caller's responsibility. |\n| Internal invariant checks | Optional `assert` statements in `_sample_values` (length in [1, 10], values in [0, 100]). These are developer checks, not an error contract. They must not be the only enforcement. |\n\n## 5. Traceability Matrix\n\n| SPEC item | Type | Implementation step | Verification |\n|---|---|---|---|\n| AC-1 return type | AC | Step 2 returns `dict` | `isinstance(task_func(['a','b','c']), dict)` |\n| AC-2 keys match letters | AC / postcondition | Step 2 inserts every key | `set(result) == set(['a','b','c'])` |\n| AC-3 values in [0, 100] | AC / postcondition | Step 1 bounds + Step 3 float | Each value satisfies `0 <= v <= 100` and is `float` |\n| AC-4 list length and value bounds | AC / invariants 1–3 | Step 1 `randint(1,10)`, `randint(0,100)` | Spy on `random.randint` across many calls: lengths and values stay in range |\n| Invariant: integers in [0, 100] | invariant | Step 1 | Spy test (above) plus optional internal `assert` |\n| Invariant: list length in [1, 10] | invariant | Step 1 | Spy test: record `n` from the first `randint` call |\n| Invariant: mean in [0, 100] | invariant | Section 4 | Many repeated calls with a fixed seed; check bounds |\n| Postcondition: dict result | postcondition | Step 2 | Type check |\n| Postcondition: every key present | postcondition | Step 2 | Set equality |\n| Postcondition: numeric values | postcondition | Step 3 | `isinstance(v, float)` |\n| Edge: single letter | edge case | Step 2 | `len(result) == 1`, value in [0, 100] |\n| Edge: empty `LETTERS` | edge (unspecified) | Natural `{}` | Not asserted (per SPEC) |\n| Edge: duplicate letters | edge (unspecified) | Last-write-wins by dict semantics | Not asserted (per SPEC) |\n| Edge: non-letter / non-string items | edge (unspecified) | No validation | Not asserted (per SPEC) |\n| Error handling | none defined | Section 3, Step 4 | No error tests; exceptions from Python are not asserted |\n| Seeding | unspecified | None | Tests must not rely on determinism |\n| Distribution | unspecified | Uniform via `randint` (an implementation choice only) | Tests must not assert uniformity |\n\n## 6. Test Plan\n\n1. **Smoke:** `task_func(['a','b','c'])` returns a dict with exactly those keys and float values in [0, 100].\n2. **Single letter:** `task_func(['z'])` returns one entry.\n3. **Bounds (AC-4):** Wrap `random.randint` with a recorder (using `unittest.mock.patch` with `wraps=`). Run the function many times. Verify that every length draw is in [1, 10] and every value draw is in [0, 100]. Also verify that the mean of each generated list matches the stored value, which checks the helper-to-mean wiring.\n4. **Mean range:** Run 1,000+ iterations with varied inputs and check all values are in [0, 100].\n5. **Non-assertions:** Do not write tests for empty input, duplicates, or non-letter items beyond a smoke check that they do not hang.\n6. **Lint/type:** Confirm the module imports only `random` and `numpy`, and that `task_func` has no default parameters.\n\n## 7. Acceptance Checklist\n\n- [ ] `task_func(LETTERS)` has no default parameters.\n- [ ] `_sample_values` length is `randint(1, 10)`, and each value is `randint(0, 100)`.\n- [ ] Each mean is stored as a builtin `float`.\n- [ ] All four AC items pass.\n- [ ] No tests assert unspecified behavior (empty input, duplicates, non-letters, distribution, seeding).\n- [ ] No error handling is added beyond Python's natural exceptions.\n\n## 8. Risks and Notes\n\n- **Observability of AC-4:** The generated lists are not returned, so AC-4 can only be verified by spying on `random` or by refactoring the helper. The spy approach keeps the public signature unchanged.\n- **Non-determinism:** Output varies per call. Tests must use statistical bounds, not exact values.\n- **numpy dependency:** Required by the interface contract, so `np.mean` is used even though `sum/len` would work.",
+      "usage": {
+        "prompt_tokens": 1336,
+        "completion_tokens": 3712,
+        "total_tokens": 5048,
+        "reasoning_tokens": 1207,
+        "cost_usd": 0.001969704
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 2.621,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport random\nimport numpy as np\ndef task_func(LETTERS):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... `",
+      "response_text": "```python\nimport random\nimport numpy as np\n\ndef _sample_values():\n    n = random.randint(1, 10)\n    values = [random.randint(0, 100) for _ in range(n)]\n    assert 1 <= len(values) <= 10\n    assert all(0 <= v <= 100 for v in values)\n    return values\n\ndef task_func(LETTERS):\n    result = {}\n    for key in LETTERS:\n        values = _sample_values()\n        result[key] = float(np.mean(values))\n    return result\n```",
+      "usage": {
+        "prompt_tokens": 4463,
+        "completion_tokens": 271,
+        "total_tokens": 4734,
+        "reasoning_tokens": 108,
+        "cost_usd": 0.000575982
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.308,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport math\nimport numbers\nimport unittest\n\n\nLOW, HIGH = 0, 100\nMIN_LEN, MAX_LEN = 1, 10\nEPS = 1e-9\n\n\ndef _is_valid_mean(v):\n    \"\"\"True if v is a mean of some integer list of length 1..10 with values in 0..100.\n\n    Such a mean equals s/k for integers k in [1, 10] and s in [0, 100*k],\n    so v*k must be (near) an integer s within that range for some k.\n    This checks the AC-4 invariant without mocking or inspecting internals.\n    \"\"\"\n    for k in range(MIN_LEN, MAX_LEN + 1):\n        scaled = v * k\n        s = round(scaled)\n        if abs(scaled - s) < 1e-6 and 0 <= s <= HIGH * k:\n            return True\n    return False\n\n\ndef _check_values(testcase, result, letters):\n    testcase.assertEqual(set(result.keys()), set(letters))\n    for key, v in result.items():\n        testcase.assertIsInstance(v, numbers.Real, f\"value for {key!r} is not numeric\")\n        testcase.assertNotIsInstance(v, bool, f\"value for {key!r} is bool\")\n        testcase.assertTrue(\n            LOW - EPS <= v <= HIGH + EPS,\n            f\"mean for {key!r} out of [0, 100]: {v}\",\n        )\n        testcase.assertTrue(\n            _is_valid_mean(float(v)),\n            f\"mean for {key!r} is not achievable by a list of 1..10 ints in 0..100: {v}\",\n        )\n\n\nclass TestTaskFuncSpec(unittest.TestCase):\n\n    def test_AC1_returns_dict(self):\n        result = task_func(['a', 'b', 'c'])\n        self.assertIsInstance(result, dict)\n\n    def test_AC2_keys_match_input_letters(self):\n        letters = ['a', 'b', 'c']\n        result = task_func(letters)\n        self.assertEqual(set(result.keys()), set(letters))\n\n    def test_AC3_values_are_numeric_means_in_range(self):\n        letters = ['a', 'b', 'c']\n        result = task_func(letters)\n        for v in result.values():\n            self.assertIsInstance(v, numbers.Real)\n            self.assertTrue(LOW - EPS <= v <= HIGH + EPS, f\"value {v} out of range\")\n\n    def test_AC4_generated_lists_respect_bounds_over_repeated_calls(self):\n        letters = ['a', 'b', 'c', 'd']\n        for _ in range(200):\n            result = task_func(letters)\n            _check_values(self, result, letters)\n\n    def test_edge_single_letter(self):\n        result = task_func(['z'])\n        self.assertIsInstance(result, dict)\n        self.assertEqual(len(result), 1)\n        self.assertIn('z', result)\n        v = result['z']\n        self.assertIsInstance(v, numbers.Real)\n        self.assertTrue(LOW - EPS <= v <= HIGH + EPS, f\"value {v} out of range\")\n        self.assertTrue(_is_valid_mean(float(v)))\n\n    def test_postcondition_every_distinct_letter_present(self):\n        letters = ['p', 'q', 'r', 's', 't', 'u', 'v']\n        result = task_func(letters)\n        for letter in letters:\n            self.assertIn(letter, result)\n\n\nif __name__ == \"__main__\" or True:\n    unittest.main(argv=[\"test_task_func_spec\"], exit=True, verbosity=0)\n```",
+      "usage": {
+        "prompt_tokens": 1421,
+        "completion_tokens": 2275,
+        "total_tokens": 3696,
+        "reasoning_tokens": 1070,
+        "cost_usd": 0.001266804
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 8473,
+    "completion_tokens": 8659,
+    "total_tokens": 17132,
+    "reasoning_tokens": 3309,
+    "cost_usd": 0.00512502
+  },
+  "oracle_usage": {
+    "prompt_tokens": 717,
+    "completion_tokens": 838,
+    "total_tokens": 1555,
+    "reasoning_tokens": 437,
+    "cost_usd": 0.00048579
+  },
+  "total_usage": {
+    "prompt_tokens": 9190,
+    "completion_tokens": 9497,
+    "total_tokens": 18687,
+    "reasoning_tokens": 3746,
+    "cost_usd": 0.00561081
+  },
+  "wall_clock_sec": 48.586,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 5,
+    "total_tests": 5,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.124,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": true
+      }
+    ]
+  }
+}
