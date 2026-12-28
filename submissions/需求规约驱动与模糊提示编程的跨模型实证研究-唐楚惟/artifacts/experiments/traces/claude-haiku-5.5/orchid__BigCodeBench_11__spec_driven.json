@@ -1,0 +1,287 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_11",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/11",
+  "ambiguity_type": "syntactic",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "The signature includes `max_value=100`, but the requirement never says how it is used. Should each random integer be drawn uniformly from 0 to max_value inclusive, from 1 to max_value, or from some other range? Should max_value also bound anything else?",
+      "answer": "The specification does not say how max_value is used. It does not define the range of the random integers or whether max_value bounds anything else."
+    },
+    {
+      "question": "What should happen when the total sum is 0 (e.g., T1 is empty or contains only '0'), or when an element is negative or not a valid integer string? Should the function return a specific value, raise an error, or something else?",
+      "answer": "The specification does not define behavior for a total sum of 0, for negative elements, or for invalid integer strings."
+    },
+    {
+      "question": "Which percentile method should be used (e.g., NumPy's default linear interpolation), and should the returned values be floats or integers? Is reproducibility required, such as seeding the random generator?",
+      "answer": "The specification does not name a percentile method, does not specify whether the returned values are floats or integers, and does not mention reproducibility or seeding. It only states that the function returns a tuple (p25, p50, p75) of the 25th, 50th, and 75th percentiles of the list."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Convert each string element of tuple T1 to an integer, sum the integers to get N, generate a list of N random integers, and return the 25th, 50th, and 75th percentiles of that list as a tuple.",
+    "interface_contract": "def task_func(T1, max_value=100) -> tuple; T1 is a tuple of tuples of integer-like strings; max_value=100 is the preserved default; returns (p25, p50, p75).",
+    "clarified_decisions": [
+      "The range of the random integers and any other use of max_value are unspecified; max_value is accepted in the signature but its semantics are not defined by this contract.",
+      "Behavior for a total sum of 0, negative elements, or non-integer strings is unspecified; no specific return value or exception is mandated.",
+      "The percentile method (e.g., NumPy default linear interpolation), the numeric type of returned values (float or int), and reproducibility/seeding are unspecified."
+    ],
+    "responsibilities": [
+      "Flatten T1 and convert each string element to an integer.",
+      "Compute N as the sum of the converted integers.",
+      "Generate a list of exactly N random integers.",
+      "Return a tuple (p25, p50, p75) of percentiles of the generated list."
+    ],
+    "preconditions": [
+      "T1 is an iterable of iterables whose leaf elements are strings representing integers.",
+      "The sum of the converted integers is a non-negative integer that can be used as a list length.",
+      "max_value is available as a parameter with default 100."
+    ],
+    "postconditions": [
+      "The return value is a tuple of exactly three values in the order (p25, p50, p75).",
+      "The generated list has length equal to the sum of the converted integers.",
+      "p25 <= p50 <= p75 holds for the percentiles of the generated list."
+    ],
+    "invariants": [
+      "The list length always equals the computed sum N.",
+      "Percentile ordering p25 <= p50 <= p75 is preserved.",
+      "The default parameter max_value=100 is unchanged in the signature."
+    ],
+    "edge_cases": [
+      "T1 is empty or all elements are '0': the sum is 0; behavior is unspecified.",
+      "An element is a negative integer string or a non-integer string: behavior is unspecified.",
+      "A single-element list yields identical percentile values."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC-1",
+        "description": "Return type and shape for a valid input.",
+        "expected_behavior": "For T1=((\"1\",\"2\"),(\"3\",)), the function returns a tuple of length 3 whose elements are numeric percentiles."
+      },
+      {
+        "id": "AC-2",
+        "description": "Generated list length equals the sum of converted integers.",
+        "expected_behavior": "For T1=((\"1\",\"2\"),(\"3\",)) (sum 6), the internally generated list contains exactly 6 integers, verifiable by instrumenting or mocking the random generator."
+      },
+      {
+        "id": "AC-3",
+        "description": "Percentile ordering holds.",
+        "expected_behavior": "For any valid T1, the returned values satisfy p25 <= p50 <= p75."
+      },
+      {
+        "id": "AC-4",
+        "description": "Percentiles are computed over the generated list.",
+        "expected_behavior": "Given a fixed generated list L, the returned tuple equals the 25th, 50th, and 75th percentiles of L as computed by the selected percentile method."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md: `task_func(T1, max_value=100) -> tuple`\n\n## 1. Scope and Decisions\n\nThe spec leaves several behaviors unspecified. This plan resolves each one explicitly so implementation and tests are deterministic. Each decision is marked **[D]** and can be overridden by a spec amendment.\n\n| Ref | Topic | Decision |\n|---|---|---|\n| D1 | Empty input or total sum N = 0 | Raise `ValueError`. Percentiles of an empty list are undefined. |\n| D2 | Negative or non-integer leaf strings | Raise `ValueError`. |\n| D3 | Non-string leaf (e.g., `int`) | Raise `TypeError`. |\n| D4 | Random range | `random.randint(0, max_value)`, inclusive on both ends. |\n| D5 | `max_value` validation | Must be `int`, not `bool`, and `>= 0`; otherwise `TypeError` / `ValueError`. |\n| D6 | Percentile method | `numpy.percentile(..., method=\"linear\")`, which is NumPy's default. |\n| D7 | Return element type | Python `float`. |\n| D8 | Reproducibility | No seeding parameter. Tests control randomness by patching `random.randint`. The signature is not extended. |\n| D9 | Nesting depth | Exactly two levels. Each element of `T1` must be a non-`str` iterable whose items are `str`. |\n\n## 2. Module Layout\n\n```\ntask_module.py\n  _validate_max_value(max_value) -> int\n  _flatten_leaves(T1) -> list[str]          # D3, D9\n  _parse_leaf(s: str) -> int                # D2\n  _sum_to_length(values: list[int]) -> int  # D1\n  _generate(n: int, max_value: int) -> list[int]\n  _percentiles(data: list[int]) -> tuple[float, float, float]\n  task_func(T1, max_value=100) -> tuple\ntests/test_task_func.py\n```\n\n## 3. Implementation Steps\n\n**Step 1: `_validate_max_value(max_value)`** (D5)\n- If `isinstance(max_value, bool)` or not `isinstance(max_value, int)`, raise `TypeError`.\n- If `max_value < 0`, raise `ValueError`.\n- Return `max_value`.\n\n**Step 2: `_flatten_leaves(T1)`** (D3, D9)\n- Reject `T1` if it is a `str` or not iterable (`TypeError`).\n- For each `row` in `T1`:\n  - Reject `row` if it is a `str`, bytes, or not iterable (`TypeError`). This prevents silently iterating characters.\n  - For each `leaf` in `row`:\n    - Reject if `not isinstance(leaf, str)` (`TypeError`).\n    - Append to the result list.\n- Return the flat list. An empty `T1` or empty rows produce an empty list, which Step 4 handles.\n\n**Step 3: `_parse_leaf(s)`** (D2)\n- Use `re.fullmatch(r\"[+]?[0-9]+\", s.strip())`. Only ASCII digits and an optional `+` are accepted. This rejects underscores (`\"1_0\"`), Unicode digits, and negatives.\n- On no match, raise `ValueError(f\"not an integer string: {s!r}\")`.\n- Return `int(...)`.\n- Negative values fall through to this rule and are rejected with a message that names the sign issue.\n\n**Step 4: `_sum_to_length(values)`** (D1)\n- `N = sum(values)`.\n- If `N == 0`, raise `ValueError(\"total sum is 0; percentiles undefined\")`.\n- Return `N`.\n\n**Step 5: `_generate(n, max_value)`**\n- `return [random.randint(0, max_value) for _ in range(n)]`.\n- Use the module-level `random.randint` so tests can patch it (AC-2).\n- The call count and list length are both exactly `n`.\n\n**Step 6: `_percentiles(data)`** (D6, D7)\n- `p25, p50, p75 = np.percentile(data, [25, 50, 75], method=\"linear\")`.\n- Apply the ordering guard (Section 5, G3).\n- Return `(float(p25), float(p50), float(p75))`.\n\n**Step 7: `task_func(T1, max_value=100)`**\n```\nmax_value = _validate_max_value(max_value)\nleaves    = _flatten_leaves(T1)\nvalues    = [_parse_leaf(s) for s in leaves]\nn         = _sum_to_length(values)\ndata      = _generate(n, max_value)\nreturn _percentiles(data)\n```\nValidation runs before any randomness is consumed, so invalid calls never touch the RNG.\n\n## 4. Invariant Mapping\n\n| Invariant / Postcondition | Enforced by | Verified by |\n|---|---|---|\n| Length of generated list = N | `_generate` produces exactly `n` items; `n` comes from `_sum_to_length` | AC-2 (patch `random.randint`, count calls and list length) |\n| `p25 <= p50 <= p75` | Guard G3 in `_percentiles` | AC-3 (property test over random valid inputs) |\n| Return is a 3-tuple `(p25, p50, p75)` in order | Explicit tuple construction in Step 6 | AC-1 |\n| `max_value=100` default unchanged | Signature frozen; no extra parameters | Signature test via `inspect.signature` |\n| Percentiles computed over the generated list | `_percentiles` receives the same `data` returned by `_generate` | AC-4 (patch `_generate` to return a fixed list, compare with `np.percentile` linear) |\n\n## 5. Numerical and Type Guards\n\n- **G1: Integer-only length.** `n` is a Python `int` (from `sum` of `int`s), so no float-to-length conversion occurs. `range(n)` rejects floats by construction.\n- **G2: Bool rejection.** `bool` is a subclass of `int`. `max_value=True` is rejected in Step 1. Leaves are strings, so bools cannot enter through `T1`.\n- **G3: Ordering clamp.** Linear interpolation is monotone in theory, but float rounding could in principle violate `p25 <= p50`. After computing the three values:\n  - `p50 = max(p50, p25)`\n  - `p75 = max(p75, p50)`\n  This keeps the invariant exact without masking real errors, because the clamp only moves values by floating-point rounding.\n- **G4: Single element.** With `len(data) == 1`, `np.percentile` returns that value for all three quantiles. This satisfies \"identical percentile values\" with no special case.\n- **G5: Output range.** Percentiles lie in `[min(data), max(data)]`, so they lie in `[0, max_value]`. Not enforced at runtime; checked in tests.\n- **G6: Memory.** N has no upper bound from the spec. Large sums allocate a large list. Document this; do not add a cap without a spec change. Consider a `MemoryError` note in the docstring.\n- **G7: Overflow.** Python `int` is arbitrary precision, so `sum` cannot overflow. Only memory limits apply (G6).\n\n## 6. Error Condition Table\n\n| Condition | Exception | Source |\n|---|---|---|\n| `T1` is a `str` or non-iterable | `TypeError` | Step 2 |\n| A row is a `str`/bytes or non-iterable | `TypeError` | Step 2 (D9) |\n| A leaf is not a `str` | `TypeError` | Step 2 (D3) |\n| A leaf is not a valid non-negative integer string | `ValueError` | Step 3 (D2) |\n| Total sum N = 0 (includes empty `T1`) | `ValueError` | Step 4 (D1) |\n| `max_value` not an `int` or is `bool` | `TypeError` | Step 1 (D5) |\n| `max_value < 0` | `ValueError` | Step 1 (D5) |\n\nOrdering of checks in `task_func`: `max_value` first, then structure, then leaf parsing, then sum. The first failing check determines the error.\n\n## 7. Edge Case Handling\n\n| Edge case (SPEC) | Behavior | Ref |\n|---|---|---|\n| `T1` empty | `ValueError` (sum 0) | D1 |\n| All elements `\"0\"` | `ValueError` (sum 0) | D1 |\n| Negative string such as `\"-3\"` | `ValueError` | D2 |\n| Non-integer string such as `\"abc\"`, `\"1.5\"`, `\"\"` | `ValueError` | D2 |\n| Single-element data, e.g. N=1 | Three identical floats | G4 |\n| Sum = 1 with `max_value=0` | `(0.0, 0.0, 0.0)` | D4 |\n\nNote on `\"0\"` and sum 0: with `T1=((“0”,),)`, N is 0 and the function raises. With `T1=((“0”,“2”),)`, N is 2 and the function works.\n\n## 8. Test Plan\n\n| Test | Covers |\n|---|---|\n| `test_return_shape` with `T1=((\"1\",\"2\"),(\"3\",))` | AC-1: tuple of length 3, all `float` |\n| `test_list_length_equals_sum` patching `random.randint` | AC-2: exactly 6 calls, each with args `(0, 100)` |\n| `test_ordering_property` with Hypothesis-style random `T1` and `max_value` | AC-3, G3 |\n| `test_percentiles_match_numpy` patching `_generate` to return a fixed list | AC-4 |\n| `test_single_element` | G4 |\n| `test_default_signature` via `inspect.signature` | Invariant: `max_value` default is 100 |\n| `test_sum_zero_raises` for `()` and `((\"0\",),)` | D1 |\n| `test_bad_leaf_raises` for `\"-1\"`, `\"x\"`, `\"1_0\"`, `\" 1.0\"` | D2 |\n| `test_non_str_leaf_raises` for `((\"1\", 2),)` | D3 |\n| `test_str_as_row_raises` for `(\"12\",)` | D9 |\n| `test_max_value_validation` for `True`, `-1`, `1.0`, `\"5\"` | D5, G2 |\n| `test_max_value_bounds` with `max_value=0` | Inclusive range, D4 |\n| `test_validation_before_rng` (patch `random.randint`, assert not called on bad input) | Step 7 ordering |\n\n## 9. Open Questions for Spec Owner\n\n1. Should sum 0 return `(0.0, 0.0, 0.0)` rather than raise? (Current plan: raise, D1.)\n2. Should `max_value` define the inclusive upper bound of the random integers? (Current plan: yes, D4.)\n3. Is there a maximum N to guard against memory exhaustion? (Current plan: none, G6.)\n4. Should the return type be `int` where percentiles are integral? (Current plan: always `float`, D7.)",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "........\n----------------------------------------------------------------------\nRan 8 tests in 0.003s\n\nOK"
+    }
+  ],
+  "final_code": "import numpy as np\nimport itertools\nimport random\nimport re\n\n\ndef _validate_max_value(max_value):\n    \"\"\"Validate max_value: must be a non-bool int and >= 0.\"\"\"\n    if isinstance(max_value, bool) or not isinstance(max_value, int):\n        raise TypeError(f\"max_value must be an int, got {type(max_value).__name__}\")\n    if max_value < 0:\n        raise ValueError(f\"max_value must be >= 0, got {max_value}\")\n    return max_value\n\n\ndef _flatten_leaves(T1):\n    \"\"\"Flatten the two-level structure T1 into a list of string leaves.\"\"\"\n    if isinstance(T1, (str, bytes)):\n        raise TypeError(\"T1 must be an iterable of iterables, not a string\")\n    try:\n        rows = iter(T1)\n    except TypeError:\n        raise TypeError(\"T1 must be iterable\") from None\n\n    leaves = []\n    for row in rows:\n        if isinstance(row, (str, bytes)):\n            raise TypeError(\"each row of T1 must be a non-string iterable\")\n        try:\n            items = iter(row)\n        except TypeError:\n            raise TypeError(\"each row of T1 must be iterable\") from None\n        for leaf in items:\n            if not isinstance(leaf, str):\n                raise TypeError(\n                    f\"leaf elements must be str, got {type(leaf).__name__}\"\n                )\n            leaves.append(leaf)\n    return leaves\n\n\ndef _parse_leaf(s):\n    \"\"\"Parse a string leaf into a non-negative integer.\"\"\"\n    stripped = s.strip()\n    if re.fullmatch(r\"[+]?[0-9]+\", stripped) is None:\n        if stripped.startswith(\"-\"):\n            raise ValueError(\n                f\"negative values are not allowed: {s!r}\"\n            )\n        raise ValueError(f\"not an integer string: {s!r}\")\n    return int(stripped)\n\n\ndef _sum_to_length(values):\n    \"\"\"Compute the list length N as the sum of parsed values.\"\"\"\n    n = sum(values)\n    if n == 0:\n        raise ValueError(\"total sum is 0; percentiles undefined\")\n    return n\n\n\ndef _generate(n, max_value):\n    \"\"\"Generate exactly n random integers in the inclusive range [0, max_value].\"\"\"\n    return [random.randint(0, max_value) for _ in range(n)]\n\n\ndef _percentiles(data):\n    \"\"\"Return (p25, p50, p75) as floats with the ordering guard applied.\"\"\"\n    p25, p50, p75 = np.percentile(data, [25, 50, 75], method=\"linear\")\n    p25, p50, p75 = float(p25), float(p50), float(p75)\n    # Guard G3: clamp against floating-point rounding only.\n    p50 = max(p50, p25)\n    p75 = max(p75, p50)\n    return (p25, p50, p75)\n\n\ndef task_func(T1, max_value=100):\n    \"\"\"\n    Convert the integer-string leaves of the two-level tuple T1 to integers,\n    sum them to get N, generate N random integers in [0, max_value] (inclusive),\n    and return the 25th, 50th and 75th percentiles of that list.\n\n    Raises:\n        TypeError: invalid max_value, invalid structure, or non-str leaf.\n        ValueError: max_value < 0, invalid/negative integer string, or sum 0.\n\n    Note: N is unbounded by the spec; very large sums allocate large lists\n    and may raise MemoryError.\n\n    Returns:\n        tuple: (p25, p50, p75) as Python floats.\n    \"\"\"\n    max_value = _validate_max_value(max_value)\n    leaves = _flatten_leaves(T1)\n    values = [_parse_leaf(s) for s in leaves]\n    n = _sum_to_length(values)\n    data = _generate(n, max_value)\n    return _percentiles(data)",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 3.953,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nConverts elements in 'T1', a tuple of tuples containing string representations of integers to integers and creates a list of random integers with the size of the list equals the sum of these ",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"The signature includes `max_value=100`, but the requirement never says how it is used. Should each random integer be drawn uniformly from 0 to max_value inclusive, from 1 to max_value, or from some other range? Should max_value also bound anything else?\", \"What should happen when the total sum is 0 (e.g., T1 is empty or contains only '0'), or when an element is negative or not a valid integer string? Should the function return a specific value, raise an error, or something else?\", \"Which percentile method should be used (e.g., NumPy's default linear interpolation), and should the returned values be floats or integers? Is reproducibility required, such as seeding the random generator?\"]}",
+      "usage": {
+        "prompt_tokens": 361,
+        "completion_tokens": 479,
+        "total_tokens": 840,
+        "reasoning_tokens": 251,
+        "cost_usd": 0.000272844
+      },
+      "structured_output": {
+        "questions": [
+          "The signature includes `max_value=100`, but the requirement never says how it is used. Should each random integer be drawn uniformly from 0 to max_value inclusive, from 1 to max_value, or from some other range? Should max_value also bound anything else?",
+          "What should happen when the total sum is 0 (e.g., T1 is empty or contains only '0'), or when an element is negative or not a valid integer string? Should the function return a specific value, raise an error, or something else?",
+          "Which percentile method should be used (e.g., NumPy's default linear interpolation), and should the returned values be floats or integers? Is reproducibility required, such as seeding the random generator?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 3.946,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"The signature includes `max_value=100`, but the requirement never says how it is used. Should each random integer be drawn uniformly from 0 to max_value inclusive, from 1 to max_value, or from some other range? Should max_value also bound anything else?\", \"answer\": \"The specification does not say how max_value is used. It does not define the range of the random integers or whether max_value bounds anything else.\"}, {\"question\": \"What should happen when the total sum is 0 (e.g., T1 is empty or contains only '0'), or when an element is negative or not a valid integer string? Should the function return a specific value, raise an error, or something else?\", \"answer\": \"The specification does not define behavior for a total sum of 0, for negative elements, or for invalid integer strings.\"}, {\"question\": \"Which percentile method should be used (e.g., NumPy's default linear interpolation), and should the returned values be floats or integers? Is reproducibility required, such as seeding the random generator?\", \"answer\": \"The specification does not name a percentile method, does not specify whether the returned values are floats or integers, and does not mention reproducibility or seeding. It only states that the function returns a tuple (p25, p50, p75) of the 25th, 50th, and 75th percentiles of the list.\"}]",
+      "usage": {
+        "prompt_tokens": 686,
+        "completion_tokens": 665,
+        "total_tokens": 1351,
+        "reasoning_tokens": 248,
+        "cost_usd": 0.000397089
+      },
+      "structured_output": [
+        {
+          "question": "The signature includes `max_value=100`, but the requirement never says how it is used. Should each random integer be drawn uniformly from 0 to max_value inclusive, from 1 to max_value, or from some other range? Should max_value also bound anything else?",
+          "answer": "The specification does not say how max_value is used. It does not define the range of the random integers or whether max_value bounds anything else."
+        },
+        {
+          "question": "What should happen when the total sum is 0 (e.g., T1 is empty or contains only '0'), or when an element is negative or not a valid integer string? Should the function return a specific value, raise an error, or something else?",
+          "answer": "The specification does not define behavior for a total sum of 0, for negative elements, or for invalid integer strings."
+        },
+        {
+          "question": "Which percentile method should be used (e.g., NumPy's default linear interpolation), and should the returned values be floats or integers? Is reproducibility required, such as seeding the random generator?",
+          "answer": "The specification does not name a percentile method, does not specify whether the returned values are floats or integers, and does not mention reproducibility or seeding. It only states that the function returns a tuple (p25, p50, p75) of the 25th, 50th, and 75th percentiles of the list."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.882,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nConverts elements in 'T1', a tuple of tuples containing string representations of integers to integers and creates a list of random integers with the size of the list equals the sum of these integers. Returns t",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Convert each string element of tuple T1 to an integer, sum the integers to get N, generate a list of N random integers, and return the 25th, 50th, and 75th percentiles of that list as a tuple.\",\n  \"interface_contract\": \"def task_func(T1, max_value=100) -> tuple; T1 is a tuple of tuples of integer-like strings; max_value=100 is the preserved default; returns (p25, p50, p75).\",\n  \"clarified_decisions\": [\n    \"The range of the random integers and any other use of max_value are unspecified; max_value is accepted in the signature but its semantics are not defined by this contract.\",\n    \"Behavior for a total sum of 0, negative elements, or non-integer strings is unspecified; no specific return value or exception is mandated.\",\n    \"The percentile method (e.g., NumPy default linear interpolation), the numeric type of returned values (float or int), and reproducibility/seeding are unspecified.\"\n  ],\n  \"responsibilities\": [\n    \"Flatten T1 and convert each string element to an integer.\",\n    \"Compute N as the sum of the converted integers.\",\n    \"Generate a list of exactly N random integers.\",\n    \"Return a tuple (p25, p50, p75) of percentiles of the generated list.\"\n  ],\n  \"preconditions\": [\n    \"T1 is an iterable of iterables whose leaf elements are strings representing integers.\",\n    \"The sum of the converted integers is a non-negative integer that can be used as a list length.\",\n    \"max_value is available as a parameter with default 100.\"\n  ],\n  \"postconditions\": [\n    \"The return value is a tuple of exactly three values in the order (p25, p50, p75).\",\n    \"The generated list has length equal to the sum of the converted integers.\",\n    \"p25 <= p50 <= p75 holds for the percentiles of the generated list.\"\n  ],\n  \"invariants\": [\n    \"The list length always equals the computed sum N.\",\n    \"Percentile ordering p25 <= p50 <= p75 is preserved.\",\n    \"The default parameter max_value=100 is unchanged in the signature.\"\n  ],\n  \"edge_cases\": [\n    \"T1 is empty or all elements are '0': the sum is 0; behavior is unspecified.\",\n    \"An element is a negative integer string or a non-integer string: behavior is unspecified.\",\n    \"A single-element list yields identical percentile values.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC-1\",\n      \"description\": \"Return type and shape for a valid input.\",\n      \"expected_behavior\": \"For T1=((\\\"1\\\",\\\"2\\\"),(\\\"3\\\",)), the function returns a tuple of length 3 whose elements are numeric percentiles.\"\n    },\n    {\n      \"id\": \"AC-2\",\n      \"description\": \"Generated list length equals the sum of converted integers.\",\n      \"expected_behavior\": \"For T1=((\\\"1\\\",\\\"2\\\"),(\\\"3\\\",)) (sum 6), the internally generated list contains exactly 6 integers, verifiable by instrumenting or mocking the random generator.\"\n    },\n    {\n      \"id\": \"AC-3\",\n      \"description\": \"Percentile ordering holds.\",\n      \"expected_behavior\": \"For any valid T1, the returned values satisfy p25 <= p50 <= p75.\"\n    },\n    {\n      \"id\": \"AC-4\",\n      \"description\": \"Percentiles are computed over the generated list.\",\n      \"expected_behavior\": \"Given a fixed generated list L, the returned tuple equals the 25th, 50th, and 75th percentiles of L as computed by the selected percentile method.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 946,
+        "completion_tokens": 1790,
+        "total_tokens": 2736,
+        "reasoning_tokens": 572,
+        "cost_usd": 0.000979704
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 24.75,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Convert each string element of tuple T1 to an integer, sum the integers to get N, generate a list of N ",
+      "response_text": "# PLAN.md: `task_func(T1, max_value=100) -> tuple`\n\n## 1. Scope and Decisions\n\nThe spec leaves several behaviors unspecified. This plan resolves each one explicitly so implementation and tests are deterministic. Each decision is marked **[D]** and can be overridden by a spec amendment.\n\n| Ref | Topic | Decision |\n|---|---|---|\n| D1 | Empty input or total sum N = 0 | Raise `ValueError`. Percentiles of an empty list are undefined. |\n| D2 | Negative or non-integer leaf strings | Raise `ValueError`. |\n| D3 | Non-string leaf (e.g., `int`) | Raise `TypeError`. |\n| D4 | Random range | `random.randint(0, max_value)`, inclusive on both ends. |\n| D5 | `max_value` validation | Must be `int`, not `bool`, and `>= 0`; otherwise `TypeError` / `ValueError`. |\n| D6 | Percentile method | `numpy.percentile(..., method=\"linear\")`, which is NumPy's default. |\n| D7 | Return element type | Python `float`. |\n| D8 | Reproducibility | No seeding parameter. Tests control randomness by patching `random.randint`. The signature is not extended. |\n| D9 | Nesting depth | Exactly two levels. Each element of `T1` must be a non-`str` iterable whose items are `str`. |\n\n## 2. Module Layout\n\n```\ntask_module.py\n  _validate_max_value(max_value) -> int\n  _flatten_leaves(T1) -> list[str]          # D3, D9\n  _parse_leaf(s: str) -> int                # D2\n  _sum_to_length(values: list[int]) -> int  # D1\n  _generate(n: int, max_value: int) -> list[int]\n  _percentiles(data: list[int]) -> tuple[float, float, float]\n  task_func(T1, max_value=100) -> tuple\ntests/test_task_func.py\n```\n\n## 3. Implementation Steps\n\n**Step 1: `_validate_max_value(max_value)`** (D5)\n- If `isinstance(max_value, bool)` or not `isinstance(max_value, int)`, raise `TypeError`.\n- If `max_value < 0`, raise `ValueError`.\n- Return `max_value`.\n\n**Step 2: `_flatten_leaves(T1)`** (D3, D9)\n- Reject `T1` if it is a `str` or not iterable (`TypeError`).\n- For each `row` in `T1`:\n  - Reject `row` if it is a `str`, bytes, or not iterable (`TypeError`). This prevents silently iterating characters.\n  - For each `leaf` in `row`:\n    - Reject if `not isinstance(leaf, str)` (`TypeError`).\n    - Append to the result list.\n- Return the flat list. An empty `T1` or empty rows produce an empty list, which Step 4 handles.\n\n**Step 3: `_parse_leaf(s)`** (D2)\n- Use `re.fullmatch(r\"[+]?[0-9]+\", s.strip())`. Only ASCII digits and an optional `+` are accepted. This rejects underscores (`\"1_0\"`), Unicode digits, and negatives.\n- On no match, raise `ValueError(f\"not an integer string: {s!r}\")`.\n- Return `int(...)`.\n- Negative values fall through to this rule and are rejected with a message that names the sign issue.\n\n**Step 4: `_sum_to_length(values)`** (D1)\n- `N = sum(values)`.\n- If `N == 0`, raise `ValueError(\"total sum is 0; percentiles undefined\")`.\n- Return `N`.\n\n**Step 5: `_generate(n, max_value)`**\n- `return [random.randint(0, max_value) for _ in range(n)]`.\n- Use the module-level `random.randint` so tests can patch it (AC-2).\n- The call count and list length are both exactly `n`.\n\n**Step 6: `_percentiles(data)`** (D6, D7)\n- `p25, p50, p75 = np.percentile(data, [25, 50, 75], method=\"linear\")`.\n- Apply the ordering guard (Section 5, G3).\n- Return `(float(p25), float(p50), float(p75))`.\n\n**Step 7: `task_func(T1, max_value=100)`**\n```\nmax_value = _validate_max_value(max_value)\nleaves    = _flatten_leaves(T1)\nvalues    = [_parse_leaf(s) for s in leaves]\nn         = _sum_to_length(values)\ndata      = _generate(n, max_value)\nreturn _percentiles(data)\n```\nValidation runs before any randomness is consumed, so invalid calls never touch the RNG.\n\n## 4. Invariant Mapping\n\n| Invariant / Postcondition | Enforced by | Verified by |\n|---|---|---|\n| Length of generated list = N | `_generate` produces exactly `n` items; `n` comes from `_sum_to_length` | AC-2 (patch `random.randint`, count calls and list length) |\n| `p25 <= p50 <= p75` | Guard G3 in `_percentiles` | AC-3 (property test over random valid inputs) |\n| Return is a 3-tuple `(p25, p50, p75)` in order | Explicit tuple construction in Step 6 | AC-1 |\n| `max_value=100` default unchanged | Signature frozen; no extra parameters | Signature test via `inspect.signature` |\n| Percentiles computed over the generated list | `_percentiles` receives the same `data` returned by `_generate` | AC-4 (patch `_generate` to return a fixed list, compare with `np.percentile` linear) |\n\n## 5. Numerical and Type Guards\n\n- **G1: Integer-only length.** `n` is a Python `int` (from `sum` of `int`s), so no float-to-length conversion occurs. `range(n)` rejects floats by construction.\n- **G2: Bool rejection.** `bool` is a subclass of `int`. `max_value=True` is rejected in Step 1. Leaves are strings, so bools cannot enter through `T1`.\n- **G3: Ordering clamp.** Linear interpolation is monotone in theory, but float rounding could in principle violate `p25 <= p50`. After computing the three values:\n  - `p50 = max(p50, p25)`\n  - `p75 = max(p75, p50)`\n  This keeps the invariant exact without masking real errors, because the clamp only moves values by floating-point rounding.\n- **G4: Single element.** With `len(data) == 1`, `np.percentile` returns that value for all three quantiles. This satisfies \"identical percentile values\" with no special case.\n- **G5: Output range.** Percentiles lie in `[min(data), max(data)]`, so they lie in `[0, max_value]`. Not enforced at runtime; checked in tests.\n- **G6: Memory.** N has no upper bound from the spec. Large sums allocate a large list. Document this; do not add a cap without a spec change. Consider a `MemoryError` note in the docstring.\n- **G7: Overflow.** Python `int` is arbitrary precision, so `sum` cannot overflow. Only memory limits apply (G6).\n\n## 6. Error Condition Table\n\n| Condition | Exception | Source |\n|---|---|---|\n| `T1` is a `str` or non-iterable | `TypeError` | Step 2 |\n| A row is a `str`/bytes or non-iterable | `TypeError` | Step 2 (D9) |\n| A leaf is not a `str` | `TypeError` | Step 2 (D3) |\n| A leaf is not a valid non-negative integer string | `ValueError` | Step 3 (D2) |\n| Total sum N = 0 (includes empty `T1`) | `ValueError` | Step 4 (D1) |\n| `max_value` not an `int` or is `bool` | `TypeError` | Step 1 (D5) |\n| `max_value < 0` | `ValueError` | Step 1 (D5) |\n\nOrdering of checks in `task_func`: `max_value` first, then structure, then leaf parsing, then sum. The first failing check determines the error.\n\n## 7. Edge Case Handling\n\n| Edge case (SPEC) | Behavior | Ref |\n|---|---|---|\n| `T1` empty | `ValueError` (sum 0) | D1 |\n| All elements `\"0\"` | `ValueError` (sum 0) | D1 |\n| Negative string such as `\"-3\"` | `ValueError` | D2 |\n| Non-integer string such as `\"abc\"`, `\"1.5\"`, `\"\"` | `ValueError` | D2 |\n| Single-element data, e.g. N=1 | Three identical floats | G4 |\n| Sum = 1 with `max_value=0` | `(0.0, 0.0, 0.0)` | D4 |\n\nNote on `\"0\"` and sum 0: with `T1=((“0”,),)`, N is 0 and the function raises. With `T1=((“0”,“2”),)`, N is 2 and the function works.\n\n## 8. Test Plan\n\n| Test | Covers |\n|---|---|\n| `test_return_shape` with `T1=((\"1\",\"2\"),(\"3\",))` | AC-1: tuple of length 3, all `float` |\n| `test_list_length_equals_sum` patching `random.randint` | AC-2: exactly 6 calls, each with args `(0, 100)` |\n| `test_ordering_property` with Hypothesis-style random `T1` and `max_value` | AC-3, G3 |\n| `test_percentiles_match_numpy` patching `_generate` to return a fixed list | AC-4 |\n| `test_single_element` | G4 |\n| `test_default_signature` via `inspect.signature` | Invariant: `max_value` default is 100 |\n| `test_sum_zero_raises` for `()` and `((\"0\",),)` | D1 |\n| `test_bad_leaf_raises` for `\"-1\"`, `\"x\"`, `\"1_0\"`, `\" 1.0\"` | D2 |\n| `test_non_str_leaf_raises` for `((\"1\", 2),)` | D3 |\n| `test_str_as_row_raises` for `(\"12\",)` | D9 |\n| `test_max_value_validation` for `True`, `-1`, `1.0`, `\"5\"` | D5, G2 |\n| `test_max_value_bounds` with `max_value=0` | Inclusive range, D4 |\n| `test_validation_before_rng` (patch `random.randint`, assert not called on bad input) | Step 7 ordering |\n\n## 9. Open Questions for Spec Owner\n\n1. Should sum 0 return `(0.0, 0.0, 0.0)` rather than raise? (Current plan: raise, D1.)\n2. Should `max_value` define the inclusive upper bound of the random integers? (Current plan: yes, D4.)\n3. Is there a maximum N to guard against memory exhaustion? (Current plan: none, G6.)\n4. Should the return type be `int` where percentiles are integral? (Current plan: always `float`, D7.)",
+      "usage": {
+        "prompt_tokens": 1325,
+        "completion_tokens": 5369,
+        "total_tokens": 6694,
+        "reasoning_tokens": 1638,
+        "cost_usd": 0.00278883
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.195,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport numpy as np\nimport itertools\nimport random\ndef task_func(T1, max_value=100):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code ",
+      "response_text": "```python\nimport numpy as np\nimport itertools\nimport random\nimport re\n\n\ndef _validate_max_value(max_value):\n    \"\"\"Validate max_value: must be a non-bool int and >= 0.\"\"\"\n    if isinstance(max_value, bool) or not isinstance(max_value, int):\n        raise TypeError(f\"max_value must be an int, got {type(max_value).__name__}\")\n    if max_value < 0:\n        raise ValueError(f\"max_value must be >= 0, got {max_value}\")\n    return max_value\n\n\ndef _flatten_leaves(T1):\n    \"\"\"Flatten the two-level structure T1 into a list of string leaves.\"\"\"\n    if isinstance(T1, (str, bytes)):\n        raise TypeError(\"T1 must be an iterable of iterables, not a string\")\n    try:\n        rows = iter(T1)\n    except TypeError:\n        raise TypeError(\"T1 must be iterable\") from None\n\n    leaves = []\n    for row in rows:\n        if isinstance(row, (str, bytes)):\n            raise TypeError(\"each row of T1 must be a non-string iterable\")\n        try:\n            items = iter(row)\n        except TypeError:\n            raise TypeError(\"each row of T1 must be iterable\") from None\n        for leaf in items:\n            if not isinstance(leaf, str):\n                raise TypeError(\n                    f\"leaf elements must be str, got {type(leaf).__name__}\"\n                )\n            leaves.append(leaf)\n    return leaves\n\n\ndef _parse_leaf(s):\n    \"\"\"Parse a string leaf into a non-negative integer.\"\"\"\n    stripped = s.strip()\n    if re.fullmatch(r\"[+]?[0-9]+\", stripped) is None:\n        if stripped.startswith(\"-\"):\n            raise ValueError(\n                f\"negative values are not allowed: {s!r}\"\n            )\n        raise ValueError(f\"not an integer string: {s!r}\")\n    return int(stripped)\n\n\ndef _sum_to_length(values):\n    \"\"\"Compute the list length N as the sum of parsed values.\"\"\"\n    n = sum(values)\n    if n == 0:\n        raise ValueError(\"total sum is 0; percentiles undefined\")\n    return n\n\n\ndef _generate(n, max_value):\n    \"\"\"Generate exactly n random integers in the inclusive range [0, max_value].\"\"\"\n    return [random.randint(0, max_value) for _ in range(n)]\n\n\ndef _percentiles(data):\n    \"\"\"Return (p25, p50, p75) as floats with the ordering guard applied.\"\"\"\n    p25, p50, p75 = np.percentile(data, [25, 50, 75], method=\"linear\")\n    p25, p50, p75 = float(p25), float(p50), float(p75)\n    # Guard G3: clamp against floating-point rounding only.\n    p50 = max(p50, p25)\n    p75 = max(p75, p50)\n    return (p25, p50, p75)\n\n\ndef task_func(T1, max_value=100):\n    \"\"\"\n    Convert the integer-string leaves of the two-level tuple T1 to integers,\n    sum them to get N, generate N random integers in [0, max_value] (inclusive),\n    and return the 25th, 50th and 75th percentiles of that list.\n\n    Raises:\n        TypeError: invalid max_value, invalid structure, or non-str leaf.\n        ValueError: max_value < 0, invalid/negative integer string, or sum 0.\n\n    Note: N is unbounded by the spec; very large sums allocate large lists\n    and may raise MemoryError.\n\n    Returns:\n        tuple: (p25, p50, p75) as Python floats.\n    \"\"\"\n    max_value = _validate_max_value(max_value)\n    leaves = _flatten_leaves(T1)\n    values = [_parse_leaf(s) for s in leaves]\n    n = _sum_to_length(values)\n    data = _generate(n, max_value)\n    return _percentiles(data)\n```",
+      "usage": {
+        "prompt_tokens": 5717,
+        "completion_tokens": 1659,
+        "total_tokens": 7376,
+        "reasoning_tokens": 393,
+        "cost_usd": 0.001387188
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 16.408,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport inspect\nimport unittest\n\nimport numpy as np\n\n# Candidate implementation `task_func` is assumed to be already loaded in global scope.\n\n_captured_lists = []\n_orig_percentile = np.percentile\n\n\ndef _spy_percentile(a, q, *args, **kwargs):\n    \"\"\"Records the list passed to percentile, then delegates to the real function.\"\"\"\n    _captured_lists.append(list(np.asarray(a).ravel()))\n    return _orig_percentile(a, q, *args, **kwargs)\n\n\ndef _is_numeric(x):\n    return isinstance(x, (int, float, np.integer, np.floating)) and not isinstance(x, bool)\n\n\nclass TestTaskFuncSpec(unittest.TestCase):\n\n    def setUp(self):\n        # Instrument only the percentile call (not the function under test).\n        _captured_lists.clear()\n        self._saved = np.percentile\n        np.percentile = _spy_percentile\n\n    def tearDown(self):\n        np.percentile = self._saved\n\n    # AC-1: return type and shape\n    def test_return_type_and_shape(self):\n        r = task_func(((\"1\", \"2\"), (\"3\",)))\n        self.assertIsInstance(r, tuple)\n        self.assertEqual(len(r), 3)\n        for v in r:\n            self.assertTrue(_is_numeric(v), f\"non-numeric percentile: {v!r}\")\n\n    # AC-2: generated list length equals sum of converted integers (sum = 6)\n    def test_generated_list_length_equals_sum(self):\n        task_func(((\"1\", \"2\"), (\"3\",)))\n        if not _captured_lists:\n            self.skipTest(\"percentile call not observable; cannot verify list length\")\n        self.assertEqual(len(_captured_lists[-1]), 6)\n\n    def test_generated_list_length_nested_multi_digit(self):\n        task_func(((\"10\",), (\"0\",), (\"2\", \"3\")))  # sum = 15\n        if not _captured_lists:\n            self.skipTest(\"percentile call not observable; cannot verify list length\")\n        self.assertEqual(len(_captured_lists[-1]), 15)\n\n    # AC-3: ordering p25 <= p50 <= p75 holds\n    def test_percentile_ordering(self):\n        inputs = [\n            ((\"1\", \"2\"), (\"3\",)),\n            ((\"5\",), (\"7\", \"9\")),\n            ((\"4\", \"4\"), (\"4\",)),\n            ((\"12\",), (\"1\",), (\"3\", \"2\")),\n        ]\n        for T1 in inputs:\n            for _ in range(20):\n                p25, p50, p75 = task_func(T1)\n                self.assertLessEqual(p25, p50, f\"p25 > p50 for {T1}\")\n                self.assertLessEqual(p50, p75, f\"p50 > p75 for {T1}\")\n\n    # AC-4: percentiles are computed over the generated list\n    def test_percentiles_match_generated_list(self):\n        r = task_func(((\"1\", \"2\"), (\"3\",)))\n        if not _captured_lists:\n            self.skipTest(\"percentile call not observable; cannot verify against list\")\n        L = _captured_lists[-1]\n        expected = _orig_percentile(L, [25, 50, 75])\n        self.assertTrue(\n            np.allclose(np.asarray(r, dtype=float), expected),\n            f\"returned {r} != percentiles {expected} of generated list\",\n        )\n\n    # Edge case: single-element generated list yields identical percentiles\n    def test_single_element_identical_percentiles(self):\n        r = task_func(((\"1\",),))  # sum = 1 -> list of length 1\n        self.assertEqual(len(r), 3)\n        self.assertEqual(r[0], r[1])\n        self.assertEqual(r[1], r[2])\n        self.assertTrue(_is_numeric(r[0]))\n\n    # Interface contract: max_value default is preserved and parameter is accepted\n    def test_max_value_default_unchanged(self):\n        sig = inspect.signature(task_func)\n        self.assertIn(\"max_value\", sig.parameters)\n        self.assertEqual(sig.parameters[\"max_value\"].default, 100)\n\n    def test_max_value_parameter_accepted(self):\n        r = task_func(((\"1\", \"2\"), (\"3\",)), max_value=50)\n        self.assertIsInstance(r, tuple)\n        self.assertEqual(len(r), 3)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n```",
+      "usage": {
+        "prompt_tokens": 1410,
+        "completion_tokens": 3585,
+        "total_tokens": 4995,
+        "reasoning_tokens": 2108,
+        "cost_usd": 0.001914165
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 9759,
+    "completion_tokens": 12882,
+    "total_tokens": 22641,
+    "reasoning_tokens": 4962,
+    "cost_usd": 0.00734272
+  },
+  "oracle_usage": {
+    "prompt_tokens": 686,
+    "completion_tokens": 665,
+    "total_tokens": 1351,
+    "reasoning_tokens": 248,
+    "cost_usd": 0.00039709
+  },
+  "total_usage": {
+    "prompt_tokens": 10445,
+    "completion_tokens": 13547,
+    "total_tokens": 23992,
+    "reasoning_tokens": 5210,
+    "cost_usd": 0.00773981
+  },
+  "wall_clock_sec": 86.812,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 5,
+    "total_tests": 5,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.148,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": true
+      }
+    ]
+  }
+}

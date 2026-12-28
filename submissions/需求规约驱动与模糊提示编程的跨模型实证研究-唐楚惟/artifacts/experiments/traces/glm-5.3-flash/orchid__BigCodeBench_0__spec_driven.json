@@ -1,0 +1,321 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_0",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/0",
+  "ambiguity_type": "vagueness",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "The requirement says 'all permutations' but the output contract says 'each shuffled permutation' — should the function enumerate every permutation deterministically via itertools.permutations, or apply random shuffle a fixed number of times (and if so, how many iterations / what seed)?",
+      "answer": "The specification says to calculate over 'all permutations' of the list and that each permutation is shuffled before its differences are calculated. It does not specify a fixed number of iterations or a seed, so it does not define a random-iteration count or seeding scheme."
+    },
+    {
+      "question": "What is the denominator of the 'average' — the total number of permutations processed, and what should happen for edge cases like an empty list or single-element list where there are no consecutive pairs (return 0.0, raise, or something else)?",
+      "answer": "The specification defines the result as the average of the sums of absolute differences for each shuffled permutation, so the denominator is the number of permutations processed. It does not specify behavior for an empty list or a single-element list."
+    },
+    {
+      "question": "The prose says the default is numbers 1 to 10, but the required signature is numbers=list(range(1, 3)) which yields [1, 2] — which default should the implementation use, and does 'numbers' need to support floats/negatives or only positive integers?",
+      "answer": "The specification's documented default is numbers from 1 to 10. It describes the input as 'a list of numbers' and does not restrict it to positive integers, so it does not limit input to positive integers. The specification does not address the mismatch with the signature's list(range(1, 3)) default."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Compute the average, over all permutations of the input list, of the sum of absolute differences between consecutive elements, where each enumerated permutation is shuffled before its consecutive-difference sum is computed.",
+    "interface_contract": "def task_func(numbers=list(range(1, 3))): -> float. Imports required at module top: 'import itertools' and 'from random import shuffle'. The default parameter expression must be preserved verbatim as numbers=list(range(1, 3)). Returns a float.",
+    "clarified_decisions": [
+      "All permutations are enumerated deterministically via itertools.permutations; each permutation is then shuffled before computing its consecutive-difference sum. No fixed iteration count or random seed is defined.",
+      "The denominator of the average is the total number of permutations processed (n! for a list of length n).",
+      "The documented default is numbers 1 to 10, but the required signature's default list(range(1, 3)) = [1, 2] must be preserved verbatim; the mismatch is acknowledged and the signature wins.",
+      "Input is 'a list of numbers' with no restriction to positive integers; floats and negatives are permitted.",
+      "Behavior for empty or single-element lists is unspecified by the requirements; the implementation must choose and document a deterministic behavior (return 0.0)."
+    ],
+    "responsibilities": [
+      "Enumerate every permutation of 'numbers' exactly once using itertools.permutations.",
+      "For each enumerated permutation, shuffle a mutable copy with shuffle before processing.",
+      "For each shuffled permutation, compute the sum of absolute differences between each pair of consecutive elements.",
+      "Average these sums over all processed permutations (denominator = number of permutations processed) and return the result as a float."
+    ],
+    "preconditions": [
+      "'numbers' is a list whose elements are numeric (int or float).",
+      "The default argument expression numbers=list(range(1, 3)) is preserved verbatim in the signature."
+    ],
+    "postconditions": [
+      "Return value is a float equal to the mean of the per-permutation consecutive-absolute-difference sums.",
+      "The input list 'numbers' is not mutated by the function.",
+      "For a list of length n >= 2, exactly n! permutations are processed and averaged."
+    ],
+    "invariants": [
+      "Every permutation of the input is processed exactly once per call.",
+      "Each permutation is shuffled before its consecutive-difference sum is computed.",
+      "The average's denominator equals the number of permutations processed (n! for length n >= 2).",
+      "The result is always of type float."
+    ],
+    "edge_cases": [
+      "Empty list: no permutations with consecutive pairs exist; return 0.0 (behavior chosen since unspecified).",
+      "Single-element list: no consecutive pairs exist; return 0.0 (behavior chosen since unspecified).",
+      "Two-element list (the signature default [1, 2]): both orderings are processed; each yields the same absolute difference, so the result equals abs(a-b) as a float.",
+      "Lists containing floats or negative numbers are supported and processed identically.",
+      "Duplicate values in the list: itertools.permutations yields duplicate orderings; all are processed and counted in the denominator."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Default invocation processes all permutations of [1, 2].",
+        "expected_behavior": "task_func() returns 1.0 (both permutations [1,2] and [2,1] yield |1-2| = 1; average is 1.0)."
+      },
+      {
+        "id": "AC2",
+        "description": "Result is a float for any valid numeric list input.",
+        "expected_behavior": "isinstance(task_func(some_list), float) is True for lists of ints or floats."
+      },
+      {
+        "id": "AC3",
+        "description": "Denominator equals the number of permutations processed.",
+        "expected_behavior": "For a length-n list (n >= 2), the returned value equals (sum over all n! shuffled permutations of their consecutive-abs-diff sums) / n!."
+      },
+      {
+        "id": "AC4",
+        "description": "Empty and single-element lists do not raise.",
+        "expected_behavior": "task_func([]) and task_func([5]) each return 0.0."
+      },
+      {
+        "id": "AC5",
+        "description": "Input list is not mutated.",
+        "expected_behavior": "The caller's list has the same contents and order after the call as before."
+      },
+      {
+        "id": "AC6",
+        "description": "Each enumerated permutation is shuffled before difference computation.",
+        "expected_behavior": "The implementation applies shuffle to each permutation copy prior to computing consecutive absolute differences, consistent with the clarified decision."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `task_func`\n\n## 1. Target Interface (verbatim contract)\n\n```python\nimport itertools\nfrom random import shuffle\n\n\ndef task_func(numbers=list(range(1, 3))):  # default expression preserved verbatim\n    ...\n    return <float>\n```\n\n- Module-top imports: `import itertools`, `from random import shuffle` — exactly as required.\n- Default parameter expression `numbers=list(range(1, 3))` must appear **character-for-character** in the signature (AC1 precondition; clarified decision #3 — the `[1, 2]` default wins over the documented \"1 to 10\" prose).\n\n---\n\n## 2. Core Algorithm (maps to responsibilities R1–R4)\n\n| Step | Implementation | Satisfies |\n|------|----------------|-----------|\n| S1 | `n = len(numbers)`; if `n <= 1: return 0.0` | Edge cases E1, E2; AC4 |\n| S2 | `total = 0.0`; `count = 0` | Accumulator setup |\n| S3 | `for perm in itertools.permutations(numbers):` — enumerates every ordering exactly once | R1; Invariant I1 |\n| S4 | `perm_list = list(perm)`; `shuffle(perm_list)` — shuffle a **mutable copy**, never the tuple or the caller's list | R2; Invariant I2; AC5, AC6 |\n| S5 | `s = sum(abs(perm_list[i] - perm_list[i+1]) for i in range(n - 1))`; `total += s`; `count += 1` | R3 |\n| S6 | `return float(total / count)` | R4; Invariant I4; AC2 |\n\n**Denominator guard:** `count` is incremented once per permutation yielded by `itertools.permutations`, so for `n >= 2` it equals `n!` exactly — no separate `math.factorial` call needed and no risk of divergence (Invariant I3, AC3). The `n <= 1` early return in S1 prevents a division-by-zero that would otherwise occur at S6.\n\n---\n\n## 3. Invariant → Guard Mapping\n\n| Invariant | Concrete guard in code |\n|-----------|------------------------|\n| I1: each permutation processed exactly once | Single pass over `itertools.permutations(numbers)`; no inner retry loops, no re-enumeration. |\n| I2: shuffle before diff computation | `shuffle(perm_list)` is the only statement between materializing the permutation and the `abs(...)` sum. |\n| I3: denominator = permutations processed | `count` incremented inside the loop; return divides by `count`, never by a precomputed `n!`. |\n| I4: result is `float` | Initialize `total = 0.0` **and** wrap the final division in `float(...)` so int-only inputs (e.g., `[1, 2]` → `1.0`) still return a float (AC1, AC2). |\n\n---\n\n## 4. Edge Case Handling\n\n| Edge case | Behavior | Mechanism |\n|-----------|----------|-----------|\n| E1: `[]` | Return `0.0`, no exception | S1 early return (`len <= 1`); also avoids `0/0` |\n| E2: `[5]` (single element) | Return `0.0` | Same early return |\n| E3: `[1, 2]` (signature default) | Returns `1.0` | Both orderings yield `abs(1-2)=1`; `float(1/2*2)` path → `1.0` |\n| E4: floats / negatives | Processed identically | `abs()` and subtraction are type-agnostic for numerics; no integer-only assumptions |\n| E5: duplicates (e.g., `[1, 1, 2]`) | Duplicate orderings all processed and counted | `itertools.permutations` yields position-based permutations; we deliberately do **not** deduplicate — denominator stays `n!` per clarified decision |\n\n---\n\n## 5. Error Conditions\n\n`error_handling` in SPEC is empty — no exceptions are raised or caught by design:\n\n- **No input validation** for non-list or non-numeric elements (preconditions place that burden on the caller). Do not add `try/except` or type checks that could alter behavior for valid inputs.\n- **Division-by-zero** is structurally impossible: the `n <= 1` early return guarantees `count >= 2` at the division site.\n- **Mutation safety** (AC5): the caller's `numbers` is only read (passed to `itertools.permutations`); shuffling operates on `list(perm)`, a fresh list per iteration. Never call `shuffle(numbers)`.\n\n---\n\n## 6. Non-Mutation & Determinism Notes\n\n- `itertools.permutations` returns tuples; `shuffle` requires a list — hence the mandatory `list(perm)` copy in S4. This copy also guarantees the original input is untouched.\n- No seed is set (clarified decision #1): results for `n >= 3` are stochastic per call, but the *expected* structure (mean over all `n!` shuffled sums) is deterministic. Tests must assert structural properties (AC2–AC6) or seed externally, not exact values for `n >= 3`.\n- For `n = 2`, shuffling cannot change the single consecutive difference, so the result is deterministic: `float(abs(a - b))` (AC1).\n\n---\n\n## 7. Acceptance Criteria Traceability\n\n| AC | Covered by |\n|----|-----------|\n| AC1 | S1–S6 with default `[1, 2]` → `1.0`; verbatim default in signature |\n| AC2 | `float(...)` wrapper at S6 + `total = 0.0` init |\n| AC3 | `count`-based denominator (S5/S6) |\n| AC4 | S1 early return `0.0` |\n| AC5 | Shuffle only on `list(perm)` copy; input never written |\n| AC6 | S4 ordering: materialize → shuffle → sum |\n\n## 8. Verification Checklist (pre-submit)\n\n- [ ] Signature contains `numbers=list(range(1, 3))` verbatim.\n- [ ] `import itertools` and `from random import shuffle` at module top.\n- [ ] `task_func()` → `1.0`; `task_func([])` → `0.0`; `task_func([5])` → `0.0`.\n- [ ] `isinstance(result, float)` holds for int and float inputs.\n- [ ] Caller's list byte-identical after call (compare copy before/after).\n- [ ] No deduplication of duplicate permutations; denominator is `n!`.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "----------------------------------------------------------------------\nRan 7 tests in 0.000s\n\nOK"
+    }
+  ],
+  "final_code": "import itertools\nfrom random import shuffle\n\n\ndef task_func(numbers=list(range(1, 3))):\n    \"\"\"\n    Calculates the average of the sums of absolute differences between each pair\n    of consecutive numbers for all permutations of a given list. Each enumerated\n    permutation is shuffled (on a mutable copy) before calculating the differences.\n\n    Args:\n        numbers (list): A list of numbers. Default is list(range(1, 3)) = [1, 2].\n\n    Returns:\n        float: The average of the sums of absolute differences for each shuffled\n               permutation of the list. Returns 0.0 for empty or single-element\n               lists (no consecutive pairs exist).\n    \"\"\"\n    n = len(numbers)\n    if n <= 1:\n        return 0.0\n\n    total = 0.0\n    count = 0\n\n    for perm in itertools.permutations(numbers):\n        perm_list = list(perm)\n        shuffle(perm_list)\n        s = sum(abs(perm_list[i] - perm_list[i + 1]) for i in range(n - 1))\n        total += s\n        count += 1\n\n    return float(total / count)",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.03,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nCalculates the average of the sums of absolute differences between each pair of consecutive numbers for all permutations of a given list. Each permutation is processed before calculating the ",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"The requirement says 'all permutations' but the output contract says 'each shuffled permutation' — should the function enumerate every permutation deterministically via itertools.permutations, or apply random shuffle a fixed number of times (and if so, how many iterations / what seed)?\", \"What is the denominator of the 'average' — the total number of permutations processed, and what should happen for edge cases like an empty list or single-element list where there are no consecutive pairs (return 0.0, raise, or something else)?\", \"The prose says the default is numbers 1 to 10, but the required signature is numbers=list(range(1, 3)) which yields [1, 2] — which default should the implementation use, and does 'numbers' need to support floats/negatives or only positive integers?\"]}",
+      "usage": {
+        "prompt_tokens": 222,
+        "completion_tokens": 437,
+        "total_tokens": 659,
+        "reasoning_tokens": 258,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "The requirement says 'all permutations' but the output contract says 'each shuffled permutation' — should the function enumerate every permutation deterministically via itertools.permutations, or apply random shuffle a fixed number of times (and if so, how many iterations / what seed)?",
+          "What is the denominator of the 'average' — the total number of permutations processed, and what should happen for edge cases like an empty list or single-element list where there are no consecutive pairs (return 0.0, raise, or something else)?",
+          "The prose says the default is numbers 1 to 10, but the required signature is numbers=list(range(1, 3)) which yields [1, 2] — which default should the implementation use, and does 'numbers' need to support floats/negatives or only positive integers?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 6.409,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"The requirement says 'all permutations' but the output contract says 'each shuffled permutation' — should the function enumerate every permutation deterministically via itertools.permutations, or apply random shuffle a fixed number of times (and if so, how many iterations / what seed)?\", \"answer\": \"The specification says to calculate over 'all permutations' of the list and that each permutation is shuffled before its differences are calculated. It does not specify a fixed number of iterations or a seed, so it does not define a random-iteration count or seeding scheme.\"}, {\"question\": \"What is the denominator of the 'average' — the total number of permutations processed, and what should happen for edge cases like an empty list or single-element list where there are no consecutive pairs (return 0.0, raise, or something else)?\", \"answer\": \"The specification defines the result as the average of the sums of absolute differences for each shuffled permutation, so the denominator is the number of permutations processed. It does not specify behavior for an empty list or a single-element list.\"}, {\"question\": \"The prose says the default is numbers 1 to 10, but the required signature is numbers=list(range(1, 3)) which yields [1, 2] — which default should the implementation use, and does 'numbers' need to support floats/negatives or only positive integers?\", \"answer\": \"The specification's documented default is numbers from 1 to 10. It describes the input as 'a list of numbers' and does not restrict it to positive integers, so it does not limit input to positive integers. The specification does not address the mismatch with the signature's list(range(1, 3)) default.\"}]",
+      "usage": {
+        "prompt_tokens": 712,
+        "completion_tokens": 1130,
+        "total_tokens": 1842,
+        "reasoning_tokens": 612,
+        "cost_usd": 0.000629838
+      },
+      "structured_output": [
+        {
+          "question": "The requirement says 'all permutations' but the output contract says 'each shuffled permutation' — should the function enumerate every permutation deterministically via itertools.permutations, or apply random shuffle a fixed number of times (and if so, how many iterations / what seed)?",
+          "answer": "The specification says to calculate over 'all permutations' of the list and that each permutation is shuffled before its differences are calculated. It does not specify a fixed number of iterations or a seed, so it does not define a random-iteration count or seeding scheme."
+        },
+        {
+          "question": "What is the denominator of the 'average' — the total number of permutations processed, and what should happen for edge cases like an empty list or single-element list where there are no consecutive pairs (return 0.0, raise, or something else)?",
+          "answer": "The specification defines the result as the average of the sums of absolute differences for each shuffled permutation, so the denominator is the number of permutations processed. It does not specify behavior for an empty list or a single-element list."
+        },
+        {
+          "question": "The prose says the default is numbers 1 to 10, but the required signature is numbers=list(range(1, 3)) which yields [1, 2] — which default should the implementation use, and does 'numbers' need to support floats/negatives or only positive integers?",
+          "answer": "The specification's documented default is numbers from 1 to 10. It describes the input as 'a list of numbers' and does not restrict it to positive integers, so it does not limit input to positive integers. The specification does not address the mismatch with the signature's list(range(1, 3)) default."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.265,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nCalculates the average of the sums of absolute differences between each pair of consecutive numbers for all permutations of a given list. Each permutation is processed before calculating the differences. Args: ",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Compute the average, over all permutations of the input list, of the sum of absolute differences between consecutive elements, where each enumerated permutation is shuffled before its consecutive-difference sum is computed.\",\n  \"interface_contract\": \"def task_func(numbers=list(range(1, 3))): -> float. Imports required at module top: 'import itertools' and 'from random import shuffle'. The default parameter expression must be preserved verbatim as numbers=list(range(1, 3)). Returns a float.\",\n  \"clarified_decisions\": [\n    \"All permutations are enumerated deterministically via itertools.permutations; each permutation is then shuffled before computing its consecutive-difference sum. No fixed iteration count or random seed is defined.\",\n    \"The denominator of the average is the total number of permutations processed (n! for a list of length n).\",\n    \"The documented default is numbers 1 to 10, but the required signature's default list(range(1, 3)) = [1, 2] must be preserved verbatim; the mismatch is acknowledged and the signature wins.\",\n    \"Input is 'a list of numbers' with no restriction to positive integers; floats and negatives are permitted.\",\n    \"Behavior for empty or single-element lists is unspecified by the requirements; the implementation must choose and document a deterministic behavior (return 0.0).\"\n  ],\n  \"responsibilities\": [\n    \"Enumerate every permutation of 'numbers' exactly once using itertools.permutations.\",\n    \"For each enumerated permutation, shuffle a mutable copy with shuffle before processing.\",\n    \"For each shuffled permutation, compute the sum of absolute differences between each pair of consecutive elements.\",\n    \"Average these sums over all processed permutations (denominator = number of permutations processed) and return the result as a float.\"\n  ],\n  \"preconditions\": [\n    \"'numbers' is a list whose elements are numeric (int or float).\",\n    \"The default argument expression numbers=list(range(1, 3)) is preserved verbatim in the signature.\"\n  ],\n  \"postconditions\": [\n    \"Return value is a float equal to the mean of the per-permutation consecutive-absolute-difference sums.\",\n    \"The input list 'numbers' is not mutated by the function.\",\n    \"For a list of length n >= 2, exactly n! permutations are processed and averaged.\"\n  ],\n  \"invariants\": [\n    \"Every permutation of the input is processed exactly once per call.\",\n    \"Each permutation is shuffled before its consecutive-difference sum is computed.\",\n    \"The average's denominator equals the number of permutations processed (n! for length n >= 2).\",\n    \"The result is always of type float.\"\n  ],\n  \"edge_cases\": [\n    \"Empty list: no permutations with consecutive pairs exist; return 0.0 (behavior chosen since unspecified).\",\n    \"Single-element list: no consecutive pairs exist; return 0.0 (behavior chosen since unspecified).\",\n    \"Two-element list (the signature default [1, 2]): both orderings are processed; each yields the same absolute difference, so the result equals abs(a-b) as a float.\",\n    \"Lists containing floats or negative numbers are supported and processed identically.\",\n    \"Duplicate values in the list: itertools.permutations yields duplicate orderings; all are processed and counted in the denominator.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Default invocation processes all permutations of [1, 2].\",\n      \"expected_behavior\": \"task_func() returns 1.0 (both permutations [1,2] and [2,1] yield |1-2| = 1; average is 1.0).\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Result is a float for any valid numeric list input.\",\n      \"expected_behavior\": \"isinstance(task_func(some_list), float) is True for lists of ints or floats.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Denominator equals the number of permutations processed.\",\n      \"expected_behavior\": \"For a length-n list (n >= 2), the returned value equals (sum over all n! shuffled permutations of their consecutive-abs-diff sums) / n!.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Empty and single-element lists do not raise.\",\n      \"expected_behavior\": \"task_func([]) and task_func([5]) each return 0.0.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Input list is not mutated.\",\n      \"expected_behavior\": \"The caller's list has the same contents and order after the call as before.\"\n    },\n    {\n      \"id\": \"AC6\",\n      \"description\": \"Each enumerated permutation is shuffled before difference computation.\",\n      \"expected_behavior\": \"The implementation applies shuffle to each permutation copy prior to computing consecutive absolute differences, consistent with the clarified decision.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 681,
+        "completion_tokens": 1159,
+        "total_tokens": 1840,
+        "reasoning_tokens": 99,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 14.961,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Compute the average, over all permutations of the input list, of the sum of absolute differences betwee",
+      "response_text": "# PLAN.md — Implementation Plan for `task_func`\n\n## 1. Target Interface (verbatim contract)\n\n```python\nimport itertools\nfrom random import shuffle\n\n\ndef task_func(numbers=list(range(1, 3))):  # default expression preserved verbatim\n    ...\n    return <float>\n```\n\n- Module-top imports: `import itertools`, `from random import shuffle` — exactly as required.\n- Default parameter expression `numbers=list(range(1, 3))` must appear **character-for-character** in the signature (AC1 precondition; clarified decision #3 — the `[1, 2]` default wins over the documented \"1 to 10\" prose).\n\n---\n\n## 2. Core Algorithm (maps to responsibilities R1–R4)\n\n| Step | Implementation | Satisfies |\n|------|----------------|-----------|\n| S1 | `n = len(numbers)`; if `n <= 1: return 0.0` | Edge cases E1, E2; AC4 |\n| S2 | `total = 0.0`; `count = 0` | Accumulator setup |\n| S3 | `for perm in itertools.permutations(numbers):` — enumerates every ordering exactly once | R1; Invariant I1 |\n| S4 | `perm_list = list(perm)`; `shuffle(perm_list)` — shuffle a **mutable copy**, never the tuple or the caller's list | R2; Invariant I2; AC5, AC6 |\n| S5 | `s = sum(abs(perm_list[i] - perm_list[i+1]) for i in range(n - 1))`; `total += s`; `count += 1` | R3 |\n| S6 | `return float(total / count)` | R4; Invariant I4; AC2 |\n\n**Denominator guard:** `count` is incremented once per permutation yielded by `itertools.permutations`, so for `n >= 2` it equals `n!` exactly — no separate `math.factorial` call needed and no risk of divergence (Invariant I3, AC3). The `n <= 1` early return in S1 prevents a division-by-zero that would otherwise occur at S6.\n\n---\n\n## 3. Invariant → Guard Mapping\n\n| Invariant | Concrete guard in code |\n|-----------|------------------------|\n| I1: each permutation processed exactly once | Single pass over `itertools.permutations(numbers)`; no inner retry loops, no re-enumeration. |\n| I2: shuffle before diff computation | `shuffle(perm_list)` is the only statement between materializing the permutation and the `abs(...)` sum. |\n| I3: denominator = permutations processed | `count` incremented inside the loop; return divides by `count`, never by a precomputed `n!`. |\n| I4: result is `float` | Initialize `total = 0.0` **and** wrap the final division in `float(...)` so int-only inputs (e.g., `[1, 2]` → `1.0`) still return a float (AC1, AC2). |\n\n---\n\n## 4. Edge Case Handling\n\n| Edge case | Behavior | Mechanism |\n|-----------|----------|-----------|\n| E1: `[]` | Return `0.0`, no exception | S1 early return (`len <= 1`); also avoids `0/0` |\n| E2: `[5]` (single element) | Return `0.0` | Same early return |\n| E3: `[1, 2]` (signature default) | Returns `1.0` | Both orderings yield `abs(1-2)=1`; `float(1/2*2)` path → `1.0` |\n| E4: floats / negatives | Processed identically | `abs()` and subtraction are type-agnostic for numerics; no integer-only assumptions |\n| E5: duplicates (e.g., `[1, 1, 2]`) | Duplicate orderings all processed and counted | `itertools.permutations` yields position-based permutations; we deliberately do **not** deduplicate — denominator stays `n!` per clarified decision |\n\n---\n\n## 5. Error Conditions\n\n`error_handling` in SPEC is empty — no exceptions are raised or caught by design:\n\n- **No input validation** for non-list or non-numeric elements (preconditions place that burden on the caller). Do not add `try/except` or type checks that could alter behavior for valid inputs.\n- **Division-by-zero** is structurally impossible: the `n <= 1` early return guarantees `count >= 2` at the division site.\n- **Mutation safety** (AC5): the caller's `numbers` is only read (passed to `itertools.permutations`); shuffling operates on `list(perm)`, a fresh list per iteration. Never call `shuffle(numbers)`.\n\n---\n\n## 6. Non-Mutation & Determinism Notes\n\n- `itertools.permutations` returns tuples; `shuffle` requires a list — hence the mandatory `list(perm)` copy in S4. This copy also guarantees the original input is untouched.\n- No seed is set (clarified decision #1): results for `n >= 3` are stochastic per call, but the *expected* structure (mean over all `n!` shuffled sums) is deterministic. Tests must assert structural properties (AC2–AC6) or seed externally, not exact values for `n >= 3`.\n- For `n = 2`, shuffling cannot change the single consecutive difference, so the result is deterministic: `float(abs(a - b))` (AC1).\n\n---\n\n## 7. Acceptance Criteria Traceability\n\n| AC | Covered by |\n|----|-----------|\n| AC1 | S1–S6 with default `[1, 2]` → `1.0`; verbatim default in signature |\n| AC2 | `float(...)` wrapper at S6 + `total = 0.0` init |\n| AC3 | `count`-based denominator (S5/S6) |\n| AC4 | S1 early return `0.0` |\n| AC5 | Shuffle only on `list(perm)` copy; input never written |\n| AC6 | S4 ordering: materialize → shuffle → sum |\n\n## 8. Verification Checklist (pre-submit)\n\n- [ ] Signature contains `numbers=list(range(1, 3))` verbatim.\n- [ ] `import itertools` and `from random import shuffle` at module top.\n- [ ] `task_func()` → `1.0`; `task_func([])` → `0.0`; `task_func([5])` → `0.0`.\n- [ ] `isinstance(result, float)` holds for int and float inputs.\n- [ ] Caller's list byte-identical after call (compare copy before/after).\n- [ ] No deduplication of duplicate permutations; denominator is `n!`.",
+      "usage": {
+        "prompt_tokens": 1118,
+        "completion_tokens": 1487,
+        "total_tokens": 2605,
+        "reasoning_tokens": 21,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.642,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport itertools\nfrom random import shuffle\ndef task_func(numbers=list(range(1, 3))):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python cod",
+      "response_text": "```python\nimport itertools\nfrom random import shuffle\n\n\ndef task_func(numbers=list(range(1, 3))):\n    \"\"\"\n    Calculates the average of the sums of absolute differences between each pair\n    of consecutive numbers for all permutations of a given list. Each enumerated\n    permutation is shuffled (on a mutable copy) before calculating the differences.\n\n    Args:\n        numbers (list): A list of numbers. Default is list(range(1, 3)) = [1, 2].\n\n    Returns:\n        float: The average of the sums of absolute differences for each shuffled\n               permutation of the list. Returns 0.0 for empty or single-element\n               lists (no consecutive pairs exist).\n    \"\"\"\n    n = len(numbers)\n    if n <= 1:\n        return 0.0\n\n    total = 0.0\n    count = 0\n\n    for perm in itertools.permutations(numbers):\n        perm_list = list(perm)\n        shuffle(perm_list)\n        s = sum(abs(perm_list[i] - perm_list[i + 1]) for i in range(n - 1))\n        total += s\n        count += 1\n\n    return float(total / count)\n```",
+      "usage": {
+        "prompt_tokens": 3096,
+        "completion_tokens": 248,
+        "total_tokens": 3344,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 19.52,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport unittest\nimport math\n\ndef _noop(p):\n    pass\n\nclass TestTaskSpec(unittest.TestCase):\n    def setUp(self):\n        self.globals_ = task_func.__globals__\n        self.orig_shuffle = self.globals_.get('shuffle')\n\n    def tearDown(self):\n        if self.orig_shuffle is not None:\n            self.globals_['shuffle'] = self.orig_shuffle\n\n    def _patch(self, fn):\n        self.globals_['shuffle'] = fn\n\n    # AC1: default invocation -> 1.0\n    def test_default_returns_one(self):\n        r = task_func()\n        self.assertIsInstance(r, float)\n        self.assertEqual(r, 1.0)\n\n    # AC4: empty and single-element lists\n    def test_empty_and_single(self):\n        self.assertEqual(task_func([]), 0.0)\n        self.assertEqual(task_func([5]), 0.0)\n\n    # AC2: result is float for int/float lists\n    def test_float_return_type(self):\n        self.assertIsInstance(task_func([1, 2, 3]), float)\n        self.assertIsInstance(task_func([1.5, 2.5, 3.0]), float)\n        self.assertIsInstance(task_func([-1, 0.5]), float)\n\n    # AC5: input list not mutated\n    def test_no_mutation(self):\n        lst = [3, 1, 2]\n        before = list(lst)\n        task_func(lst)\n        self.assertEqual(lst, before)\n\n    # AC3: denominator = n!, all permutations enumerated exactly once\n    # (shuffle patched to no-op makes sums deterministic)\n    def test_denominator_and_enumeration(self):\n        self._patch(_noop)\n        # [1,2,3]: sums 2,3,3,3,3,2 -> 16/6\n        self.assertAlmostEqual(task_func([1, 2, 3]), 16.0 / 6.0, places=9)\n        # duplicates [2,1,1]: 6 orderings, sums 1,2,1,1,2,1 -> 8/6\n        self.assertAlmostEqual(task_func([2, 1, 1]), 8.0 / 6.0, places=9)\n        # floats/negatives [-1, 0.5]: both orderings give 1.5\n        self.assertAlmostEqual(task_func([-1, 0.5]), 1.5, places=9)\n\n    # AC6: shuffle applied once per permutation, on a copy (not caller's list)\n    def test_shuffle_called_per_permutation_on_copy(self):\n        calls = []\n        lst = [1, 2, 3]\n        def counting(p):\n            calls.append(p)\n        self._patch(counting)\n        task_func(lst)\n        self.assertEqual(len(calls), math.factorial(3))\n        for p in calls:\n            self.assertIsNot(p, lst)  # must shuffle a mutable copy\n        calls.clear()\n        task_func([1, 2])\n        self.assertEqual(len(calls), 2)\n        calls.clear()\n        task_func([])      # no permutations -> no shuffle calls\n        self.assertEqual(len(calls), 0)\n        calls.clear()\n        task_func([7])     # single element -> no shuffle calls\n        self.assertEqual(len(calls), 0)\n\n    # AC6 (behavioral): with real shuffle, result for [1,2,3] stays within\n    # the min/max possible consecutive-abs-diff sums (2 and 4)\n    def test_real_shuffle_bounds(self):\n        for _ in range(20):\n            r = task_func([1, 2, 3])\n            self.assertGreaterEqual(r, 2.0)\n            self.assertLessEqual(r, 4.0)\n\nif __name__ == '__main__':\n    unittest.main(verbosity=0)\n```",
+      "usage": {
+        "prompt_tokens": 1170,
+        "completion_tokens": 2049,
+        "total_tokens": 3219,
+        "reasoning_tokens": 1234,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 6287,
+    "completion_tokens": 5380,
+    "total_tokens": 11667,
+    "reasoning_tokens": 1612,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 712,
+    "completion_tokens": 1130,
+    "total_tokens": 1842,
+    "reasoning_tokens": 612,
+    "cost_usd": 0.00062984
+  },
+  "total_usage": {
+    "prompt_tokens": 6999,
+    "completion_tokens": 6510,
+    "total_tokens": 13509,
+    "reasoning_tokens": 2224,
+    "cost_usd": 0.00062984
+  },
+  "wall_clock_sec": 69.69,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 10,
+    "total_tests": 10,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 5.623,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_custom_list",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_default_numbers",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_empty_list",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_identical_elements",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_large_list_with_seed",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_mixed_numbers",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_negative_numbers",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_random_behavior",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_single_element",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_specific_value_with_seed",
+        "passed": true
+      }
+    ]
+  }
+}

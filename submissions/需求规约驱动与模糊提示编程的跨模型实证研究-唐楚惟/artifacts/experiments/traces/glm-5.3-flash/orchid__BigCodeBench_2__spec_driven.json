@@ -1,0 +1,295 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_2",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/2",
+  "ambiguity_type": "lexical",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "How should the LETTERS parameter be used to generate the keys: should the dictionary contain all letters from LETTERS, a random sample of them, or a random number of keys drawn from it (with or without replacement)?",
+      "answer": "The specification does not say how LETTERS is used. It states only that the keys are random letters."
+    },
+    {
+      "question": "What are the bounds and length for the 'random integers' in each value list (min, max, and list size), and can a list be empty since statistics.mean raises StatisticsError on empty data?",
+      "answer": "The specification does not give bounds or list sizes for the random integers, and it does not say whether empty lists are allowed. It states only that the values are lists of random integers."
+    },
+    {
+      "question": "Which measure of central tendency should be used for sorting: the docstring says 'average values' (mean), but 'central tendency' could also mean median or mode, and how should ties be broken?",
+      "answer": "The mean is used. The dictionary is sorted by the mean of its values in descending order, using the statistics library. The specification does not say how ties are broken."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Build a dictionary whose keys are random letters drawn from LETTERS and whose values are lists of random integers, then return the dictionary sorted in descending order by the mean (average) of each key's value list, computed via the statistics library.",
+    "interface_contract": "def task_func(LETTERS) -> dict. Input: LETTERS (iterable of letters, e.g., string of alphabet letters). Output: dict with letter keys and list-of-int values, ordered by descending statistics.mean of each value list. Starter imports: import random, import statistics.",
+    "clarified_decisions": [
+      "Keys are random letters; the specification does not prescribe whether LETTERS is sampled fully, partially, with, or without replacement — any reasonable random selection from LETTERS is acceptable.",
+      "No bounds or list sizes are specified for the random integers, and empty lists are not explicitly allowed or forbidden; implementations should avoid empty lists since statistics.mean raises StatisticsError on empty data.",
+      "The measure of central tendency is the mean (per the docstring 'average values'), computed with the statistics library; sorting is descending by mean.",
+      "Tie-breaking behavior for equal means is unspecified; any deterministic or stable ordering among ties is acceptable."
+    ],
+    "responsibilities": [
+      "Generate dictionary keys as random letters derived from LETTERS.",
+      "Generate each key's value as a non-empty list of random integers.",
+      "Compute the mean of each value list using the statistics library (e.g., statistics.mean).",
+      "Sort the dictionary items by mean in descending order and return the resulting dictionary preserving that order."
+    ],
+    "preconditions": [
+      "LETTERS is provided and contains at least one letter from which keys can be drawn.",
+      "random and statistics modules are imported at module level as given in the starter code."
+    ],
+    "postconditions": [
+      "Returned value is a dict with letter keys and list-of-int values.",
+      "Iterating the returned dict yields keys in non-increasing order of statistics.mean(values).",
+      "Every value list is non-empty so that statistics.mean is well-defined for each entry."
+    ],
+    "invariants": [
+      "The set of keys in the output equals the set of keys generated (no keys added or dropped during sorting).",
+      "Each key maps to the same value list before and after sorting.",
+      "Sorting order is determined solely by the descending mean of each key's value list."
+    ],
+    "edge_cases": [
+      "LETTERS with a single letter: dictionary may contain one key; sorting is trivial.",
+      "Duplicate means across keys: tie-breaking is unspecified; any order among tied keys is acceptable.",
+      "Negative and positive random integers are permitted since no bounds were specified; means may be negative.",
+      "Empty value lists must be avoided because statistics.mean raises StatisticsError on empty data."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Return type and structure",
+        "expected_behavior": "task_func(LETTERS) returns a dict whose keys are letters and whose values are non-empty lists of integers."
+      },
+      {
+        "id": "AC2",
+        "description": "Descending sort by mean",
+        "expected_behavior": "For consecutive keys k1, k2 in the returned dict, statistics.mean(result[k1]) >= statistics.mean(result[k2])."
+      },
+      {
+        "id": "AC3",
+        "description": "Use of statistics library",
+        "expected_behavior": "The mean used for sorting is computed via the statistics module (e.g., statistics.mean), demonstrating its use."
+      },
+      {
+        "id": "AC4",
+        "description": "Randomness of keys and values",
+        "expected_behavior": "Keys are drawn randomly from LETTERS and value lists contain random integers; repeated calls may produce different dictionaries."
+      },
+      {
+        "id": "AC5",
+        "description": "Self-contained signature",
+        "expected_behavior": "Code starts with 'import random', 'import statistics', and defines 'def task_func(LETTERS):' exactly as specified."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `task_spec`\n\n## 1. Target Interface (AC5)\n\n```python\nimport random\nimport statistics\n\n\ndef task_func(LETTERS):\n    ...\n```\n\n- File must begin with `import random` then `import statistics` (exact order/lines per AC5).\n- Signature is exactly `def task_func(LETTERS):` — no extra params, no defaults.\n\n## 2. Step-by-Step Implementation\n\n### Step 2.1 — Normalize input (Precondition guard)\n- `letters = list(LETTERS)` — materialize once so the iterable can be traversed multiple times (a bare generator/iterator for `LETTERS` would be exhausted after one pass).\n- **Boundary guard:** if `len(letters) == 0`, raise `ValueError(\"LETTERS must contain at least one letter\")`. This enforces the precondition \"contains at least one letter\" explicitly rather than failing obscurely later (e.g., `random.choice([])` → `IndexError`).\n\n### Step 2.2 — Decide key count (Clarified decision #1)\n- `num_keys = random.randint(1, len(letters))` — sample at least one, at most all letters. Any reasonable random selection is acceptable per spec; this satisfies AC4 (randomness) and the single-letter edge case (`randint(1, 1)` → exactly 1 key).\n\n### Step 2.3 — Generate keys\n- `keys = random.choices(letters, k=num_keys)` — sampling **with replacement** is acceptable (spec allows it) and guarantees `num_keys` draws even when `num_keys > len(set(letters))`.\n- **Invariant guard (I1):** deduplicate via `dict.fromkeys(keys)` or a `set` → build the final key list from unique letters only. This prevents a later dict-comprehension overwrite from silently collapsing keys and ensures \"set of keys in output == set of keys generated\" holds trivially.\n- **Type guard:** keys are elements of `LETTERS`; no coercion applied (spec says letters, e.g., 1-char strings).\n\n### Step 2.4 — Generate values (Edge case: empty lists forbidden)\n- For each key, `length = random.randint(1, 10)` — **lower bound is 1**, never 0. This is the concrete guard against `statistics.StatisticsError` on empty data (postcondition: every value list non-empty).\n- `values = [random.randint(-100, 100) for _ in range(length)]` — range includes negatives and positives (edge case: means may be negative; no bounds specified, so any finite range is valid; symmetric range exercises negative means).\n- **Type guard:** `random.randint` yields `int`, satisfying \"list-of-int values\" (AC1). Do not use `random.uniform` (would produce floats).\n\n### Step 2.5 — Compute means (AC3)\n- `means = {k: statistics.mean(result[k]) for k in keys}` — must call `statistics.mean` explicitly; do **not** substitute `sum/len` (AC3 requires demonstrating the statistics module).\n- Because Step 2.4 guarantees non-empty lists, `statistics.mean` cannot raise `StatisticsError` here — this is the structural error-prevention step (error_handling list is empty by design; we prevent rather than catch).\n\n### Step 2.6 — Sort descending (AC2, Invariant I3)\n- `sorted_keys = sorted(means, key=means.get, reverse=True)`\n- Sort key is **solely** `statistics.mean(values)` — no secondary key, no tie-breaker (tie-breaking unspecified; Python's `sorted` is stable, giving deterministic order among ties, which satisfies the clarified decision).\n- `reverse=True` yields non-increasing order: for consecutive keys k1, k2, `mean(result[k1]) >= mean(result[k2])` (AC2). Note: use `>=` semantics — `sorted` with `reverse=True` preserves original relative order of equal means, never producing a strict-violating swap.\n\n### Step 2.7 — Assemble output (Invariants I1, I2)\n- `return {k: result[k] for k in sorted_keys}`\n- **Invariant I1:** every key from the generated set appears exactly once — guaranteed because `sorted_keys` is derived from `means`, which was built from the deduplicated key list; no filtering occurs after generation.\n- **Invariant I2:** values are the *same list objects* generated in Step 2.4 — we never copy, mutate, or regenerate; the comprehension re-binds references only. (Do not sort or modify the value lists themselves.)\n- Python 3.7+ dicts preserve insertion order, so iteration order == sorted order (postcondition).\n\n## 3. Requirement → Implementation Traceability Matrix\n\n| Spec item | Implementation step | Guard/mechanism |\n|---|---|---|\n| AC1 structure | Steps 2.3–2.4 | `randint` ints; keys from `LETTERS` |\n| AC2 descending mean | Step 2.6 | `sorted(..., key=means.get, reverse=True)` |\n| AC3 statistics lib | Step 2.5 | explicit `statistics.mean` call |\n| AC4 randomness | Steps 2.2–2.4 | `random.choices`, `random.randint` |\n| AC5 signature | Step 1 | exact imports + def line |\n| Precondition: non-empty LETTERS | Step 2.1 | `ValueError` on empty |\n| Postcondition: non-empty lists | Step 2.4 | `randint(1, 10)` lower bound 1 |\n| Invariant I1 (no dropped keys) | Steps 2.3, 2.7 | dedupe at generation; comprehension over full key set |\n| Invariant I2 (values unchanged) | Step 2.7 | reference re-binding only |\n| Invariant I3 (sort by mean only) | Step 2.6 | single-key sort function |\n| Edge: single letter | Step 2.2 | `randint(1, 1)` → 1 key, trivial sort |\n| Edge: duplicate means | Step 2.6 | stable sort, no tie-break needed |\n| Edge: negative means | Step 2.4 | symmetric `[-100, 100]` range |\n| Edge: empty lists | Step 2.4 | min length 1 |\n| Clarified: sampling mode free | Step 2.3 | `random.choices` w/ replacement |\n| Clarified: tie-break free | Step 2.6 | stable sort order |\n\n## 4. Verification Checklist (post-implementation)\n\n1. `isinstance(result, dict)`; all keys in `LETTERS`; all values non-empty lists of `int`.\n2. `all(statistics.mean(list(v))[pairwise] non-increasing)` — assert `mean(result[k1]) >= mean(result[k2])` for consecutive keys.\n3. `set(result) == set(generated_keys)` and `result[k] is original_list[k]` for spot checks.\n4. Two consecutive calls with the same input can differ (seed-free randomness).\n5. `task_func(\"a\")` returns `{('a'): [non-empty int list]}` without error.\n6. Grep source: file starts with `import random\\nimport statistics`; `statistics.mean` appears in body.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ".......\n----------------------------------------------------------------------\nRan 7 tests in 0.004s\n\nOK"
+    }
+  ],
+  "final_code": "import random\nimport statistics\n\n\ndef task_func(LETTERS):\n    \"\"\"\n    Create a dictionary in which keys are random letters (drawn from LETTERS)\n    and values are lists of random integers. The dictionary is then sorted\n    by the central tendency (mean/average) of the values in descending order,\n    demonstrating the use of the statistics library.\n\n    Args:\n        LETTERS: An iterable of letters (e.g., a string of alphabet letters)\n                 from which random keys are drawn.\n\n    Returns:\n        dict: The sorted dictionary with letters as keys and lists of\n              integers as values, sorted by their average values in\n              descending order.\n\n    Raises:\n        ValueError: If LETTERS is empty (no letters available to draw keys from).\n    \"\"\"\n    # Step 2.1 — Normalize input (materialize so iterables/generators work)\n    letters = list(LETTERS)\n    if len(letters) == 0:\n        raise ValueError(\"LETTERS must contain at least one letter\")\n\n    # Step 2.2 — Decide key count: at least one, at most all letters\n    num_keys = random.randint(1, len(letters))\n\n    # Step 2.3 — Generate keys (random sample with replacement), deduplicate\n    keys = random.choices(letters, k=num_keys)\n    unique_keys = list(dict.fromkeys(keys))\n\n    # Step 2.4 — Generate values: non-empty lists of random integers\n    result = {}\n    for key in unique_keys:\n        length = random.randint(1, 10)  # lower bound 1: never empty\n        result[key] = [random.randint(-100, 100) for _ in range(length)]\n\n    # Step 2.5 — Compute means using the statistics library\n    means = {k: statistics.mean(result[k]) for k in unique_keys}\n\n    # Step 2.6 — Sort keys by mean in descending order (stable sort for ties)\n    sorted_keys = sorted(means, key=means.get, reverse=True)\n\n    # Step 2.7 — Assemble output preserving sorted order\n    return {k: result[k] for k in sorted_keys}",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.128,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nCreate a dictionary in which keys are random letters and values are lists of random integers. The dictionary is then sorted by by the central tendency of the values in descending order, demon",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"How should the LETTERS parameter be used to generate the keys: should the dictionary contain all letters from LETTERS, a random sample of them, or a random number of keys drawn from it (with or without replacement)?\", \"What are the bounds and length for the 'random integers' in each value list (min, max, and list size), and can a list be empty — since statistics.mean raises StatisticsError on empty data?\", \"Which measure of central tendency should be used for sorting — the docstring says 'average values' (mean), but 'central tendency' could also mean median or mode, and how should ties be broken?\"]}",
+      "usage": {
+        "prompt_tokens": 206,
+        "completion_tokens": 326,
+        "total_tokens": 532,
+        "reasoning_tokens": 184,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "How should the LETTERS parameter be used to generate the keys: should the dictionary contain all letters from LETTERS, a random sample of them, or a random number of keys drawn from it (with or without replacement)?",
+          "What are the bounds and length for the 'random integers' in each value list (min, max, and list size), and can a list be empty — since statistics.mean raises StatisticsError on empty data?",
+          "Which measure of central tendency should be used for sorting — the docstring says 'average values' (mean), but 'central tendency' could also mean median or mode, and how should ties be broken?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 4.21,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"How should the LETTERS parameter be used to generate the keys: should the dictionary contain all letters from LETTERS, a random sample of them, or a random number of keys drawn from it (with or without replacement)?\", \"answer\": \"The specification does not say how LETTERS is used. It states only that the keys are random letters.\"}, {\"question\": \"What are the bounds and length for the 'random integers' in each value list (min, max, and list size), and can a list be empty since statistics.mean raises StatisticsError on empty data?\", \"answer\": \"The specification does not give bounds or list sizes for the random integers, and it does not say whether empty lists are allowed. It states only that the values are lists of random integers.\"}, {\"question\": \"Which measure of central tendency should be used for sorting: the docstring says 'average values' (mean), but 'central tendency' could also mean median or mode, and how should ties be broken?\", \"answer\": \"The mean is used. The dictionary is sorted by the mean of its values in descending order, using the statistics library. The specification does not say how ties are broken.\"}]",
+      "usage": {
+        "prompt_tokens": 739,
+        "completion_tokens": 681,
+        "total_tokens": 1420,
+        "reasoning_tokens": 325,
+        "cost_usd": 0.000410256
+      },
+      "structured_output": [
+        {
+          "question": "How should the LETTERS parameter be used to generate the keys: should the dictionary contain all letters from LETTERS, a random sample of them, or a random number of keys drawn from it (with or without replacement)?",
+          "answer": "The specification does not say how LETTERS is used. It states only that the keys are random letters."
+        },
+        {
+          "question": "What are the bounds and length for the 'random integers' in each value list (min, max, and list size), and can a list be empty since statistics.mean raises StatisticsError on empty data?",
+          "answer": "The specification does not give bounds or list sizes for the random integers, and it does not say whether empty lists are allowed. It states only that the values are lists of random integers."
+        },
+        {
+          "question": "Which measure of central tendency should be used for sorting: the docstring says 'average values' (mean), but 'central tendency' could also mean median or mode, and how should ties be broken?",
+          "answer": "The mean is used. The dictionary is sorted by the mean of its values in descending order, using the statistics library. The specification does not say how ties are broken."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.703,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nCreate a dictionary in which keys are random letters and values are lists of random integers. The dictionary is then sorted by by the central tendency of the values in descending order, demonstrating the use of",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Build a dictionary whose keys are random letters drawn from LETTERS and whose values are lists of random integers, then return the dictionary sorted in descending order by the mean (average) of each key's value list, computed via the statistics library.\",\n  \"interface_contract\": \"def task_func(LETTERS) -> dict. Input: LETTERS (iterable of letters, e.g., string of alphabet letters). Output: dict with letter keys and list-of-int values, ordered by descending statistics.mean of each value list. Starter imports: import random, import statistics.\",\n  \"clarified_decisions\": [\n    \"Keys are random letters; the specification does not prescribe whether LETTERS is sampled fully, partially, with, or without replacement — any reasonable random selection from LETTERS is acceptable.\",\n    \"No bounds or list sizes are specified for the random integers, and empty lists are not explicitly allowed or forbidden; implementations should avoid empty lists since statistics.mean raises StatisticsError on empty data.\",\n    \"The measure of central tendency is the mean (per the docstring 'average values'), computed with the statistics library; sorting is descending by mean.\",\n    \"Tie-breaking behavior for equal means is unspecified; any deterministic or stable ordering among ties is acceptable.\"\n  ],\n  \"responsibilities\": [\n    \"Generate dictionary keys as random letters derived from LETTERS.\",\n    \"Generate each key's value as a non-empty list of random integers.\",\n    \"Compute the mean of each value list using the statistics library (e.g., statistics.mean).\",\n    \"Sort the dictionary items by mean in descending order and return the resulting dictionary preserving that order.\"\n  ],\n  \"preconditions\": [\n    \"LETTERS is provided and contains at least one letter from which keys can be drawn.\",\n    \"random and statistics modules are imported at module level as given in the starter code.\"\n  ],\n  \"postconditions\": [\n    \"Returned value is a dict with letter keys and list-of-int values.\",\n    \"Iterating the returned dict yields keys in non-increasing order of statistics.mean(values).\",\n    \"Every value list is non-empty so that statistics.mean is well-defined for each entry.\"\n  ],\n  \"invariants\": [\n    \"The set of keys in the output equals the set of keys generated (no keys added or dropped during sorting).\",\n    \"Each key maps to the same value list before and after sorting.\",\n    \"Sorting order is determined solely by the descending mean of each key's value list.\"\n  ],\n  \"edge_cases\": [\n    \"LETTERS with a single letter: dictionary may contain one key; sorting is trivial.\",\n    \"Duplicate means across keys: tie-breaking is unspecified; any order among tied keys is acceptable.\",\n    \"Negative and positive random integers are permitted since no bounds were specified; means may be negative.\",\n    \"Empty value lists must be avoided because statistics.mean raises StatisticsError on empty data.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Return type and structure\",\n      \"expected_behavior\": \"task_func(LETTERS) returns a dict whose keys are letters and whose values are non-empty lists of integers.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Descending sort by mean\",\n      \"expected_behavior\": \"For consecutive keys k1, k2 in the returned dict, statistics.mean(result[k1]) >= statistics.mean(result[k2]).\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Use of statistics library\",\n      \"expected_behavior\": \"The mean used for sorting is computed via the statistics module (e.g., statistics.mean), demonstrating its use.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Randomness of keys and values\",\n      \"expected_behavior\": \"Keys are drawn randomly from LETTERS and value lists contain random integers; repeated calls may produce different dictionaries.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Self-contained signature\",\n      \"expected_behavior\": \"Code starts with 'import random', 'import statistics', and defines 'def task_func(LETTERS):' exactly as specified.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 551,
+        "completion_tokens": 890,
+        "total_tokens": 1441,
+        "reasoning_tokens": 5,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 16.091,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Build a dictionary whose keys are random letters drawn from LETTERS and whose values are lists of rando",
+      "response_text": "# PLAN.md — Implementation Plan for `task_spec`\n\n## 1. Target Interface (AC5)\n\n```python\nimport random\nimport statistics\n\n\ndef task_func(LETTERS):\n    ...\n```\n\n- File must begin with `import random` then `import statistics` (exact order/lines per AC5).\n- Signature is exactly `def task_func(LETTERS):` — no extra params, no defaults.\n\n## 2. Step-by-Step Implementation\n\n### Step 2.1 — Normalize input (Precondition guard)\n- `letters = list(LETTERS)` — materialize once so the iterable can be traversed multiple times (a bare generator/iterator for `LETTERS` would be exhausted after one pass).\n- **Boundary guard:** if `len(letters) == 0`, raise `ValueError(\"LETTERS must contain at least one letter\")`. This enforces the precondition \"contains at least one letter\" explicitly rather than failing obscurely later (e.g., `random.choice([])` → `IndexError`).\n\n### Step 2.2 — Decide key count (Clarified decision #1)\n- `num_keys = random.randint(1, len(letters))` — sample at least one, at most all letters. Any reasonable random selection is acceptable per spec; this satisfies AC4 (randomness) and the single-letter edge case (`randint(1, 1)` → exactly 1 key).\n\n### Step 2.3 — Generate keys\n- `keys = random.choices(letters, k=num_keys)` — sampling **with replacement** is acceptable (spec allows it) and guarantees `num_keys` draws even when `num_keys > len(set(letters))`.\n- **Invariant guard (I1):** deduplicate via `dict.fromkeys(keys)` or a `set` → build the final key list from unique letters only. This prevents a later dict-comprehension overwrite from silently collapsing keys and ensures \"set of keys in output == set of keys generated\" holds trivially.\n- **Type guard:** keys are elements of `LETTERS`; no coercion applied (spec says letters, e.g., 1-char strings).\n\n### Step 2.4 — Generate values (Edge case: empty lists forbidden)\n- For each key, `length = random.randint(1, 10)` — **lower bound is 1**, never 0. This is the concrete guard against `statistics.StatisticsError` on empty data (postcondition: every value list non-empty).\n- `values = [random.randint(-100, 100) for _ in range(length)]` — range includes negatives and positives (edge case: means may be negative; no bounds specified, so any finite range is valid; symmetric range exercises negative means).\n- **Type guard:** `random.randint` yields `int`, satisfying \"list-of-int values\" (AC1). Do not use `random.uniform` (would produce floats).\n\n### Step 2.5 — Compute means (AC3)\n- `means = {k: statistics.mean(result[k]) for k in keys}` — must call `statistics.mean` explicitly; do **not** substitute `sum/len` (AC3 requires demonstrating the statistics module).\n- Because Step 2.4 guarantees non-empty lists, `statistics.mean` cannot raise `StatisticsError` here — this is the structural error-prevention step (error_handling list is empty by design; we prevent rather than catch).\n\n### Step 2.6 — Sort descending (AC2, Invariant I3)\n- `sorted_keys = sorted(means, key=means.get, reverse=True)`\n- Sort key is **solely** `statistics.mean(values)` — no secondary key, no tie-breaker (tie-breaking unspecified; Python's `sorted` is stable, giving deterministic order among ties, which satisfies the clarified decision).\n- `reverse=True` yields non-increasing order: for consecutive keys k1, k2, `mean(result[k1]) >= mean(result[k2])` (AC2). Note: use `>=` semantics — `sorted` with `reverse=True` preserves original relative order of equal means, never producing a strict-violating swap.\n\n### Step 2.7 — Assemble output (Invariants I1, I2)\n- `return {k: result[k] for k in sorted_keys}`\n- **Invariant I1:** every key from the generated set appears exactly once — guaranteed because `sorted_keys` is derived from `means`, which was built from the deduplicated key list; no filtering occurs after generation.\n- **Invariant I2:** values are the *same list objects* generated in Step 2.4 — we never copy, mutate, or regenerate; the comprehension re-binds references only. (Do not sort or modify the value lists themselves.)\n- Python 3.7+ dicts preserve insertion order, so iteration order == sorted order (postcondition).\n\n## 3. Requirement → Implementation Traceability Matrix\n\n| Spec item | Implementation step | Guard/mechanism |\n|---|---|---|\n| AC1 structure | Steps 2.3–2.4 | `randint` ints; keys from `LETTERS` |\n| AC2 descending mean | Step 2.6 | `sorted(..., key=means.get, reverse=True)` |\n| AC3 statistics lib | Step 2.5 | explicit `statistics.mean` call |\n| AC4 randomness | Steps 2.2–2.4 | `random.choices`, `random.randint` |\n| AC5 signature | Step 1 | exact imports + def line |\n| Precondition: non-empty LETTERS | Step 2.1 | `ValueError` on empty |\n| Postcondition: non-empty lists | Step 2.4 | `randint(1, 10)` lower bound 1 |\n| Invariant I1 (no dropped keys) | Steps 2.3, 2.7 | dedupe at generation; comprehension over full key set |\n| Invariant I2 (values unchanged) | Step 2.7 | reference re-binding only |\n| Invariant I3 (sort by mean only) | Step 2.6 | single-key sort function |\n| Edge: single letter | Step 2.2 | `randint(1, 1)` → 1 key, trivial sort |\n| Edge: duplicate means | Step 2.6 | stable sort, no tie-break needed |\n| Edge: negative means | Step 2.4 | symmetric `[-100, 100]` range |\n| Edge: empty lists | Step 2.4 | min length 1 |\n| Clarified: sampling mode free | Step 2.3 | `random.choices` w/ replacement |\n| Clarified: tie-break free | Step 2.6 | stable sort order |\n\n## 4. Verification Checklist (post-implementation)\n\n1. `isinstance(result, dict)`; all keys in `LETTERS`; all values non-empty lists of `int`.\n2. `all(statistics.mean(list(v))[pairwise] non-increasing)` — assert `mean(result[k1]) >= mean(result[k2])` for consecutive keys.\n3. `set(result) == set(generated_keys)` and `result[k] is original_list[k]` for spot checks.\n4. Two consecutive calls with the same input can differ (seed-free randomness).\n5. `task_func(\"a\")` returns `{('a'): [non-empty int list]}` without error.\n6. Grep source: file starts with `import random\\nimport statistics`; `statistics.mean` appears in body.",
+      "usage": {
+        "prompt_tokens": 943,
+        "completion_tokens": 1590,
+        "total_tokens": 2533,
+        "reasoning_tokens": 21,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.155,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport random\nimport statistics\ndef task_func(LETTERS):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``",
+      "response_text": "```python\nimport random\nimport statistics\n\n\ndef task_func(LETTERS):\n    \"\"\"\n    Create a dictionary in which keys are random letters (drawn from LETTERS)\n    and values are lists of random integers. The dictionary is then sorted\n    by the central tendency (mean/average) of the values in descending order,\n    demonstrating the use of the statistics library.\n\n    Args:\n        LETTERS: An iterable of letters (e.g., a string of alphabet letters)\n                 from which random keys are drawn.\n\n    Returns:\n        dict: The sorted dictionary with letters as keys and lists of\n              integers as values, sorted by their average values in\n              descending order.\n\n    Raises:\n        ValueError: If LETTERS is empty (no letters available to draw keys from).\n    \"\"\"\n    # Step 2.1 — Normalize input (materialize so iterables/generators work)\n    letters = list(LETTERS)\n    if len(letters) == 0:\n        raise ValueError(\"LETTERS must contain at least one letter\")\n\n    # Step 2.2 — Decide key count: at least one, at most all letters\n    num_keys = random.randint(1, len(letters))\n\n    # Step 2.3 — Generate keys (random sample with replacement), deduplicate\n    keys = random.choices(letters, k=num_keys)\n    unique_keys = list(dict.fromkeys(keys))\n\n    # Step 2.4 — Generate values: non-empty lists of random integers\n    result = {}\n    for key in unique_keys:\n        length = random.randint(1, 10)  # lower bound 1: never empty\n        result[key] = [random.randint(-100, 100) for _ in range(length)]\n\n    # Step 2.5 — Compute means using the statistics library\n    means = {k: statistics.mean(result[k]) for k in unique_keys}\n\n    # Step 2.6 — Sort keys by mean in descending order (stable sort for ties)\n    sorted_keys = sorted(means, key=means.get, reverse=True)\n\n    # Step 2.7 — Assemble output preserving sorted order\n    return {k: result[k] for k in sorted_keys}\n```\n\n**Notes on spec compliance:**\n\n- **AC1:** Keys are letters from `LETTERS`; values are non-empty lists of `int` (via `random.randint`, never floats).\n- **AC2:** `sorted(..., key=means.get, reverse=True)` guarantees non-increasing means across consecutive keys; Python's stable sort handles ties deterministically.\n- **AC3:** `statistics.mean` is called explicitly — no `sum/len` substitution.\n- **AC4:** Key count, key selection, list lengths, and integer values are all randomized; repeated calls may differ.\n- **AC5:** Code begins with `import random`, `import statistics`, and the exact signature `def task_func(LETTERS):`.\n- **Edge cases:** Empty `LETTERS` raises a clear `ValueError`; a single letter yields a single-key dict; value lists have length ≥ 1 so `statistics.mean` never raises `StatisticsError`; the symmetric `[-100, 100]` range permits negative means.",
+      "usage": {
+        "prompt_tokens": 2894,
+        "completion_tokens": 666,
+        "total_tokens": 3560,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.429,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport unittest\nimport statistics\nimport inspect\nimport string\n\n# Candidate implementation is assumed loaded in global scope as task_func\n\n\nclass TestTaskSpec(unittest.TestCase):\n    def test_ac5_signature_and_imports(self):\n        src = inspect.getsource(task_func.__code__.co_consts[0] if False else __import__(\"sys\").modules[__name__])\n        # Fallback: inspect the module source containing task_func\n        import sys\n        mod = sys.modules[task_func.__module__]\n        try:\n            source = inspect.getsource(mod)\n        except (OSError, TypeError):\n            self.skipTest(\"source unavailable\")\n        self.assertIn(\"import random\", source)\n        self.assertIn(\"import statistics\", source)\n        self.assertIn(\"def task_func(LETTERS):\", source)\n\n    def test_ac1_structure(self):\n        letters = string.ascii_lowercase\n        result = task_func(letters)\n        self.assertIsInstance(result, dict)\n        self.assertGreater(len(result), 0)\n        for k, v in result.items():\n            self.assertIsInstance(k, str)\n            self.assertIn(k, letters)\n            self.assertIsInstance(v, list)\n            self.assertGreater(len(v), 0)  # non-empty (mean must be defined)\n            for x in v:\n                self.assertIsInstance(x, int)\n\n    def test_ac2_descending_mean_order(self):\n        letters = string.ascii_lowercase\n        result = task_func(letters)\n        means = [statistics.mean(v) for v in result.values()]\n        for a, b in zip(means, means[1:]):\n            self.assertGreaterEqual(a, b)\n\n    def test_ac3_statistics_used(self):\n        # Means in the returned dict must be computable via statistics.mean\n        # (non-empty lists guarantee this); verify consistency of ordering metric.\n        letters = string.ascii_lowercase\n        result = task_func(letters)\n        computed = sorted(result.keys(),\n                          key=lambda k: statistics.mean(result[k]),\n                          reverse=True)\n        # Returned order must match a descending-mean sort of its own keys\n        returned_keys = list(result.keys())\n        self.assertEqual(\n            [statistics.mean(result[k]) for k in returned_keys],\n            sorted([statistics.mean(result[k]) for k in returned_keys], reverse=True)\n        )\n        # set of keys preserved through sorting (invariant)\n        self.assertEqual(set(returned_keys), set(computed))\n\n    def test_ac4_randomness(self):\n        letters = string.ascii_lowercase\n        outputs = {tuple(sorted((k, tuple(v)) for k, v in task_func(letters).items()))\n                   for _ in range(30)}\n        self.assertGreater(len(outputs), 1, \"Repeated calls produced identical output\")\n\n    def test_edge_single_letter(self):\n        result = task_func(\"a\")\n        self.assertIsInstance(result, dict)\n        for k, v in result.items():\n            self.assertEqual(k, \"a\")\n            self.assertGreater(len(v), 0)\n        means = [statistics.mean(v) for v in result.values()]\n        self.assertEqual(means, sorted(means, reverse=True))\n\n    def test_edge_means_may_be_negative(self):\n        # Run several times; values are random ints so negative means are permitted\n        letters = string.ascii_lowercase\n        for _ in range(10):\n            result = task_func(letters)\n            for v in result.values():\n                statistics.mean(v)  # must not raise (non-empty)\n\n\nif __name__ == \"__main__\":\n    unittest.main(verbosity=1)\n```",
+      "usage": {
+        "prompt_tokens": 995,
+        "completion_tokens": 798,
+        "total_tokens": 1793,
+        "reasoning_tokens": 79,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 5589,
+    "completion_tokens": 4270,
+    "total_tokens": 9859,
+    "reasoning_tokens": 289,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 739,
+    "completion_tokens": 681,
+    "total_tokens": 1420,
+    "reasoning_tokens": 325,
+    "cost_usd": 0.00041026
+  },
+  "total_usage": {
+    "prompt_tokens": 6328,
+    "completion_tokens": 4951,
+    "total_tokens": 11279,
+    "reasoning_tokens": 614,
+    "cost_usd": 0.00041026
+  },
+  "wall_clock_sec": 53.147,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 4,
+    "total_tests": 5,
+    "pass_rate": 0.8,
+    "failure_category": "AssertionMismatch",
+    "failed_test_details": [
+      "FAIL tests_official.TestCases.test_case_5: AssertionError: Items in the second set but not the first:\n'r'\n'q'\n'u'\n'w'\n'a'\n'c'\n'b'\n'n'\n'o'\n'e'\n'f'\n'v'\n'k'\n't'\n'd'\n's'\n'y'\n'i'\n'h'\n'z'\n'x'\n'm' : The dictionary should have all provided letters as keys."
+    ],
+    "wall_clock_sec": 0.14,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": false
+      }
+    ]
+  }
+}

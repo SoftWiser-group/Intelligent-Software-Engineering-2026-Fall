@@ -1,0 +1,415 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_41_abc391_g",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_41 (abc391_g)",
+  "ambiguity_type": "Terminology,Output Format,Units",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "For each k, should the count be strings whose LCS with S has length exactly k, or at least k?",
+      "answer": "We should count only the strings whose longest common subsequence with S has length exactly k.",
+      "matched_key_idx": 1,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 1,
+    "key_questions_hit": 1,
+    "hit_sequence": [
+      1
+    ],
+    "tkqr": 0.613147,
+    "ora": 0.292206
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "For each k from 0 through N, count lowercase strings of length M whose longest common subsequence with S has length exactly k.",
+    "interface_contract": "Read N and M, then S, from standard input. Write N+1 integer answer tokens to standard output in increasing k order, separated by whitespace.",
+    "clarified_decisions": [
+      "Count strings whose LCS length is exactly k, not at least k.",
+      "The count for each k ranges over all 26^M lowercase English strings of length M."
+    ],
+    "responsibilities": [
+      "Compute the exact LCS-length distribution between S and all candidate strings of length M.",
+      "Produce one count for every k in the inclusive range 0 through N.",
+      "Write the counts in increasing k order."
+    ],
+    "preconditions": [
+      "Input provides integer N and M with 1 ≤ N ≤ 10 and 1 ≤ M ≤ 100.",
+      "S consists only of lowercase English letters and has length exactly N."
+    ],
+    "postconditions": [
+      "Exactly N+1 answer values are emitted.",
+      "The value at index k is the number of length-M lowercase strings whose LCS with S has length exactly k.",
+      "All answer values are nonnegative integers and their sum is 26^M."
+    ],
+    "invariants": [
+      "For every candidate string, its LCS length is between 0 and min(N, M), inclusive.",
+      "Counts for k greater than min(N, M) are zero.",
+      "Each length-M lowercase string contributes to exactly one answer."
+    ],
+    "edge_cases": [
+      "The answer for k=0 counts strings having no common subsequence of positive length with S.",
+      "The answer for k=N is zero when M<N.",
+      "Counts may exceed fixed-width integer ranges and must be represented exactly."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "exact-length",
+        "description": "Distinguish exact LCS lengths from threshold counts.",
+        "expected_behavior": "Each output value counts only strings with LCS length equal to its corresponding k."
+      },
+      {
+        "id": "complete-range",
+        "description": "Include every required k value.",
+        "expected_behavior": "Output contains N+1 values ordered for k=0, 1, ..., N."
+      },
+      {
+        "id": "count-conservation",
+        "description": "Account for the full candidate-string space.",
+        "expected_behavior": "The sum of all output values is exactly 26^M."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Approach\n\nUse dynamic programming over LCS rows while consuming the candidate string one character at a time.\n\nA state is the immutable tuple `row[0..N]`, where `row[i]` is the LCS length between `S[0..i]` and the candidate prefix processed so far. For each state and each lowercase letter `c`, compute the next row:\n\n- `next[0] = 0`\n- For `i = 1..N`:\n  `next[i] = max(row[i], next[i-1], row[i-1] + (S[i-1] == c))`\n\nAggregate counts for identical next rows. Initialize the empty-prefix state—all zeros—with count `1`. After `M` steps, add each state’s count to the answer at index `row[N]`.\n\nThis yields **exact** LCS-length counts, not threshold counts. Each transition considers all 26 letters, so candidate strings are counted with their full multiplicity.\n\n## Helpers and guards\n\n- **Input validation:** Parse integer `N`, integer `M`, and `S`; check `1 ≤ N ≤ 10`, `1 ≤ M ≤ 100`, `len(S) == N`, and that every character of `S` is lowercase `a`–`z` before indexing or allocating.\n- **`advance(row, c)`:** Implement the recurrence above and return an immutable row suitable as a map key.\n- **DP layer update:** For each state count, apply `advance` for every letter and add the count to the resulting state. Use arbitrary-precision integers for all counts and additions.\n- **Final aggregation:** Allocate `N+1` zero-initialized arbitrary-precision counts and add each final state’s count at index `row[N]`. Emit all entries in index order, separated by whitespace.\n\n## Invariants, edge cases, and checks\n\n- Every row begins at zero, is nondecreasing, and each adjacent difference is 0 or 1. Thus at most `2^N` distinct states are possible; LCS values remain in `0..min(N,M)`.\n- The final index is the **exact** LCS length. In particular, `k=0` is the count of strings with no shared character, and all indices above `min(N,M)` remain zero. When `M < N`, index `N` is therefore zero.\n- Every length-`t` candidate string contributes once per transition path. Optionally assert after each layer that the sum of state counts is `26^t`; assert at completion that the answer sum is `26^M`.\n- Emit exactly `N+1` nonnegative integer tokens. Use decimal integer formatting; do not use floating point or fixed-width arithmetic, since counts can exceed native integer ranges.\n\n## Error handling\n\n`error_handling` is empty and the stated input constraints are preconditions, so no invalid-input output behavior is specified. Validate inputs to prevent indexing and type-boundary errors; do not invent a success-output format for invalid input.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import sys\n\ndef main():\n    data = sys.stdin.read().split()\n    if len(data) < 3:\n        return\n\n    try:\n        n = int(data[0])\n        m = int(data[1])\n        s = data[2].decode() if isinstance(data[2], bytes) else data[2]\n    except (ValueError, UnicodeDecodeError):\n        return\n\n    if not (1 <= n <= 10 and 1 <= m <= 100):\n        return\n    if len(s) != n or any(ch < 'a' or ch > 'z' for ch in s):\n        return\n\n    dp = {(0,) * (n + 1): 1}\n\n    for _ in range(m):\n        next_dp = {}\n        for row, count in dp.items():\n            for c in range(26):\n                ch = chr(ord('a') + c)\n                nxt = [0] * (n + 1)\n                for i in range(1, n + 1):\n                    nxt[i] = max(\n                        row[i],\n                        nxt[i - 1],\n                        row[i - 1] + (s[i - 1] == ch),\n                    )\n                key = tuple(nxt)\n                next_dp[key] = next_dp.get(key, 0) + count\n        dp = next_dp\n\n    answer = [0] * (n + 1)\n    for row, count in dp.items():\n        answer[row[n]] += count\n\n    sys.stdout.write(\" \".join(map(str, answer)) + \"\\n\")\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 2.828,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\":\"ask\",\"question\":\"For each k, should the count be strings whose LCS with S has length exactly k, or at least k?\"}",
+      "usage": {
+        "prompt_tokens": 307,
+        "completion_tokens": 156,
+        "total_tokens": 463,
+        "reasoning_tokens": 118,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "For each k, should the count be strings whose LCS with S has length exactly k, or at least k?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 6.138,
+      "prompt_excerpt": "For each k, should the count be strings whose LCS with S has length exactly k, or at least k?",
+      "response_text": "We should count only the strings whose longest common subsequence with S has length exactly k.",
+      "usage": {
+        "prompt_tokens": 1134,
+        "completion_tokens": 14,
+        "total_tokens": 1148,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0001192
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 3.808,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\":\"ready\",\"reason\":\"The stakeholder clarified that each answer counts strings whose LCS with S has length exactly k. The string length, alphabet, and full k range are specified; no modulo is stated, so the counts are exact integers.\"}",
+      "usage": {
+        "prompt_tokens": 383,
+        "completion_tokens": 287,
+        "total_tokens": 670,
+        "reasoning_tokens": 230,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.719,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nYou are given a lowercase English string S of length N and an integer M. For each k=0,1,\\ldots,N, solve the following problem:\n- There are 26^M lowercase English strings of length M. Among these, find the numbe",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For each k from 0 through N, count lowercase strings of length M whose longest common subsequence with S has length exactly k.\",\n  \"interface_contract\": \"Read N and M, then S, from standard input. Write N+1 integer answer tokens to standard output in increasing k order, separated by whitespace.\",\n  \"clarified_decisions\": [\n    \"Count strings whose LCS length is exactly k, not at least k.\",\n    \"The count for each k ranges over all 26^M lowercase English strings of length M.\"\n  ],\n  \"responsibilities\": [\n    \"Compute the exact LCS-length distribution between S and all candidate strings of length M.\",\n    \"Produce one count for every k in the inclusive range 0 through N.\",\n    \"Write the counts in increasing k order.\"\n  ],\n  \"preconditions\": [\n    \"Input provides integer N and M with 1 ≤ N ≤ 10 and 1 ≤ M ≤ 100.\",\n    \"S consists only of lowercase English letters and has length exactly N.\"\n  ],\n  \"postconditions\": [\n    \"Exactly N+1 answer values are emitted.\",\n    \"The value at index k is the number of length-M lowercase strings whose LCS with S has length exactly k.\",\n    \"All answer values are nonnegative integers and their sum is 26^M.\"\n  ],\n  \"invariants\": [\n    \"For every candidate string, its LCS length is between 0 and min(N, M), inclusive.\",\n    \"Counts for k greater than min(N, M) are zero.\",\n    \"Each length-M lowercase string contributes to exactly one answer.\"\n  ],\n  \"edge_cases\": [\n    \"The answer for k=0 counts strings having no common subsequence of positive length with S.\",\n    \"The answer for k=N is zero when M<N.\",\n    \"Counts may exceed fixed-width integer ranges and must be represented exactly.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"exact-length\",\n      \"description\": \"Distinguish exact LCS lengths from threshold counts.\",\n      \"expected_behavior\": \"Each output value counts only strings with LCS length equal to its corresponding k.\"\n    },\n    {\n      \"id\": \"complete-range\",\n      \"description\": \"Include every required k value.\",\n      \"expected_behavior\": \"Output contains N+1 values ordered for k=0, 1, ..., N.\"\n    },\n    {\n      \"id\": \"count-conservation\",\n      \"description\": \"Account for the full candidate-string space.\",\n      \"expected_behavior\": \"The sum of all output values is exactly 26^M.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 408,
+        "completion_tokens": 918,
+        "total_tokens": 1326,
+        "reasoning_tokens": 345,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 15.4,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For each k from 0 through N, count lowercase strings of length M whose longest common subsequence with ",
+      "response_text": "# PLAN.md\n\n## Approach\n\nUse dynamic programming over LCS rows while consuming the candidate string one character at a time.\n\nA state is the immutable tuple `row[0..N]`, where `row[i]` is the LCS length between `S[0..i]` and the candidate prefix processed so far. For each state and each lowercase letter `c`, compute the next row:\n\n- `next[0] = 0`\n- For `i = 1..N`:\n  `next[i] = max(row[i], next[i-1], row[i-1] + (S[i-1] == c))`\n\nAggregate counts for identical next rows. Initialize the empty-prefix state—all zeros—with count `1`. After `M` steps, add each state’s count to the answer at index `row[N]`.\n\nThis yields **exact** LCS-length counts, not threshold counts. Each transition considers all 26 letters, so candidate strings are counted with their full multiplicity.\n\n## Helpers and guards\n\n- **Input validation:** Parse integer `N`, integer `M`, and `S`; check `1 ≤ N ≤ 10`, `1 ≤ M ≤ 100`, `len(S) == N`, and that every character of `S` is lowercase `a`–`z` before indexing or allocating.\n- **`advance(row, c)`:** Implement the recurrence above and return an immutable row suitable as a map key.\n- **DP layer update:** For each state count, apply `advance` for every letter and add the count to the resulting state. Use arbitrary-precision integers for all counts and additions.\n- **Final aggregation:** Allocate `N+1` zero-initialized arbitrary-precision counts and add each final state’s count at index `row[N]`. Emit all entries in index order, separated by whitespace.\n\n## Invariants, edge cases, and checks\n\n- Every row begins at zero, is nondecreasing, and each adjacent difference is 0 or 1. Thus at most `2^N` distinct states are possible; LCS values remain in `0..min(N,M)`.\n- The final index is the **exact** LCS length. In particular, `k=0` is the count of strings with no shared character, and all indices above `min(N,M)` remain zero. When `M < N`, index `N` is therefore zero.\n- Every length-`t` candidate string contributes once per transition path. Optionally assert after each layer that the sum of state counts is `26^t`; assert at completion that the answer sum is `26^M`.\n- Emit exactly `N+1` nonnegative integer tokens. Use decimal integer formatting; do not use floating point or fixed-width arithmetic, since counts can exceed native integer ranges.\n\n## Error handling\n\n`error_handling` is empty and the stated input constraints are preconditions, so no invalid-input output behavior is specified. Validate inputs to prevent indexing and type-boundary errors; do not invent a success-output format for invalid input.",
+      "usage": {
+        "prompt_tokens": 623,
+        "completion_tokens": 1957,
+        "total_tokens": 2580,
+        "reasoning_tokens": 1319,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.533,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nYou are given a lowercase English string S of length N and an integer M. For each k=0,1,\\ldots,N, solve the following ",
+      "response_text": "```python\nimport sys\n\ndef main():\n    data = sys.stdin.read().split()\n    if len(data) < 3:\n        return\n\n    try:\n        n = int(data[0])\n        m = int(data[1])\n        s = data[2].decode() if isinstance(data[2], bytes) else data[2]\n    except (ValueError, UnicodeDecodeError):\n        return\n\n    if not (1 <= n <= 10 and 1 <= m <= 100):\n        return\n    if len(s) != n or any(ch < 'a' or ch > 'z' for ch in s):\n        return\n\n    dp = {(0,) * (n + 1): 1}\n\n    for _ in range(m):\n        next_dp = {}\n        for row, count in dp.items():\n            for c in range(26):\n                ch = chr(ord('a') + c)\n                nxt = [0] * (n + 1)\n                for i in range(1, n + 1):\n                    nxt[i] = max(\n                        row[i],\n                        nxt[i - 1],\n                        row[i - 1] + (s[i - 1] == ch),\n                    )\n                key = tuple(nxt)\n                next_dp[key] = next_dp.get(key, 0) + count\n        dp = next_dp\n\n    answer = [0] * (n + 1)\n    for row, count in dp.items():\n        answer[row[n]] += count\n\n    sys.stdout.write(\" \".join(map(str, answer)) + \"\\n\")\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1471,
+        "completion_tokens": 538,
+        "total_tokens": 2009,
+        "reasoning_tokens": 190,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 12.333,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport math\nimport subprocess\nimport sys\n\n\ndef check(n, m, s, expected):\n    result = subprocess.run(\n        [sys.executable, \"solution.py\"],\n        input=f\"{n} {m}\\n{s}\\n\",\n        text=True,\n        capture_output=True,\n    )\n    assert result.returncode == 0, f\"Non-zero exit: {result.stderr}\"\n    try:\n        actual = [int(token) for token in result.stdout.split()]\n    except ValueError as exc:\n        raise AssertionError(f\"Output contains a non-integer: {result.stdout!r}\") from exc\n    assert len(actual) == n + 1, f\"Expected {n + 1} values, got {len(actual)}\"\n    assert actual == expected, f\"For S={s!r}, M={m}: expected {expected}, got {actual}\"\n    assert all(value >= 0 for value in actual)\n    assert sum(actual) == 26**m\n\n\ncheck(1, 1, \"a\", [25, 1])\ncheck(2, 1, \"ab\", [24, 2, 0])\ncheck(2, 2, \"ab\", [576, 99, 1])\ncheck(3, 1, \"abc\", [23, 3, 0, 0])\ncheck(2, 2, \"aa\", [625, 50, 1])\n\n# With S = \"a\" * 10, the LCS is min(10, number of 'a's in the candidate).\nm = 100\nexpected = [math.comb(m, k) * 25 ** (m - k) for k in range(10)]\nexpected.append(26**m - sum(expected))\ncheck(10, m, \"a\" * 10, expected)\n```",
+      "usage": {
+        "prompt_tokens": 679,
+        "completion_tokens": 1357,
+        "total_tokens": 2036,
+        "reasoning_tokens": 966,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 3871,
+    "completion_tokens": 5213,
+    "total_tokens": 9084,
+    "reasoning_tokens": 3168,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1134,
+    "completion_tokens": 14,
+    "total_tokens": 1148,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0001192
+  },
+  "total_usage": {
+    "prompt_tokens": 5005,
+    "completion_tokens": 5227,
+    "total_tokens": 10232,
+    "reasoning_tokens": 3168,
+    "cost_usd": 0.0001192
+  },
+  "wall_clock_sec": 58.644,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 12,
+    "total_tests": 35,
+    "pass_rate": 0.3429,
+    "failure_category": "WrongAnswer",
+    "failed_test_details": [
+      "Case 3 WA: expected='309810541 226923474 392073062 146769908 221445233 435648037 862664208 238437587', got='8663234049605954426644038200675212212900743262211018069459689001 153879157814223'",
+      "Case 4 WA: expected='982924732 813568972 462150280 225425899 791397061 343883352 255144267 555192171 ', got='1606938044258990275541962092341162602522202993782792835301376 371415966289373841'",
+      "Case 5 WA: expected='964457014 201796869 68364395 338365799 396120848 867395697 152282323 501362419 8', got='30554168511348120687456498190289414837794542697652319391777741033223490614731629'",
+      "Case 6 WA: expected='735876258 763971940', got='62230152778611417071440640537801242405902521687211671331011166147896988340353834'"
+    ],
+    "wall_clock_sec": 5.771,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": false
+      },
+      {
+        "id": "case_4",
+        "passed": false
+      },
+      {
+        "id": "case_5",
+        "passed": false
+      },
+      {
+        "id": "case_6",
+        "passed": false
+      },
+      {
+        "id": "case_7",
+        "passed": false
+      },
+      {
+        "id": "case_8",
+        "passed": false
+      },
+      {
+        "id": "case_9",
+        "passed": false
+      },
+      {
+        "id": "case_10",
+        "passed": false
+      },
+      {
+        "id": "case_11",
+        "passed": false
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": false
+      },
+      {
+        "id": "case_14",
+        "passed": false
+      },
+      {
+        "id": "case_15",
+        "passed": false
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": false
+      },
+      {
+        "id": "case_18",
+        "passed": false
+      },
+      {
+        "id": "case_19",
+        "passed": false
+      },
+      {
+        "id": "case_20",
+        "passed": false
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": false
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": false
+      },
+      {
+        "id": "case_27",
+        "passed": false
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": false
+      },
+      {
+        "id": "case_30",
+        "passed": false
+      },
+      {
+        "id": "case_31",
+        "passed": false
+      },
+      {
+        "id": "case_32",
+        "passed": false
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

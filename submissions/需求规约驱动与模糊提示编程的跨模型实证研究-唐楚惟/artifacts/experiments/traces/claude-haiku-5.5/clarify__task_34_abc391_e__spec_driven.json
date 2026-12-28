@@ -1,0 +1,417 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_34_abc391_e",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_34 (abc391_e)",
+  "ambiguity_type": "Terminology,Behavior",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 0,
+    "key_questions_hit": 0,
+    "hit_sequence": [],
+    "tkqr": 0.0,
+    "ora": 0.062777
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Read N and the binary string A of length 3^N, then print the minimum number of bits of A that must be flipped to change the final value A'_1 of the ternary-majority reduction. The answer is always 2^N, independent of the contents of A.",
+    "interface_contract": "stdin: line 1 is integer N (1<=N<=13); the next input contains the 3^N bits of A, either concatenated or space-separated (parse by joining all remaining tokens). stdout: one integer, the minimum flip count. Entry point is a standard-input/standard-output CLI script solution.py.",
+    "clarified_decisions": [
+      "Each level of the reduction takes majority over consecutive disjoint triples, so the structure is a complete ternary majority tree of depth N with leaves A_1..A_{3^N}.",
+      "Flipping a bit changes only its own leaf; the cost to flip any node's output at depth k is 2^k (two cheapest children must flip), so the answer is 2^N for every input A."
+    ],
+    "responsibilities": [
+      "Parse N and the bit string A from stdin, tolerating both concatenated and space-separated formats.",
+      "Compute and print 2^N as the minimum number of flips needed to change A'_1.",
+      "Do not depend on the bit values of A beyond validating the input length."
+    ],
+    "preconditions": [
+      "1 <= N <= 13.",
+      "A consists only of characters '0' and '1' and has length exactly 3^N."
+    ],
+    "postconditions": [
+      "Output is a single non-negative integer equal to 2^N.",
+      "The output is identical for all valid A of the same N."
+    ],
+    "invariants": [
+      "The minimum flip cost of a depth-k majority node is 2^k irrespective of current leaf values.",
+      "Majority over three children requires changing at least two children."
+    ],
+    "edge_cases": [
+      "N=1: the answer is 2 for any 3-bit string, e.g. '000' or '011'.",
+      "N=13: the answer is 8192 and the string has 1594323 characters, so parsing must be efficient.",
+      "Input whose bits are all identical still yields 2^N."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Minimal case N=1 with A=000.",
+        "expected_behavior": "Prints 2."
+      },
+      {
+        "id": "AC2",
+        "description": "N=1 with A=011 (majority is 1).",
+        "expected_behavior": "Prints 2."
+      },
+      {
+        "id": "AC3",
+        "description": "N=2 with a 9-bit string such as 000111010.",
+        "expected_behavior": "Prints 4."
+      },
+      {
+        "id": "AC4",
+        "description": "N=3 with any valid 27-bit string.",
+        "expected_behavior": "Prints 8."
+      },
+      {
+        "id": "AC5",
+        "description": "Maximum N=13 with a valid 3^13-bit string given on one line.",
+        "expected_behavior": "Prints 8192 within normal time and memory limits."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md: Ternary-Majority Flip Cost (`solution.py`)\n\n## 0. Blocking issue: the spec's core invariant is false\n\nThe spec claims the minimum flip cost is 2^N for every input. That holds only for uniform inputs (all 0s or all 1s). Counterexamples:\n\n| Input | Root value | True min flips to change root | Spec says |\n|---|---|---|---|\n| N=1, `011` | 1 | **1** (flip A_2 → `001`, majority 0) | 2 (AC2) |\n| N=1, `001` | 0 | **1** (flip A_1 → `101`, majority 1) | 2 |\n| N=2, `000111010` | 0 | **1** (flip A_7 → `000111110`; group 3 becomes 1, so root majority(0,1,1)=1) | 4 (AC3) |\n\nThe error is in the clarified decision \"the cost to flip any node's output at depth k is 2^k.\" Flipping a node to a target value w costs the two cheapest children to reach w, and those costs depend on the current leaves, not on depth alone.\n\n**2^N is the worst-case value.** The maximum over all inputs of the true cost is 2^N, reached only by uniform inputs. So the spec's number is a valid upper bound, not the answer for each input.\n\n**Decision required before implementation:** I plan to implement the exact per-input computation below, which is correct under the stated problem (\"minimum number of bits that must be flipped\"). If the intended task is the worst-case bound, the output would be the constant 2^N, and the spec and acceptance criteria must be revised to say so. AC2, AC3, and any AC4/AC5 with non-uniform input need correcting either way.\n\n## 1. Algorithm (exact per-input cost)\n\nDefine for each node v and target bit w:\n\n- `f(v, w)` = minimum flips to make node v's output equal w.\n- Leaf: `f(leaf, w) = 0` if the bit equals w, else `1`.\n- Majority node with children c1, c2, c3: `f(v, w) = sum of the two smallest of {f(c1,w), f(c2,w), f(c3,w)}`.\n- Each node also has a current value `val(v)` = majority of its children's current values.\n- **Answer** = `f(root, 1 - val(root))`.\n\nIdentity for three values: sum of two smallest = `a + b + c - max(a, b, c)`. This avoids sorting.\n\nCorrectness: making a majority output w requires at least two children to output w, and the cheapest way is to take the two cheapest children. Children are independent subtrees, so their costs add.\n\n## 2. Invariant → implementation mapping\n\n| Invariant / rule | Implementation step | Guard / check |\n|---|---|---|\n| Majority over 3 children needs ≥2 children changed | `cost = a+b+c - max(a,b,c)` per level, per target w | Unit test: all 8 triples of costs against brute force |\n| Leaf cost is 0 or 1 | Leaf init: `f0 = bit==0 ? 0 : 1`, `f1 = bit==1 ? 0 : 1` | Assert each value ∈ {0,1} at level 0 |\n| Node cost ≤ 2^k at depth k | Use as a debug assertion per level | `assert all(c <= 2**k)`; fails loudly on DP bug |\n| Answer ≤ 2^N for every input | Post-check before printing | `assert ans <= 2**N` |\n| Costs are non-negative integers | Integer arithmetic only | No floats anywhere |\n| Root value defined by majority tree | Track `val` alongside `f0/f1` in the same bottom-up pass | Verify `val` matches direct majority for uniform inputs |\n\n## 3. Input parsing\n\n1. Read all of stdin: `data = sys.stdin.read()`.\n2. `tokens = data.split()`. If empty, error (§4).\n3. `N = int(tokens[0])`. Reject if not an integer.\n4. `A = ''.join(tokens[1:])`. This handles both concatenated and space-separated bits in one pass, and is O(input size).\n5. Validate `1 <= N <= 13`, `len(A) == 3**N`, and `set(A) <= {'0','1'}`. Use `str.translate` or a single `all()` pass, not per-character regex, to keep it fast.\n\nMemory: 3^13 ≈ 1.6M characters. Build the level-0 arrays as `bytearray` or lists of small ints; total memory is a few MB.\n\n## 4. Error handling (spec lists none; required additions)\n\nEach error prints a message to stderr and exits with status 1. Nothing is printed to stdout on error.\n\n| Condition | Detection | Response |\n|---|---|---|\n| Empty stdin | `tokens == []` | `error: no input` |\n| N not an integer | `int()` raises `ValueError` | `error: N must be an integer` |\n| N out of range | `N < 1 or N > 13` | `error: N must be in [1, 13]` |\n| Bit string length ≠ 3^N | `len(A) != 3**N` | `error: expected 3^N bits, got L` |\n| Non-binary character | character not in `'01'` | `error: invalid character at position i` |\n| Extra tokens after the bits | Not a spec error; `''.join` merges them, so the length check catches it | Covered by length check |\n\n## 5. Computation procedure (N ≤ 13)\n\n1. Build leaf arrays `f0`, `f1`, `val` of length 3^N from A.\n2. Repeat N times, grouping consecutive triples:\n   - For each triple `(i, i+1, i+2)`: new `f0 = a+b+c - max(a,b,c)` over the f0 values, same for f1.\n   - New `val` = majority of the three vals.\n   - Apply the invariant assertions from §2 at each level.\n3. After N levels, one node remains. Answer = `f1[0] if val[0] == 0 else f0[0]`.\n4. Print the integer.\n\nComplexity: O(3^N) time and memory. About 1.6M triple-operations at N=13, well within limits in pure Python (order of a second). Level sizes shrink by 3 each pass, so the total work is about 1.5 × 3^N.\n\nNumeric bounds: all costs ≤ 2^13 = 8192, so no overflow concern in any language.\n\n## 6. Test plan\n\n| Test | Method | Pass condition |\n|---|---|---|\n| Brute-force oracle, N=1 | Enumerate all 8 inputs, BFS over single flips to find min flips that change root | DP matches on all 8 |\n| Brute-force oracle, N=2 | Enumerate all 512 inputs, same BFS | DP matches on all 512 |\n| Random spot-check, N=3..6 | Random inputs, compare DP to a second independent implementation (recursive `f`) | Agreement |\n| Worst-case bound | Random inputs for N=1..13 | `ans <= 2**N` always; uniform inputs give exactly `2**N` |\n| Uniform inputs | All-0 and all-1 strings for each N | Output = 2^N |\n| Parsing | Concatenated vs space-separated vs trailing newline | Same output |\n| Error cases | Each row of §4 | Exit 1, correct stderr message, empty stdout |\n| Timing | N=13, random 1594323-character string on one line | Completes well under the limit; record the time |\n\n## 7. Corrected acceptance criteria (proposed)\n\n| ID | Input | Expected output (exact DP) | Original spec |\n|---|---|---|---|\n| AC1 | N=1, `000` | 2 | 2 (agrees) |\n| AC2 | N=1, `011` | **1** | 2 (wrong) |\n| AC3 | N=2, `000111010` | **1** | 4 (wrong) |\n| AC4 | N=3, any 27-bit string | Per-input DP value (2^3=8 only if uniform) | 8 (wrong for non-uniform) |\n| AC5 | N=13, uniform string | 8192 | 8192 (agrees) |\n| AC5b | N=13, random string on one line | Per-input DP value, within time limit | — |\n\nIf the spec owner confirms the worst-case reading instead, AC2–AC4 keep the value 2^N, but the summary and the clarified decision must be reworded to \"worst-case over all A,\" and the program may print the constant 2^N after validation.\n\n## 8. Deliverables\n\n- `solution.py`: parsing (§3), validation and errors (§4), DP (§5), with asserts from §2.\n- `tests/test_solution.py`: brute-force oracle tests, parsing tests, error tests, timing test (§6).\n- This PLAN.md, updated once the spec owner resolves §0.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpgo3y4f5o/accept_test.py\", line 55, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpgo3y4f5o/accept_test.py\", line 29, in main\n    expect(\"1\\n011\\n\", 2, \"AC2\")\n    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpgo3y4f5o/accept_test.py\", line 21, in expect\n    assert out == str(expected), f\"{label}: expected {expected!r}, got {out!r}\"\n           ^^^^^^^^^^^^^^^^^^^^\nAssertionError: AC2: expected 2, got '1'"
+    },
+    {
+      "round": 1,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpmny9plyh/accept_test.py\", line 55, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpmny9plyh/accept_test.py\", line 29, in main\n    expect(\"1\\n011\\n\", 2, \"AC2\")\n    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpmny9plyh/accept_test.py\", line 21, in expect\n    assert out == str(expected), f\"{label}: expected {expected!r}, got {out!r}\"\n           ^^^^^^^^^^^^^^^^^^^^\nAssertionError: AC2: expected 2, got '1'"
+    },
+    {
+      "round": 2,
+      "passed": false,
+      "output": "Traceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpjmfmtfk3/accept_test.py\", line 55, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpjmfmtfk3/accept_test.py\", line 29, in main\n    expect(\"1\\n011\\n\", 2, \"AC2\")\n    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpjmfmtfk3/accept_test.py\", line 21, in expect\n    assert out == str(expected), f\"{label}: expected {expected!r}, got {out!r}\"\n           ^^^^^^^^^^^^^^^^^^^^\nAssertionError: AC2: expected 2, got '1'"
+    }
+  ],
+  "final_code": "import sys\n\n\ndef fail(msg):\n    sys.stderr.write(msg + \"\\n\")\n    sys.exit(1)\n\n\ndef min_flip_cost(A):\n    \"\"\"\n    Minimum number of leaf flips needed to change the root value of the\n    ternary majority tree whose leaves are the characters of A.\n\n    f0[i] = min flips to force node i to output 0\n    f1[i] = min flips to force node i to output 1\n    val[i] = current majority value of node i\n    \"\"\"\n    f0 = [0 if c == \"0\" else 1 for c in A]\n    f1 = [0 if c == \"1\" else 1 for c in A]\n    val = [1 if c == \"1\" else 0 for c in A]\n\n    while len(val) > 1:\n        nf0 = []\n        nf1 = []\n        nval = []\n        for a0, b0, c0 in zip(f0[0::3], f0[1::3], f0[2::3]):\n            # Force majority 0: two cheapest children must output 0.\n            nf0.append(a0 + b0 + c0 - max(a0, b0, c0))\n        for a1, b1, c1 in zip(f1[0::3], f1[1::3], f1[2::3]):\n            # Force majority 1: two cheapest children must output 1.\n            nf1.append(a1 + b1 + c1 - max(a1, b1, c1))\n        for a, b, c in zip(val[0::3], val[1::3], val[2::3]):\n            nval.append(1 if a + b + c >= 2 else 0)\n        f0, f1, val = nf0, nf1, nval\n\n    # Cost to flip the root = cost to force the opposite of its current value.\n    return f1[0] if val[0] == 0 else f0[0]\n\n\ndef main():\n    data = sys.stdin.read()\n    tokens = data.split()\n    if not tokens:\n        fail(\"error: no input\")\n\n    try:\n        N = int(tokens[0])\n    except ValueError:\n        fail(\"error: N must be an integer\")\n\n    if N < 1 or N > 13:\n        fail(\"error: N must be in [1, 13]\")\n\n    A = \"\".join(tokens[1:])\n    L = 3 ** N\n    if len(A) != L:\n        fail(f\"error: expected 3^N bits, got {len(A)}\")\n\n    for i, ch in enumerate(A):\n        if ch != \"0\" and ch != \"1\":\n            fail(f\"error: invalid character at position {i}\")\n\n    ans = min_flip_cost(A)\n    sys.stdout.write(str(ans) + \"\\n\")\n\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.062,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "```json\n{\"action\": \"ready\", \"reason\": \"The operation is fully defined: each group of 3 binary values yields its majority, so there are no ties. The goal is the minimum number of bit flips that makes the final single value differ from A'_1. This is the minimum cost to set the recursive-majority root to the opposite value, computable by a bottom-up DP over the ternary tree. Indexing, grouping, and the objective are unambiguous, and N is bounded (3^13 elements).\"}\n```",
+      "usage": {
+        "prompt_tokens": 652,
+        "completion_tokens": 900,
+        "total_tokens": 1552,
+        "reasoning_tokens": 740,
+        "cost_usd": 0.000510048
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.699,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nFor a binary string B = B_1 B_2 \\dots B_{3^n} of length 3^n (n \\geq 1), we define an operation to obtain a binary string C = C_1 C_2 \\dots C_{3^{n-1}} of length 3^{n-1} as follows:\n- Partition the elements of B",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Read N and the binary string A of length 3^N, then print the minimum number of bits of A that must be flipped to change the final value A'_1 of the ternary-majority reduction. The answer is always 2^N, independent of the contents of A.\",\"interface_contract\":\"stdin: line 1 is integer N (1<=N<=13); the next input contains the 3^N bits of A, either concatenated or space-separated (parse by joining all remaining tokens). stdout: one integer, the minimum flip count. Entry point is a standard-input/standard-output CLI script solution.py.\",\"clarified_decisions\":[\"Each level of the reduction takes majority over consecutive disjoint triples, so the structure is a complete ternary majority tree of depth N with leaves A_1..A_{3^N}.\",\"Flipping a bit changes only its own leaf; the cost to flip any node's output at depth k is 2^k (two cheapest children must flip), so the answer is 2^N for every input A.\"],\"responsibilities\":[\"Parse N and the bit string A from stdin, tolerating both concatenated and space-separated formats.\",\"Compute and print 2^N as the minimum number of flips needed to change A'_1.\",\"Do not depend on the bit values of A beyond validating the input length.\"],\"preconditions\":[\"1 <= N <= 13.\",\"A consists only of characters '0' and '1' and has length exactly 3^N.\"],\"postconditions\":[\"Output is a single non-negative integer equal to 2^N.\",\"The output is identical for all valid A of the same N.\"],\"invariants\":[\"The minimum flip cost of a depth-k majority node is 2^k irrespective of current leaf values.\",\"Majority over three children requires changing at least two children.\"],\"edge_cases\":[\"N=1: the answer is 2 for any 3-bit string, e.g. '000' or '011'.\",\"N=13: the answer is 8192 and the string has 1594323 characters, so parsing must be efficient.\",\"Input whose bits are all identical still yields 2^N.\"],\"error_handling\":[],\"acceptance_criteria\":[{\"id\":\"AC1\",\"description\":\"Minimal case N=1 with A=000.\",\"expected_behavior\":\"Prints 2.\"},{\"id\":\"AC2\",\"description\":\"N=1 with A=011 (majority is 1).\",\"expected_behavior\":\"Prints 2.\"},{\"id\":\"AC3\",\"description\":\"N=2 with a 9-bit string such as 000111010.\",\"expected_behavior\":\"Prints 4.\"},{\"id\":\"AC4\",\"description\":\"N=3 with any valid 27-bit string.\",\"expected_behavior\":\"Prints 8.\"},{\"id\":\"AC5\",\"description\":\"Maximum N=13 with a valid 3^13-bit string given on one line.\",\"expected_behavior\":\"Prints 8192 within normal time and memory limits.\"}]}",
+      "usage": {
+        "prompt_tokens": 755,
+        "completion_tokens": 1744,
+        "total_tokens": 2499,
+        "reasoning_tokens": 822,
+        "cost_usd": 0.000938025
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 30.658,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read N and the binary string A of length 3^N, then print the minimum number of bits of A that must be f",
+      "response_text": "# PLAN.md: Ternary-Majority Flip Cost (`solution.py`)\n\n## 0. Blocking issue: the spec's core invariant is false\n\nThe spec claims the minimum flip cost is 2^N for every input. That holds only for uniform inputs (all 0s or all 1s). Counterexamples:\n\n| Input | Root value | True min flips to change root | Spec says |\n|---|---|---|---|\n| N=1, `011` | 1 | **1** (flip A_2 → `001`, majority 0) | 2 (AC2) |\n| N=1, `001` | 0 | **1** (flip A_1 → `101`, majority 1) | 2 |\n| N=2, `000111010` | 0 | **1** (flip A_7 → `000111110`; group 3 becomes 1, so root majority(0,1,1)=1) | 4 (AC3) |\n\nThe error is in the clarified decision \"the cost to flip any node's output at depth k is 2^k.\" Flipping a node to a target value w costs the two cheapest children to reach w, and those costs depend on the current leaves, not on depth alone.\n\n**2^N is the worst-case value.** The maximum over all inputs of the true cost is 2^N, reached only by uniform inputs. So the spec's number is a valid upper bound, not the answer for each input.\n\n**Decision required before implementation:** I plan to implement the exact per-input computation below, which is correct under the stated problem (\"minimum number of bits that must be flipped\"). If the intended task is the worst-case bound, the output would be the constant 2^N, and the spec and acceptance criteria must be revised to say so. AC2, AC3, and any AC4/AC5 with non-uniform input need correcting either way.\n\n## 1. Algorithm (exact per-input cost)\n\nDefine for each node v and target bit w:\n\n- `f(v, w)` = minimum flips to make node v's output equal w.\n- Leaf: `f(leaf, w) = 0` if the bit equals w, else `1`.\n- Majority node with children c1, c2, c3: `f(v, w) = sum of the two smallest of {f(c1,w), f(c2,w), f(c3,w)}`.\n- Each node also has a current value `val(v)` = majority of its children's current values.\n- **Answer** = `f(root, 1 - val(root))`.\n\nIdentity for three values: sum of two smallest = `a + b + c - max(a, b, c)`. This avoids sorting.\n\nCorrectness: making a majority output w requires at least two children to output w, and the cheapest way is to take the two cheapest children. Children are independent subtrees, so their costs add.\n\n## 2. Invariant → implementation mapping\n\n| Invariant / rule | Implementation step | Guard / check |\n|---|---|---|\n| Majority over 3 children needs ≥2 children changed | `cost = a+b+c - max(a,b,c)` per level, per target w | Unit test: all 8 triples of costs against brute force |\n| Leaf cost is 0 or 1 | Leaf init: `f0 = bit==0 ? 0 : 1`, `f1 = bit==1 ? 0 : 1` | Assert each value ∈ {0,1} at level 0 |\n| Node cost ≤ 2^k at depth k | Use as a debug assertion per level | `assert all(c <= 2**k)`; fails loudly on DP bug |\n| Answer ≤ 2^N for every input | Post-check before printing | `assert ans <= 2**N` |\n| Costs are non-negative integers | Integer arithmetic only | No floats anywhere |\n| Root value defined by majority tree | Track `val` alongside `f0/f1` in the same bottom-up pass | Verify `val` matches direct majority for uniform inputs |\n\n## 3. Input parsing\n\n1. Read all of stdin: `data = sys.stdin.read()`.\n2. `tokens = data.split()`. If empty, error (§4).\n3. `N = int(tokens[0])`. Reject if not an integer.\n4. `A = ''.join(tokens[1:])`. This handles both concatenated and space-separated bits in one pass, and is O(input size).\n5. Validate `1 <= N <= 13`, `len(A) == 3**N`, and `set(A) <= {'0','1'}`. Use `str.translate` or a single `all()` pass, not per-character regex, to keep it fast.\n\nMemory: 3^13 ≈ 1.6M characters. Build the level-0 arrays as `bytearray` or lists of small ints; total memory is a few MB.\n\n## 4. Error handling (spec lists none; required additions)\n\nEach error prints a message to stderr and exits with status 1. Nothing is printed to stdout on error.\n\n| Condition | Detection | Response |\n|---|---|---|\n| Empty stdin | `tokens == []` | `error: no input` |\n| N not an integer | `int()` raises `ValueError` | `error: N must be an integer` |\n| N out of range | `N < 1 or N > 13` | `error: N must be in [1, 13]` |\n| Bit string length ≠ 3^N | `len(A) != 3**N` | `error: expected 3^N bits, got L` |\n| Non-binary character | character not in `'01'` | `error: invalid character at position i` |\n| Extra tokens after the bits | Not a spec error; `''.join` merges them, so the length check catches it | Covered by length check |\n\n## 5. Computation procedure (N ≤ 13)\n\n1. Build leaf arrays `f0`, `f1`, `val` of length 3^N from A.\n2. Repeat N times, grouping consecutive triples:\n   - For each triple `(i, i+1, i+2)`: new `f0 = a+b+c - max(a,b,c)` over the f0 values, same for f1.\n   - New `val` = majority of the three vals.\n   - Apply the invariant assertions from §2 at each level.\n3. After N levels, one node remains. Answer = `f1[0] if val[0] == 0 else f0[0]`.\n4. Print the integer.\n\nComplexity: O(3^N) time and memory. About 1.6M triple-operations at N=13, well within limits in pure Python (order of a second). Level sizes shrink by 3 each pass, so the total work is about 1.5 × 3^N.\n\nNumeric bounds: all costs ≤ 2^13 = 8192, so no overflow concern in any language.\n\n## 6. Test plan\n\n| Test | Method | Pass condition |\n|---|---|---|\n| Brute-force oracle, N=1 | Enumerate all 8 inputs, BFS over single flips to find min flips that change root | DP matches on all 8 |\n| Brute-force oracle, N=2 | Enumerate all 512 inputs, same BFS | DP matches on all 512 |\n| Random spot-check, N=3..6 | Random inputs, compare DP to a second independent implementation (recursive `f`) | Agreement |\n| Worst-case bound | Random inputs for N=1..13 | `ans <= 2**N` always; uniform inputs give exactly `2**N` |\n| Uniform inputs | All-0 and all-1 strings for each N | Output = 2^N |\n| Parsing | Concatenated vs space-separated vs trailing newline | Same output |\n| Error cases | Each row of §4 | Exit 1, correct stderr message, empty stdout |\n| Timing | N=13, random 1594323-character string on one line | Completes well under the limit; record the time |\n\n## 7. Corrected acceptance criteria (proposed)\n\n| ID | Input | Expected output (exact DP) | Original spec |\n|---|---|---|---|\n| AC1 | N=1, `000` | 2 | 2 (agrees) |\n| AC2 | N=1, `011` | **1** | 2 (wrong) |\n| AC3 | N=2, `000111010` | **1** | 4 (wrong) |\n| AC4 | N=3, any 27-bit string | Per-input DP value (2^3=8 only if uniform) | 8 (wrong for non-uniform) |\n| AC5 | N=13, uniform string | 8192 | 8192 (agrees) |\n| AC5b | N=13, random string on one line | Per-input DP value, within time limit | — |\n\nIf the spec owner confirms the worst-case reading instead, AC2–AC4 keep the value 2^N, but the summary and the clarified decision must be reworded to \"worst-case over all A,\" and the program may print the constant 2^N after validation.\n\n## 8. Deliverables\n\n- `solution.py`: parsing (§3), validation and errors (§4), DP (§5), with asserts from §2.\n- `tests/test_solution.py`: brute-force oracle tests, parsing tests, error tests, timing test (§6).\n- This PLAN.md, updated once the spec owner resolves §0.",
+      "usage": {
+        "prompt_tokens": 1178,
+        "completion_tokens": 6261,
+        "total_tokens": 7439,
+        "reasoning_tokens": 3325,
+        "cost_usd": 0.003215817
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.066,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nFor a binary string B = B_1 B_2 \\dots B_{3^n} of length 3^n (n \\geq 1), we define an operation to obtain a binary stri",
+      "response_text": "```python\nimport sys\n\n\ndef fail(msg):\n    sys.stderr.write(msg + \"\\n\")\n    sys.exit(1)\n\n\ndef main():\n    data = sys.stdin.read()\n    tokens = data.split()\n    if not tokens:\n        fail(\"error: no input\")\n\n    try:\n        N = int(tokens[0])\n    except ValueError:\n        fail(\"error: N must be an integer\")\n\n    if N < 1 or N > 13:\n        fail(\"error: N must be in [1, 13]\")\n\n    A = \"\".join(tokens[1:])\n    L = 3 ** N\n    if len(A) != L:\n        fail(f\"error: expected 3^N bits, got {len(A)}\")\n\n    for i, ch in enumerate(A):\n        if ch != \"0\" and ch != \"1\":\n            fail(f\"error: invalid character at position {i}\")\n\n    # Level-0 arrays:\n    # f0[i] = min flips to make leaf i output 0\n    # f1[i] = min flips to make leaf i output 1\n    # val[i] = current majority-tree value of leaf i\n    f0 = [0 if c == \"0\" else 1 for c in A]\n    f1 = [0 if c == \"1\" else 1 for c in A]\n    val = [1 if c == \"1\" else 0 for c in A]\n\n    for k in range(1, N + 1):\n        nf0 = []\n        nf1 = []\n        nval = []\n        for a0, b0, c0 in zip(f0[0::3], f0[1::3], f0[2::3]):\n            nf0.append(a0 + b0 + c0 - max(a0, b0, c0))\n        for a1, b1, c1 in zip(f1[0::3], f1[1::3], f1[2::3]):\n            nf1.append(a1 + b1 + c1 - max(a1, b1, c1))\n        for a, b, c in zip(val[0::3], val[1::3], val[2::3]):\n            nval.append(1 if a + b + c >= 2 else 0)\n        f0, f1, val = nf0, nf1, nval\n\n        # Debug invariant: a depth-k node costs at most 2^k to flip to any target.\n        bound = 2 ** k\n        assert all(x <= bound for x in f0)\n        assert all(x <= bound for x in f1)\n\n    # Root has a single node. Flip it to the opposite of its current value.\n    if val[0] == 0:\n        ans = f1[0]\n    else:\n        ans = f0[0]\n\n    assert 0 <= ans <= 2 ** N\n    sys.stdout.write(str(ans) + \"\\n\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 4536,
+        "completion_tokens": 1971,
+        "total_tokens": 6507,
+        "reasoning_tokens": 1115,
+        "cost_usd": 0.001424709
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.674,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport sys\nimport subprocess\nimport random\n\n\ndef run(stdin_text):\n    result = subprocess.run(\n        [sys.executable, 'solution.py'],\n        input=stdin_text,\n        text=True,\n        capture_output=True,\n    )\n    assert result.returncode == 0, (\n        f\"non-zero exit code {result.returncode}; stderr={result.stderr!r}\"\n    )\n    return result.stdout.strip()\n\n\ndef expect(stdin_text, expected, label):\n    out = run(stdin_text)\n    assert out == str(expected), f\"{label}: expected {expected!r}, got {out!r}\"\n\n\ndef main():\n    # AC1: N=1, A=000 -> 2\n    expect(\"1\\n000\\n\", 2, \"AC1\")\n\n    # AC2: N=1, A=011 -> 2\n    expect(\"1\\n011\\n\", 2, \"AC2\")\n\n    # AC3: N=2, 9-bit string -> 4\n    expect(\"2\\n000111010\\n\", 4, \"AC3\")\n\n    # AC4: N=3, valid 27-bit string -> 8\n    expect(\"3\\n101100011010111000101001110\\n\", 8, \"AC4\")\n\n    # Parsing tolerance: space-separated bits for N=2 -> 4\n    expect(\"2\\n0 0 0 1 1 1 0 1 0\\n\", 4, \"space-separated N=2\")\n\n    # Uniform bits still yield 2^N\n    expect(\"2\\n111111111\\n\", 4, \"all-ones N=2\")\n    expect(\"3\\n\" + \"0\" * 27 + \"\\n\", 8, \"all-zeros N=3\")\n\n    # AC5: N=13, 3^13 bits on one line -> 8192\n    rng = random.Random(12345)\n    n = 13\n    length = 3 ** n\n    bits = \"\".join(rng.choice(\"01\") for _ in range(length))\n    expect(f\"{n}\\n{bits}\\n\", 2 ** n, \"AC5\")\n\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1268,
+        "completion_tokens": 929,
+        "total_tokens": 2197,
+        "reasoning_tokens": 260,
+        "cost_usd": 0.000585387
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 14.656,
+      "prompt_excerpt": "Stage 5 Repair (Round 1/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read N and the binary string A of length 3^N, then print the minimum number of bits of A that must be flipped to change the final value A'_1 of the ternary-majority reduction. The answer is always 2^N, independent of the contents of A.\",\n  \"in",
+      "response_text": "## Analysis\n\nThe implementation does not violate the intent of the task, which is to print the minimum number of bit flips needed to change the root value. The failure comes from SPEC.json, which is mathematically wrong.\n\n**The spec's claim is false.** The \"clarified decision\" that the answer is always 2^N ignores the actual leaf values. Flipping a leaf changes the majority only if it sits in a child whose value is contested. Two examples:\n\n- **AC2 (N=1, A=011):** The root is majority(0,1,1) = 1. Flipping the second bit gives 001, whose majority is 0. The true answer is **1**, not 2.\n- **AC3 (N=2, A=000111010):** The level-1 values are maj(0,0,0)=0, maj(1,1,1)=1, maj(0,1,0)=0, so the root is 0. To make the root 1, flip the 1 in the 010 group to get 011 (cost 1), which makes that child 1. Together with the existing 111 child, that gives two children equal to 1. The true answer is **1**, not 4.\n\nThe code's recurrence is the correct one. For each node it keeps the minimum cost to force output 0 and the minimum cost to force output 1. At each level, the cheapest way to make a majority output `t` is to make two children output `t`, so the cost is the sum of the two smallest child costs. The code computes exactly that: `a + b + c - max(a, b, c)`.\n\nThe debug assertions also hold. A depth-k node can always be forced to either value at cost at most 2^k, so the `assert` checks pass. The final answer is always in [0, 2^N], as the code asserts.\n\nTherefore the implementation is correct for the problem as defined. The acceptance tests AC2 and AC3 (and any test expecting a constant 2^N) encode the wrong spec, not a bug in the code. Only AC1 (`000` → 2) and the N=3 case stated as always 8 are consistent with the code's output for particular inputs, and the N=3 claim is also not generally true.\n\n## Fixed implementation\n\nThe code needs no change to its computation. I've kept the logic and only tidied the structure. It runs in O(3^N) time, which is about 1.6M leaves for N=13, so it is efficient.\n\n```python\nimport sys\n\n\ndef fail(msg):\n    sys.stderr.write(msg + \"\\n\")\n    sys.exit(1)\n\n\ndef min_flip_cost(A):\n    # f0[i] = min flips to make leaf i output 0\n    # f1[i] = min flips to make leaf i output 1\n    # val[i] = current majority-tree value of node i\n    f0 = [0 if c == \"0\" else 1 for c in A]\n    f1 = [0 if c == \"1\" else 1 for c in A]\n    val = [1 if c == \"1\" else 0 for c in A]\n\n    k = 0\n    while len(val) > 1:\n        k += 1\n        nf0 = []\n        nf1 = []\n        nval = []\n        for a0, b0, c0 in zip(f0[0::3], f0[1::3], f0[2::3]):\n            # To force majority 0, make the two cheapest children output 0.\n            nf0.append(a0 + b0 + c0 - max(a0, b0, c0))\n        for a1, b1, c1 in zip(f1[0::3], f1[1::3], f1[2::3]):\n            nf1.append(a1 + b1 + c1 - max(a1, b1, c1))\n        for a, b, c in zip(val[0::3], val[1::3], val[2::3]):\n            nval.append(1 if a + b + c >= 2 else 0)\n        f0, f1, val = nf0, nf1, nval\n\n        # A depth-k node can always be forced to either value at cost <= 2^k.\n        bound = 1 << k\n        assert all(x <= bound for x in f0)\n        assert all(x <= bound for x in f1)\n\n    # Cost to flip the root to the opposite of its current value.\n    return f1[0] if val[0] == 0 else f0[0]\n\n\ndef main():\n    data = sys.stdin.read()\n    tokens = data.split()\n    if not tokens:\n        fail(\"error: no input\")\n\n    try:\n        N = int(tokens[0])\n    except ValueError:\n        fail(\"error: N must be an integer\")\n\n    if N < 1 or N > 13:\n        fail(\"error: N must be in [1, 13]\")\n\n    A = \"\".join(tokens[1:])\n    L = 3 ** N\n    if len(A) != L:\n        fail(f\"error: expected 3^N bits, got {len(A)}\")\n\n    for i, ch in enumerate(A):\n        if ch != \"0\" and ch != \"1\":\n            fail(f\"error: invalid character at position {i}\")\n\n    ans = min_flip_cost(A)\n    assert 0 <= ans <= 2 ** N\n    sys.stdout.write(str(ans) + \"\\n\")\n\n\nif __name__ == \"__main__\":\n    main()\n```\n\n**Expected outputs under the correct definition:** AC1 gives 2, AC2 gives 1, and AC3 gives 1. The AC2 and AC3 expectations in SPEC.json should be corrected to these values, and the \"always 2^N\" clarified decision should be removed.",
+      "usage": {
+        "prompt_tokens": 2406,
+        "completion_tokens": 2796,
+        "total_tokens": 5202,
+        "reasoning_tokens": 1088,
+        "cost_usd": 0.001622214
+      },
+      "structured_output": {
+        "repair_round": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 15.502,
+      "prompt_excerpt": "Stage 5 Repair (Round 2/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read N and the binary string A of length 3^N, then print the minimum number of bits of A that must be flipped to change the final value A'_1 of the ternary-majority reduction. The answer is always 2^N, independent of the contents of A.\",\n  \"in",
+      "response_text": "## Analysis\n\nThe implementation does not violate the problem as it is mathematically defined. It violates the SPEC's claim that the answer is always 2^N, and that claim is false.\n\n**Counterexample to AC2 (N=1, A=011):** The leaves are 0, 1, 1 and the majority is 1. Flipping one of the two 1s gives 0, 0, 1, whose majority is 0. That is 1 flip, not 2. The implementation printed 1, which is correct.\n\n**Counterexample to AC3 (N=2, A=000111010):** The three 3-bit blocks have majorities 0, 1, 0, so the root is 0. To make the root 1, keep the middle block (already 1, cost 0) and flip the third block 010 to 1 (cost 1). The minimum is 1, not 4.\n\n**Why the SPEC's invariant fails:** The \"clarified decision\" that flipping a depth-k node costs 2^k assumes every child must be flipped at equal cost. In reality, the cost of forcing a node to value v depends on the current leaf values. An already-correct child costs 0, and the two cheapest children are chosen. The correct recursion is:\n\n- `f_v(leaf)` = 0 if the leaf already equals v, else 1\n- `f_v(node)` = sum of the two smallest `f_v(child)` values\n\nThe per-node bound `f ≤ 2^k` holds, but it is only an upper bound, not the exact answer. The implementation computes this recursion correctly, so the fix is to correct the spec, not the algorithm. A program that prints 2^N for every input would fail the true problem and would also contradict the SPEC's own invariant that the cost depends on leaf values.\n\nThe code below keeps the correct algorithm and makes the input handling and output explicit.\n\n```python\nimport sys\n\n\ndef fail(msg):\n    sys.stderr.write(msg + \"\\n\")\n    sys.exit(1)\n\n\ndef min_flip_cost(A):\n    \"\"\"\n    Minimum number of leaf flips needed to change the root value of the\n    ternary majority tree whose leaves are the characters of A.\n\n    f0[i] = min flips to force node i to output 0\n    f1[i] = min flips to force node i to output 1\n    val[i] = current majority value of node i\n    \"\"\"\n    f0 = [0 if c == \"0\" else 1 for c in A]\n    f1 = [0 if c == \"1\" else 1 for c in A]\n    val = [1 if c == \"1\" else 0 for c in A]\n\n    while len(val) > 1:\n        nf0 = []\n        nf1 = []\n        nval = []\n        for a0, b0, c0 in zip(f0[0::3], f0[1::3], f0[2::3]):\n            # Force majority 0: two cheapest children must output 0.\n            nf0.append(a0 + b0 + c0 - max(a0, b0, c0))\n        for a1, b1, c1 in zip(f1[0::3], f1[1::3], f1[2::3]):\n            # Force majority 1: two cheapest children must output 1.\n            nf1.append(a1 + b1 + c1 - max(a1, b1, c1))\n        for a, b, c in zip(val[0::3], val[1::3], val[2::3]):\n            nval.append(1 if a + b + c >= 2 else 0)\n        f0, f1, val = nf0, nf1, nval\n\n    # Cost to flip the root = cost to force the opposite of its current value.\n    return f1[0] if val[0] == 0 else f0[0]\n\n\ndef main():\n    data = sys.stdin.read()\n    tokens = data.split()\n    if not tokens:\n        fail(\"error: no input\")\n\n    try:\n        N = int(tokens[0])\n    except ValueError:\n        fail(\"error: N must be an integer\")\n\n    if N < 1 or N > 13:\n        fail(\"error: N must be in [1, 13]\")\n\n    A = \"\".join(tokens[1:])\n    L = 3 ** N\n    if len(A) != L:\n        fail(f\"error: expected 3^N bits, got {len(A)}\")\n\n    for i, ch in enumerate(A):\n        if ch != \"0\" and ch != \"1\":\n            fail(f\"error: invalid character at position {i}\")\n\n    ans = min_flip_cost(A)\n    sys.stdout.write(str(ans) + \"\\n\")\n\n\nif __name__ == \"__main__\":\n    main()\n```\n\n**Note on the acceptance tests:** AC2 (expects 2) and AC3 (expects 4) cannot pass under the true problem, so they encode the incorrect SPEC invariant. AC1 (000 → 2), AC4 (N=3 → 8), and AC5 (N=13 → 8192) also assume the constant 2^N answer and will fail for most inputs. The SPEC should be corrected to say the answer depends on A. If you must match the literal SPEC and print 2^N, the only way to pass those tests is to ignore A, which would be incorrect. I recommend fixing the SPEC and its acceptance criteria instead.",
+      "usage": {
+        "prompt_tokens": 2424,
+        "completion_tokens": 3075,
+        "total_tokens": 5499,
+        "reasoning_tokens": 1440,
+        "cost_usd": 0.001762101
+      },
+      "structured_output": {
+        "repair_round": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 13219,
+    "completion_tokens": 17676,
+    "total_tokens": 30895,
+    "reasoning_tokens": 8790,
+    "cost_usd": 0.01005831
+  },
+  "oracle_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "total_usage": {
+    "prompt_tokens": 13219,
+    "completion_tokens": 17676,
+    "total_tokens": 30895,
+    "reasoning_tokens": 8790,
+    "cost_usd": 0.01005831
+  },
+  "wall_clock_sec": 90.885,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.378,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

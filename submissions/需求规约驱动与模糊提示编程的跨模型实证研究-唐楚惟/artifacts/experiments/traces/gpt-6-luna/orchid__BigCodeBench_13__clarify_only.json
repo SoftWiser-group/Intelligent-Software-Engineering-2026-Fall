@@ -1,0 +1,166 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_13",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/13",
+  "ambiguity_type": "semantic",
+  "arm": "clarify_only",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "Does \"all files from a specific directory\" mean only files directly in `ftp_dir`, or files recursively in its subdirectories too?",
+      "answer": "The specification only says to download all files from the directory given by `ftp_dir`. It does not say whether subdirectories are included."
+    },
+    {
+      "question": "Where should downloads be saved, and what should each returned filename represent (for example, a basename, a path relative to `ftp_dir`, or a local path)?",
+      "answer": "The specification does not state a local save location. It says the function returns a List[str] of filenames that were attempted to be downloaded from the FTP server, and does not specify the form of those names."
+    },
+    {
+      "question": "For the stated connection, login, and directory-change failures, should the function raise an exception whose text is the specified message, or print that message? Should failures during the actual `wget` downloads also raise, or should failed attempts still appear in the returned list?",
+      "answer": "For connection, login, and directory-change failures, the specification says to raise an Exception with the specified message text (\"Failed to connect to FTP server {ftp_server}: {str(e)}\", \"Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}\", and \"Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}\"). It does not mention printing. The specification does not say how failures during the `wget` downloads should be handled, so whether they raise or appear in the returned list is unspecified."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": null,
+  "spec_valid": null,
+  "spec_validation_errors": [],
+  "plan_markdown": "",
+  "acceptance_rounds": [],
+  "final_code": "import subprocess\nimport ftplib\nimport os\nfrom urllib.parse import quote\n\n\ndef task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser',\n              ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu',\n              ftp_dir='/ftp/test'):\n    ftp = ftplib.FTP()\n\n    try:\n        ftp.connect(ftp_server)\n    except Exception as e:\n        raise Exception(\n            f\"Failed to connect to FTP server {ftp_server}: {str(e)}\"\n        ) from e\n\n    try:\n        ftp.login(ftp_user, ftp_password)\n    except Exception as e:\n        try:\n            ftp.close()\n        except Exception:\n            pass\n        raise Exception(\n            f\"Failed to log into FTP server {ftp_server} with user \"\n            f\"{ftp_user}: {str(e)}\"\n        ) from e\n\n    try:\n        ftp.cwd(ftp_dir)\n    except Exception as e:\n        try:\n            ftp.quit()\n        except Exception:\n            pass\n        raise Exception(\n            f\"Failed to change to directory {ftp_dir} on server \"\n            f\"{ftp_server}: {str(e)}\"\n        ) from e\n\n    filenames = []\n    try:\n        try:\n            entries = [\n                name for name, facts in ftp.mlsd()\n                if facts.get(\"type\", \"\").lower() not in (\"dir\", \"cdir\", \"pdir\")\n            ]\n        except Exception:\n            entries = ftp.nlst()\n\n        directory = ftp_dir.rstrip(\"/\")\n        for entry in entries:\n            entry = entry.rstrip(\"/\")\n            if not entry or entry in (\".\", \"..\"):\n                continue\n\n            # FTP listings may return either names or full paths.\n            if entry.startswith(directory + \"/\"):\n                remote_path = entry\n                filename = entry[len(directory) + 1:]\n            else:\n                remote_path = f\"{directory}/{entry}\" if directory else f\"/{entry}\"\n                filename = os.path.basename(entry)\n\n            filenames.append(filename)\n            url_path = quote(remote_path, safe=\"/\")\n            url = f\"ftp://{ftp_server}{url_path}\"\n            subprocess.run(\n                [\n                    \"wget\",\n                    \"--ftp-user\", ftp_user,\n                    \"--ftp-password\", ftp_password,\n                    url,\n                ],\n                check=False,\n            )\n    finally:\n        try:\n            ftp.quit()\n        except Exception:\n            ftp.close()\n\n    return filenames",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.908,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nDownload all files from a specific directory on an FTP server using wget in a subprocess, including hidden files starting with a dot. Args: ftp_server (str): The FTP server address. Default i",
+      "response_text": "{\"action\":\"ask\",\"questions\":[\"Does “all files from a specific directory” mean only files directly in `ftp_dir`, or files recursively in its subdirectories too?\",\"Where should downloads be saved, and what should each returned filename represent (for example, a basename, a path relative to `ftp_dir`, or a local path)?\",\"For the stated connection, login, and directory-change failures, should the function raise an exception whose text is the specified message, or print that message? Should failures during the actual `wget` downloads also raise, or should failed attempts still appear in the returned list?\"]}",
+      "usage": {
+        "prompt_tokens": 429,
+        "completion_tokens": 402,
+        "total_tokens": 831,
+        "reasoning_tokens": 272,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "Does “all files from a specific directory” mean only files directly in `ftp_dir`, or files recursively in its subdirectories too?",
+          "Where should downloads be saved, and what should each returned filename represent (for example, a basename, a path relative to `ftp_dir`, or a local path)?",
+          "For the stated connection, login, and directory-change failures, should the function raise an exception whose text is the specified message, or print that message? Should failures during the actual `wget` downloads also raise, or should failed attempts still appear in the returned list?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 5.626,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"Does \\\"all files from a specific directory\\\" mean only files directly in `ftp_dir`, or files recursively in its subdirectories too?\", \"answer\": \"The specification only says to download all files from the directory given by `ftp_dir`. It does not say whether subdirectories are included.\"}, {\"question\": \"Where should downloads be saved, and what should each returned filename represent (for example, a basename, a path relative to `ftp_dir`, or a local path)?\", \"answer\": \"The specification does not state a local save location. It says the function returns a List[str] of filenames that were attempted to be downloaded from the FTP server, and does not specify the form of those names.\"}, {\"question\": \"For the stated connection, login, and directory-change failures, should the function raise an exception whose text is the specified message, or print that message? Should failures during the actual `wget` downloads also raise, or should failed attempts still appear in the returned list?\", \"answer\": \"For connection, login, and directory-change failures, the specification says to raise an Exception with the specified message text (\\\"Failed to connect to FTP server {ftp_server}: {str(e)}\\\", \\\"Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}\\\", and \\\"Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}\\\"). It does not mention printing. The specification does not say how failures during the `wget` downloads should be handled, so whether they raise or appear in the returned list is unspecified.\"}]",
+      "usage": {
+        "prompt_tokens": 965,
+        "completion_tokens": 970,
+        "total_tokens": 1935,
+        "reasoning_tokens": 443,
+        "cost_usd": 0.000575685
+      },
+      "structured_output": [
+        {
+          "question": "Does \"all files from a specific directory\" mean only files directly in `ftp_dir`, or files recursively in its subdirectories too?",
+          "answer": "The specification only says to download all files from the directory given by `ftp_dir`. It does not say whether subdirectories are included."
+        },
+        {
+          "question": "Where should downloads be saved, and what should each returned filename represent (for example, a basename, a path relative to `ftp_dir`, or a local path)?",
+          "answer": "The specification does not state a local save location. It says the function returns a List[str] of filenames that were attempted to be downloaded from the FTP server, and does not specify the form of those names."
+        },
+        {
+          "question": "For the stated connection, login, and directory-change failures, should the function raise an exception whose text is the specified message, or print that message? Should failures during the actual `wget` downloads also raise, or should failed attempts still appear in the returned list?",
+          "answer": "For connection, login, and directory-change failures, the specification says to raise an Exception with the specified message text (\"Failed to connect to FTP server {ftp_server}: {str(e)}\", \"Failed to log into FTP server {ftp_server} with user {ftp_user}: {str(e)}\", and \"Failed to change to directory {ftp_dir} on server {ftp_server}: {str(e)}\"). It does not mention printing. The specification does not say how failures during the `wget` downloads should be handled, so whether they raise or appear in the returned list is unspecified."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_only_code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 17.01,
+      "prompt_excerpt": "Write a complete, self-contained Python solution implementing the requested function.\nRequirements:\nDownload all files from a specific directory on an FTP server using wget in a subprocess, including hidden files starting with a dot. Args: ftp_server (str): The FTP server address. Default is 'ftp.dlptest.com'. ftp_user (str): The FTP server username. Default is 'dlpuser'. ftp_password (str): The FTP server password. Default is 'rNrKYTX9g7z3RgJRmxWuGHbeu'. ftp_dir (str): The directory path on the",
+      "response_text": "```python\nimport subprocess\nimport ftplib\nimport os\nfrom urllib.parse import quote\n\n\ndef task_func(ftp_server='ftp.dlptest.com', ftp_user='dlpuser',\n              ftp_password='rNrKYTX9g7z3RgJRmxWuGHbeu',\n              ftp_dir='/ftp/test'):\n    ftp = ftplib.FTP()\n\n    try:\n        ftp.connect(ftp_server)\n    except Exception as e:\n        raise Exception(\n            f\"Failed to connect to FTP server {ftp_server}: {str(e)}\"\n        ) from e\n\n    try:\n        ftp.login(ftp_user, ftp_password)\n    except Exception as e:\n        try:\n            ftp.close()\n        except Exception:\n            pass\n        raise Exception(\n            f\"Failed to log into FTP server {ftp_server} with user \"\n            f\"{ftp_user}: {str(e)}\"\n        ) from e\n\n    try:\n        ftp.cwd(ftp_dir)\n    except Exception as e:\n        try:\n            ftp.quit()\n        except Exception:\n            pass\n        raise Exception(\n            f\"Failed to change to directory {ftp_dir} on server \"\n            f\"{ftp_server}: {str(e)}\"\n        ) from e\n\n    filenames = []\n    try:\n        try:\n            entries = [\n                name for name, facts in ftp.mlsd()\n                if facts.get(\"type\", \"\").lower() not in (\"dir\", \"cdir\", \"pdir\")\n            ]\n        except Exception:\n            entries = ftp.nlst()\n\n        directory = ftp_dir.rstrip(\"/\")\n        for entry in entries:\n            entry = entry.rstrip(\"/\")\n            if not entry or entry in (\".\", \"..\"):\n                continue\n\n            # FTP listings may return either names or full paths.\n            if entry.startswith(directory + \"/\"):\n                remote_path = entry\n                filename = entry[len(directory) + 1:]\n            else:\n                remote_path = f\"{directory}/{entry}\" if directory else f\"/{entry}\"\n                filename = os.path.basename(entry)\n\n            filenames.append(filename)\n            url_path = quote(remote_path, safe=\"/\")\n            url = f\"ftp://{ftp_server}{url_path}\"\n            subprocess.run(\n                [\n                    \"wget\",\n                    \"--ftp-user\", ftp_user,\n                    \"--ftp-password\", ftp_password,\n                    url,\n                ],\n                check=False,\n            )\n    finally:\n        try:\n            ftp.quit()\n        except Exception:\n            ftp.close()\n\n    return filenames\n```",
+      "usage": {
+        "prompt_tokens": 711,
+        "completion_tokens": 1445,
+        "total_tokens": 2156,
+        "reasoning_tokens": 935,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 1140,
+    "completion_tokens": 1847,
+    "total_tokens": 2987,
+    "reasoning_tokens": 1207,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 965,
+    "completion_tokens": 970,
+    "total_tokens": 1935,
+    "reasoning_tokens": 443,
+    "cost_usd": 0.00057569
+  },
+  "total_usage": {
+    "prompt_tokens": 2105,
+    "completion_tokens": 2817,
+    "total_tokens": 4922,
+    "reasoning_tokens": 1650,
+    "cost_usd": 0.00057569
+  },
+  "wall_clock_sec": 27.78,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 3,
+    "total_tests": 5,
+    "pass_rate": 0.6,
+    "failure_category": "AssertionMismatch",
+    "failed_test_details": [
+      "FAIL tests_official.TestCases.test_case_1: AssertionError: 0 != 2",
+      "FAIL tests_official.TestCases.test_case_2: AssertionError: 'Fail[13 chars] to FTP server' != 'Fail[13 chars] to FTP server invalid_server: Failed to connect to FTP server'\n- Failed to connect to FTP server\n+ Failed to connect to FTP server invalid_server: Failed to connect to FTP server\n"
+    ],
+    "wall_clock_sec": 0.234,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,536 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_41_abc391_g",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_41 (abc391_g)",
+  "ambiguity_type": "Terminology,Output Format,Units",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "The problem statement appears truncated: 'find the number of strings whose longest common subsequence with S has length' — should it be exactly k, or at least k? Also, should the N+1 answers be printed space-separated on one line or each on its own line?",
+      "answer": "We should count only the strings whose longest common subsequence with S has length exactly k.",
+      "matched_key_idx": 1,
+      "hit": 1
+    },
+    {
+      "turn": 2,
+      "question": "In what exact format should the N+1 answers be printed — space-separated on a single line, or each on its own line?",
+      "answer": "They should be printed on a single line, space-separated, in the order ans₀ ans₁ … ans_N.",
+      "matched_key_idx": 2,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 2,
+    "key_questions_hit": 2,
+    "hit_sequence": [
+      1,
+      1
+    ],
+    "tkqr": 0.765361,
+    "ora": 0.735228
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Given a lowercase string S of length N (1<=N<=10) and integer M (1<=M<=100), compute for each k=0..N the number of lowercase strings T of length M whose longest common subsequence (LCS) length with S is exactly k, and print ans_0 ans_1 ... ans_N space-separated on one line.",
+    "interface_contract": "stdin/stdout CLI script `solution.py`. Input format: first line 'N M', second line the string S (length N, lowercase English letters). Output: a single line with N+1 integers ans_0 ans_1 ... ans_N separated by single spaces, where ans_k is the count of length-M lowercase strings T with LCS(S,T) == k exactly.",
+    "clarified_decisions": [
+      "Count only strings whose LCS length with S is exactly k (not at least k).",
+      "All N+1 answers are printed on a single line, space-separated, in the order ans_0 ans_1 ... ans_N."
+    ],
+    "responsibilities": [
+      "Parse N, M, and S from standard input in the given format.",
+      "Compute, for every k in 0..N, the number of length-M lowercase strings T such that LCS(S,T) has length exactly k.",
+      "Print the N+1 counts space-separated on one line to standard output."
+    ],
+    "preconditions": [
+      "1 <= N <= 10 and 1 <= M <= 100, both integers.",
+      "S is a string of exactly N lowercase English letters ('a'-'z').",
+      "Input arrives via stdin in the format: line 1 = 'N M', line 2 = S."
+    ],
+    "postconditions": [
+      "Exactly one line is written to stdout containing N+1 integers separated by single spaces.",
+      "The i-th printed value equals the number of 26^M possible strings T of length M with LCS(S,T) == i.",
+      "The sum of all printed values equals 26^M."
+    ],
+    "invariants": [
+      "For each k, ans_k >= 0 and ans_k is an exact integer count (may exceed 64-bit range; use arbitrary-precision integers).",
+      "sum_{k=0}^{N} ans_k == 26^M, since every length-M string has some LCS length in 0..N with S.",
+      "ans_k == 0 for all k > min(N, M) because LCS length cannot exceed min(N, M)."
+    ],
+    "edge_cases": [
+      "k = 0: strings sharing no character with S; count = (26 - |distinct(S)|)^M.",
+      "k = N: only possible when M >= N; e.g., if M == N the only string with LCS length N is S itself, so ans_N == 1.",
+      "M < N: ans_k == 0 for all k > M; ans_M counts strings whose LCS with S has length exactly M.",
+      "N == 1: ans_0 = 25^M, ans_1 = 26^M - 25^M.",
+      "Large counts: 26^100 requires big integers; answers must not overflow fixed-width types."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Sample-style check with N=1, M=1, S='a'.",
+        "expected_behavior": "Output '25 1' since 25 strings have LCS length 0 and 'a' has LCS length 1."
+      },
+      {
+        "id": "AC2",
+        "description": "Exactness of counting.",
+        "expected_behavior": "For each k, ans_k counts strings with LCS length exactly k; strings with LCS length > k are excluded from ans_k."
+      },
+      {
+        "id": "AC3",
+        "description": "Output format.",
+        "expected_behavior": "All N+1 values appear on a single line separated by single spaces, in order ans_0 through ans_N, with no trailing prose."
+      },
+      {
+        "id": "AC4",
+        "description": "Conservation check.",
+        "expected_behavior": "For any valid input, the sum of printed values equals 26^M."
+      },
+      {
+        "id": "AC5",
+        "description": "Upper-bound zeros.",
+        "expected_behavior": "When M < N, all ans_k for k in M+1..N are printed as 0."
+      },
+      {
+        "id": "AC6",
+        "description": "Arbitrary-precision correctness at maximum size.",
+        "expected_behavior": "For N=10, M=100 the script produces exact integer counts (values up to 26^100) without overflow or floating-point error."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `solution.py`\n\n## 1. Goal\n\nRead `N M` and `S`, compute `ans_k` = number of length-`M` lowercase strings `T` with `LCS(S,T) == k` for each `k = 0..N`, print all `N+1` values space-separated on one line. Counts reach `26^100 ≈ 10^141` → arbitrary-precision integers required (Python `int` satisfies this natively).\n\n## 2. Algorithm: LCS-profile DP\n\n**Key observation.** The final LCS length cannot be tracked by LCS length alone (future characters interact with S's structure). Instead, track the **DP column profile**: for a prefix `T[0..j-1]`, the vector `dp[1..N][j]` of LCS lengths against every prefix of `S`. This vector is non-decreasing with unit increments, so it is fully determined by the set of positions where it increments — a bitmask of `N` bits → at most `2^N = 1024` states for `N ≤ 10`.\n\n**Transition** (append character `c`), with `old[i] = dp[i][j-1]`, `new[i] = dp[i][j]`:\n\n```\nnew[0] = 0\nfor i in 1..N:\n    cand = old[i]\n    if S[i-1] == c: cand = max(cand, old[i-1] + 1)\n    new[i] = max(cand, new[i-1])        # bit_i = new[i] - new[i-1] ∈ {0,1}\n```\n\nFinal LCS length = `popcount(final mask)`. Aggregate DP counts by popcount.\n\n**Optimization.** The transition depends only on *which positions of `S` match `c`* (a match bitmask `pmask`). Letters absent from `S` all share `pmask = 0` with multiplicity `26 − |distinct(S)|`; each of the `d = |distinct(S)|` present letters has a unique nonzero `pmask` with multiplicity 1. So each DP step needs only `d + 1 ≤ 11` weighted transitions instead of 26.\n\n## 3. Implementation Steps (`solution.py`)\n\n**Step 1 — Parse & validate.**\n- `data = sys.stdin.read().split()`; `N = int(data[0])`, `M = int(data[1])`, `S = data[2]`.\n- Defensive guards (spec has no error_handling section; inputs are guaranteed valid, so validation is fail-fast only): `1 <= N <= 10`, `1 <= M <= 100`, `len(S) == N`, `S.islower()` and all chars in `a..z`. On violation, exit with a message on stderr and nonzero code (never reached for valid input; does not affect any AC).\n\n**Step 2 — Precompute match patterns.**\n- `patterns = {}`: for each letter `c` in `set(S)`, `pmask[c] = Σ (1 << i) for i where S[i]==c`, weight 1.\n- Add `pmask = 0` with weight `26 - len(set(S))` (guard: only add if weight > 0, i.e., `d < 26` — always true since `N ≤ 10`).\n\n**Step 3 — Precompute profile transitions (BFS over reachable masks).**\n- `reachable = {0}`; worklist BFS: for each mask, for each distinct `pmask`, compute `next_mask` via the recurrence above (reconstruct `old[i]` by popcount of low bits); record `trans[mask] = [(next_mask, weight), ...]`; add new masks to worklist.\n- Per-transition cost `O(N)`; total ≤ `1024 × 11 × 10 ≈ 113k` ops.\n\n**Step 4 — DP over `M` positions.**\n- `counts = {0: 1}` (empty string, all-zero profile).\n- Repeat `M` times: `new_counts[next] += cnt * weight` for each `(mask, cnt)` and each `(next, weight)` in `trans[mask]`.\n- Invariant maintained automatically: after `j` steps, `Σ counts.values() == 26^j` (weights per state sum to 26) and `popcount(mask) ≤ j` (so `popcount ≤ min(N, M)`).\n\n**Step 5 — Aggregate & emit.**\n- `ans[k] = Σ counts[mask] for mask with popcount(mask) == k`, for `k = 0..N`.\n- `print(' '.join(map(str, ans)))` — exactly one line, single spaces, no trailing prose (newline from `print` is standard and acceptable).\n\n## 4. Mapping: Invariants → Implementation\n\n| Invariant | How guaranteed |\n|---|---|\n| `ans_k ≥ 0`, exact integer, may exceed 64 bits | Pure addition/multiplication on Python `int` (arbitrary precision); no floats, no division, no subtraction of counts anywhere. |\n| `Σ ans_k == 26^M` | DP partitions the full space: from every state, transition weights sum to exactly 26 (each of 26 letters maps to exactly one pattern). Verified by assertion in tests (AC4). |\n| `ans_k == 0` for `k > min(N, M)` | Profile after `j ≤ M` steps has `dp[N][j] ≤ j`, so `popcount(mask) ≤ M`; also `popcount ≤ N`. No explicit guard needed; verified by test (AC5). |\n\n## 5. Mapping: Edge Cases → Handling & Tests\n\n| Edge case | Handling | Test |\n|---|---|---|\n| `k=0`: no shared character | Falls out of DP; closed form `(26 − |distinct(S)|)^M` used as cross-check. | Assert equality on random small inputs. |\n| `M == N` → `ans_N == 1` (only `T = S`) | Automatic (LCS = N with \\|T\\| = N forces T = S). | Assert on e.g. `N=M=3`. |\n| `M < N` → zeros for `k > M` | Automatic via `popcount ≤ M`. | Assert trailing zeros. |\n| `N == 1` → `ans_0 = 25^M`, `ans_1 = 26^M − 25^M` | Automatic. | Assert for several `M` (AC1 is the `M=1` instance: `25 1`). |\n| `26^100` magnitude | Python big ints; never convert to float. | Run `N=10, M=100`; check `Σ == 26^100` exactly (AC6). |\n\n## 6. Mapping: Acceptance Criteria → Verification\n\n| AC | Verification |\n|---|---|\n| AC1 | Run `N=1 M=1 / a` → exact stdout `25 1`. |\n| AC2 | Brute-force oracle: for small `N ≤ 3, M ≤ 3`, enumerate all `26^M` strings, compute LCS directly, tally exact counts; compare all `ans_k`. |\n| AC3 | Regex/format check on captured stdout: one line, `N+1` tokens, single spaces, digits only. |\n| AC4 | Property test: `sum(ans) == 26**M` for randomized valid inputs. |\n| AC5 | Property test: `ans_k == 0` for `k > min(N, M)`; spot-check `M < N` case. |\n| AC6 | Max-size run `N=10, M=100`: completes, exact big-int output, `sum == 26^100`. |\n\n## 7. Complexity & Resources\n\n- States (reachable masks): ≤ `2^10 = 1024` (BFS keeps only reachable ones; typically fewer).\n- Transition precompute: `O(2^N · (d+1) · N)` ≤ ~113k basic ops.\n- DP: `O(M · R · (d+1))` ≤ `100 × 1024 × 11 ≈ 1.1M` big-int additions — well under a second in CPython.\n- Memory: `O(R)` counts + `O(R · (d+1))` transition table — a few MB at most.\n\n## 8. Deliverable & Test Harness\n\n- `solution.py`: single file, stdlib only (`sys`), `main()` guarded by `if __name__ == \"__main__\"`.\n- `test_solution.py` (dev-only, not required by spec): brute-force oracle (AC2), closed-form checks (`k=0`, `N=1`, `M=N`), conservation check (AC4), zero-tail check (AC5), max-size smoke test (AC6), output-format check (AC3).\n",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": false,
+      "output": "PASS AC1: 25 1\nPASS N==1 (M=3): [15625, 1951]\nPASS N=2 M=2 'ab': [576, 99, 1]\nPASS M<N (N=3,M=1,'abc'): [23, 3, 0, 0]\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpl8sqw7km/accept_test.py\", line 85, in <module>\n    assert reference(N, M, S) == brute_force(N, M, S), f\"reference mismatch {S}\"\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: reference mismatch aa"
+    },
+    {
+      "round": 1,
+      "passed": false,
+      "output": "PASS AC1: 25 1\nPASS N==1 (M=3): [15625, 1951]\nPASS N=2 M=2 'ab': [576, 99, 1]\nPASS M<N (N=3,M=1,'abc'): [23, 3, 0, 0]\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpmybv4nr0/accept_test.py\", line 85, in <module>\n    assert reference(N, M, S) == brute_force(N, M, S), f\"reference mismatch {S}\"\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: reference mismatch aa"
+    },
+    {
+      "round": 2,
+      "passed": false,
+      "output": "PASS AC1: 25 1\nPASS N==1 (M=3): [15625, 1951]\nPASS N=2 M=2 'ab': [576, 99, 1]\nPASS M<N (N=3,M=1,'abc'): [23, 3, 0, 0]\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp8jhr7o8g/accept_test.py\", line 85, in <module>\n    assert reference(N, M, S) == brute_force(N, M, S), f\"reference mismatch {S}\"\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: reference mismatch aa"
+    }
+  ],
+  "final_code": "import sys\n\n\ndef compute_next_mask(mask, pmask, N):\n    \"\"\"Apply one character (given by its match bitmask pmask against S)\n    to the LCS profile encoded by mask; return the new profile mask.\"\"\"\n    # Reconstruct old dp values: old[i] = number of set bits among positions 1..i\n    old = [0] * (N + 1)\n    for i in range(1, N + 1):\n        old[i] = old[i - 1] + ((mask >> (i - 1)) & 1)\n\n    new = [0] * (N + 1)\n    for i in range(1, N + 1):\n        cand = old[i]\n        if (pmask >> (i - 1)) & 1:\n            v = old[i - 1] + 1\n            if v > cand:\n                cand = v\n        # new[i] = max(cand, new[i-1]); since new[i-1] <= cand always holds\n        # for valid profiles, new[i] = cand, and bit_i = new[i] - new[i-1] in {0,1}\n        new[i] = cand\n\n    next_mask = 0\n    for i in range(1, N + 1):\n        if new[i] > new[i - 1]:\n            next_mask |= 1 << (i - 1)\n    return next_mask\n\n\ndef main():\n    data = sys.stdin.read().split()\n    if len(data) < 3:\n        sys.stderr.write(\"invalid input\\n\")\n        sys.exit(1)\n    N = int(data[0])\n    M = int(data[1])\n    S = data[2]\n\n    # Defensive validation (inputs are guaranteed valid per constraints)\n    if not (1 <= N <= 10) or not (1 <= M <= 100) or len(S) != N:\n        sys.stderr.write(\"invalid input\\n\")\n        sys.exit(1)\n    if any(ch < 'a' or ch > 'z' for ch in S):\n        sys.stderr.write(\"invalid input\\n\")\n        sys.exit(1)\n\n    # Step 2: match patterns for each letter\n    distinct = set(S)\n    d = len(distinct)\n    patterns = []  # list of (pmask, weight)\n    for c in distinct:\n        pmask = 0\n        for i in range(N):\n            if S[i] == c:\n                pmask |= 1 << i\n        patterns.append((pmask, 1))\n    absent_weight = 26 - d\n    if absent_weight > 0:\n        patterns.append((0, absent_weight))\n\n    # Step 3: BFS over reachable masks, precompute transitions\n    trans = {}\n    worklist = [0]\n    trans[0] = None\n    idx = 0\n    while idx < len(worklist):\n        mask = worklist[idx]\n        idx += 1\n        lst = []\n        for pmask, weight in patterns:\n            nm = compute_next_mask(mask, pmask, N)\n            lst.append((nm, weight))\n            if nm not in trans:\n                trans[nm] = None\n                worklist.append(nm)\n        trans[mask] = lst\n\n    # Step 4: DP over M positions\n    counts = {0: 1}\n    for _ in range(M):\n        new_counts = {}\n        for mask, cnt in counts.items():\n            for nm, weight in trans[mask]:\n                if nm in new_counts:\n                    new_counts[nm] += cnt * weight\n                else:\n                    new_counts[nm] = cnt * weight\n        counts = new_counts\n\n    # Step 5: aggregate by popcount and emit\n    ans = [0] * (N + 1)\n    for mask, cnt in counts.items():\n        ans[bin(mask).count('1')] += cnt\n\n    sys.stdout.write(' '.join(map(str, ans)) + '\\n')\n\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.81,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"The problem statement appears truncated: 'find the number of strings whose longest common subsequence with S has length' — should it be exactly k, or at least k? Also, should the N+1 answers be printed space-separated on one line or each on its own line?\"}",
+      "usage": {
+        "prompt_tokens": 309,
+        "completion_tokens": 161,
+        "total_tokens": 470,
+        "reasoning_tokens": 93,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "The problem statement appears truncated: 'find the number of strings whose longest common subsequence with S has length' — should it be exactly k, or at least k? Also, should the N+1 answers be printed space-separated on one line or each on its own line?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 9.19,
+      "prompt_excerpt": "The problem statement appears truncated: 'find the number of strings whose longest common subsequence with S has length' — should it be exactly k, or at least k? Also, should the N+1 answers be printed space-separated on one line or each on its own line?",
+      "response_text": "We should count only the strings whose longest common subsequence with S has length exactly k.",
+      "usage": {
+        "prompt_tokens": 1318,
+        "completion_tokens": 410,
+        "total_tokens": 1728,
+        "reasoning_tokens": 396,
+        "cost_usd": 0.00033344
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 5.314,
+      "prompt_excerpt": "Turn 2 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"In what exact format should the N+1 answers be printed — space-separated on a single line, or each on its own line?\"}",
+      "usage": {
+        "prompt_tokens": 415,
+        "completion_tokens": 154,
+        "total_tokens": 569,
+        "reasoning_tokens": 115,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "In what exact format should the N+1 answers be printed — space-separated on a single line, or each on its own line?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 2,
+      "wall_clock_sec": 6.156,
+      "prompt_excerpt": "In what exact format should the N+1 answers be printed — space-separated on a single line, or each on its own line?",
+      "response_text": "They should be printed on a single line, space-separated, in the order ans₀ ans₁ … ans_N.",
+      "usage": {
+        "prompt_tokens": 1118,
+        "completion_tokens": 14,
+        "total_tokens": 1132,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.00011762
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 3,
+      "wall_clock_sec": 3.223,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\": \"ready\", \"reason\": \"All behavioral rules are now unambiguous: for each k=0..N count the 26^M strings of length M whose LCS with S has length exactly k, and print the N+1 answers space-separated on a single line in order ans_0 ... ans_N. Constraints (N≤10, M≤100) and input format are fully specified.\"}",
+      "usage": {
+        "prompt_tokens": 497,
+        "completion_tokens": 116,
+        "total_tokens": 613,
+        "reasoning_tokens": 31,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.048,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nYou are given a lowercase English string S of length N and an integer M. For each k=0,1,\\ldots,N, solve the following problem:\n- There are 26^M lowercase English strings of length M. Among these, find the numbe",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given a lowercase string S of length N (1<=N<=10) and integer M (1<=M<=100), compute for each k=0..N the number of lowercase strings T of length M whose longest common subsequence (LCS) length with S is exactly k, and print ans_0 ans_1 ... ans_N space-separated on one line.\",\n  \"interface_contract\": \"stdin/stdout CLI script `solution.py`. Input format: first line 'N M', second line the string S (length N, lowercase English letters). Output: a single line with N+1 integers ans_0 ans_1 ... ans_N separated by single spaces, where ans_k is the count of length-M lowercase strings T with LCS(S,T) == k exactly.\",\n  \"clarified_decisions\": [\n    \"Count only strings whose LCS length with S is exactly k (not at least k).\",\n    \"All N+1 answers are printed on a single line, space-separated, in the order ans_0 ans_1 ... ans_N.\"\n  ],\n  \"responsibilities\": [\n    \"Parse N, M, and S from standard input in the given format.\",\n    \"Compute, for every k in 0..N, the number of length-M lowercase strings T such that LCS(S,T) has length exactly k.\",\n    \"Print the N+1 counts space-separated on one line to standard output.\"\n  ],\n  \"preconditions\": [\n    \"1 <= N <= 10 and 1 <= M <= 100, both integers.\",\n    \"S is a string of exactly N lowercase English letters ('a'-'z').\",\n    \"Input arrives via stdin in the format: line 1 = 'N M', line 2 = S.\"\n  ],\n  \"postconditions\": [\n    \"Exactly one line is written to stdout containing N+1 integers separated by single spaces.\",\n    \"The i-th printed value equals the number of 26^M possible strings T of length M with LCS(S,T) == i.\",\n    \"The sum of all printed values equals 26^M.\"\n  ],\n  \"invariants\": [\n    \"For each k, ans_k >= 0 and ans_k is an exact integer count (may exceed 64-bit range; use arbitrary-precision integers).\",\n    \"sum_{k=0}^{N} ans_k == 26^M, since every length-M string has some LCS length in 0..N with S.\",\n    \"ans_k == 0 for all k > min(N, M) because LCS length cannot exceed min(N, M).\"\n  ],\n  \"edge_cases\": [\n    \"k = 0: strings sharing no character with S; count = (26 - |distinct(S)|)^M.\",\n    \"k = N: only possible when M >= N; e.g., if M == N the only string with LCS length N is S itself, so ans_N == 1.\",\n    \"M < N: ans_k == 0 for all k > M; ans_M counts strings whose LCS with S has length exactly M.\",\n    \"N == 1: ans_0 = 25^M, ans_1 = 26^M - 25^M.\",\n    \"Large counts: 26^100 requires big integers; answers must not overflow fixed-width types.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Sample-style check with N=1, M=1, S='a'.\",\n      \"expected_behavior\": \"Output '25 1' since 25 strings have LCS length 0 and 'a' has LCS length 1.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Exactness of counting.\",\n      \"expected_behavior\": \"For each k, ans_k counts strings with LCS length exactly k; strings with LCS length > k are excluded from ans_k.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Output format.\",\n      \"expected_behavior\": \"All N+1 values appear on a single line separated by single spaces, in order ans_0 through ans_N, with no trailing prose.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Conservation check.\",\n      \"expected_behavior\": \"For any valid input, the sum of printed values equals 26^M.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Upper-bound zeros.\",\n      \"expected_behavior\": \"When M < N, all ans_k for k in M+1..N are printed as 0.\"\n    },\n    {\n      \"id\": \"AC6\",\n      \"description\": \"Arbitrary-precision correctness at maximum size.\",\n      \"expected_behavior\": \"For N=10, M=100 the script produces exact integer counts (values up to 26^100) without overflow or floating-point error.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 500,
+        "completion_tokens": 1059,
+        "total_tokens": 1559,
+        "reasoning_tokens": 5,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 54.727,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given a lowercase string S of length N (1<=N<=10) and integer M (1<=M<=100), compute for each k=0..N th",
+      "response_text": "# PLAN.md — Implementation Plan for `solution.py`\n\n## 1. Goal\n\nRead `N M` and `S`, compute `ans_k` = number of length-`M` lowercase strings `T` with `LCS(S,T) == k` for each `k = 0..N`, print all `N+1` values space-separated on one line. Counts reach `26^100 ≈ 10^141` → arbitrary-precision integers required (Python `int` satisfies this natively).\n\n## 2. Algorithm: LCS-profile DP\n\n**Key observation.** The final LCS length cannot be tracked by LCS length alone (future characters interact with S's structure). Instead, track the **DP column profile**: for a prefix `T[0..j-1]`, the vector `dp[1..N][j]` of LCS lengths against every prefix of `S`. This vector is non-decreasing with unit increments, so it is fully determined by the set of positions where it increments — a bitmask of `N` bits → at most `2^N = 1024` states for `N ≤ 10`.\n\n**Transition** (append character `c`), with `old[i] = dp[i][j-1]`, `new[i] = dp[i][j]`:\n\n```\nnew[0] = 0\nfor i in 1..N:\n    cand = old[i]\n    if S[i-1] == c: cand = max(cand, old[i-1] + 1)\n    new[i] = max(cand, new[i-1])        # bit_i = new[i] - new[i-1] ∈ {0,1}\n```\n\nFinal LCS length = `popcount(final mask)`. Aggregate DP counts by popcount.\n\n**Optimization.** The transition depends only on *which positions of `S` match `c`* (a match bitmask `pmask`). Letters absent from `S` all share `pmask = 0` with multiplicity `26 − |distinct(S)|`; each of the `d = |distinct(S)|` present letters has a unique nonzero `pmask` with multiplicity 1. So each DP step needs only `d + 1 ≤ 11` weighted transitions instead of 26.\n\n## 3. Implementation Steps (`solution.py`)\n\n**Step 1 — Parse & validate.**\n- `data = sys.stdin.read().split()`; `N = int(data[0])`, `M = int(data[1])`, `S = data[2]`.\n- Defensive guards (spec has no error_handling section; inputs are guaranteed valid, so validation is fail-fast only): `1 <= N <= 10`, `1 <= M <= 100`, `len(S) == N`, `S.islower()` and all chars in `a..z`. On violation, exit with a message on stderr and nonzero code (never reached for valid input; does not affect any AC).\n\n**Step 2 — Precompute match patterns.**\n- `patterns = {}`: for each letter `c` in `set(S)`, `pmask[c] = Σ (1 << i) for i where S[i]==c`, weight 1.\n- Add `pmask = 0` with weight `26 - len(set(S))` (guard: only add if weight > 0, i.e., `d < 26` — always true since `N ≤ 10`).\n\n**Step 3 — Precompute profile transitions (BFS over reachable masks).**\n- `reachable = {0}`; worklist BFS: for each mask, for each distinct `pmask`, compute `next_mask` via the recurrence above (reconstruct `old[i]` by popcount of low bits); record `trans[mask] = [(next_mask, weight), ...]`; add new masks to worklist.\n- Per-transition cost `O(N)`; total ≤ `1024 × 11 × 10 ≈ 113k` ops.\n\n**Step 4 — DP over `M` positions.**\n- `counts = {0: 1}` (empty string, all-zero profile).\n- Repeat `M` times: `new_counts[next] += cnt * weight` for each `(mask, cnt)` and each `(next, weight)` in `trans[mask]`.\n- Invariant maintained automatically: after `j` steps, `Σ counts.values() == 26^j` (weights per state sum to 26) and `popcount(mask) ≤ j` (so `popcount ≤ min(N, M)`).\n\n**Step 5 — Aggregate & emit.**\n- `ans[k] = Σ counts[mask] for mask with popcount(mask) == k`, for `k = 0..N`.\n- `print(' '.join(map(str, ans)))` — exactly one line, single spaces, no trailing prose (newline from `print` is standard and acceptable).\n\n## 4. Mapping: Invariants → Implementation\n\n| Invariant | How guaranteed |\n|---|---|\n| `ans_k ≥ 0`, exact integer, may exceed 64 bits | Pure addition/multiplication on Python `int` (arbitrary precision); no floats, no division, no subtraction of counts anywhere. |\n| `Σ ans_k == 26^M` | DP partitions the full space: from every state, transition weights sum to exactly 26 (each of 26 letters maps to exactly one pattern). Verified by assertion in tests (AC4). |\n| `ans_k == 0` for `k > min(N, M)` | Profile after `j ≤ M` steps has `dp[N][j] ≤ j`, so `popcount(mask) ≤ M`; also `popcount ≤ N`. No explicit guard needed; verified by test (AC5). |\n\n## 5. Mapping: Edge Cases → Handling & Tests\n\n| Edge case | Handling | Test |\n|---|---|---|\n| `k=0`: no shared character | Falls out of DP; closed form `(26 − |distinct(S)|)^M` used as cross-check. | Assert equality on random small inputs. |\n| `M == N` → `ans_N == 1` (only `T = S`) | Automatic (LCS = N with \\|T\\| = N forces T = S). | Assert on e.g. `N=M=3`. |\n| `M < N` → zeros for `k > M` | Automatic via `popcount ≤ M`. | Assert trailing zeros. |\n| `N == 1` → `ans_0 = 25^M`, `ans_1 = 26^M − 25^M` | Automatic. | Assert for several `M` (AC1 is the `M=1` instance: `25 1`). |\n| `26^100` magnitude | Python big ints; never convert to float. | Run `N=10, M=100`; check `Σ == 26^100` exactly (AC6). |\n\n## 6. Mapping: Acceptance Criteria → Verification\n\n| AC | Verification |\n|---|---|\n| AC1 | Run `N=1 M=1 / a` → exact stdout `25 1`. |\n| AC2 | Brute-force oracle: for small `N ≤ 3, M ≤ 3`, enumerate all `26^M` strings, compute LCS directly, tally exact counts; compare all `ans_k`. |\n| AC3 | Regex/format check on captured stdout: one line, `N+1` tokens, single spaces, digits only. |\n| AC4 | Property test: `sum(ans) == 26**M` for randomized valid inputs. |\n| AC5 | Property test: `ans_k == 0` for `k > min(N, M)`; spot-check `M < N` case. |\n| AC6 | Max-size run `N=10, M=100`: completes, exact big-int output, `sum == 26^100`. |\n\n## 7. Complexity & Resources\n\n- States (reachable masks): ≤ `2^10 = 1024` (BFS keeps only reachable ones; typically fewer).\n- Transition precompute: `O(2^N · (d+1) · N)` ≤ ~113k basic ops.\n- DP: `O(M · R · (d+1))` ≤ `100 × 1024 × 11 ≈ 1.1M` big-int additions — well under a second in CPython.\n- Memory: `O(R)` counts + `O(R · (d+1))` transition table — a few MB at most.\n\n## 8. Deliverable & Test Harness\n\n- `solution.py`: single file, stdlib only (`sys`), `main()` guarded by `if __name__ == \"__main__\"`.\n- `test_solution.py` (dev-only, not required by spec): brute-force oracle (AC2), closed-form checks (`k=0`, `N=1`, `M=N`), conservation check (AC4), zero-tail check (AC5), max-size smoke test (AC6), output-format check (AC3).\n",
+      "usage": {
+        "prompt_tokens": 1112,
+        "completion_tokens": 5605,
+        "total_tokens": 6717,
+        "reasoning_tokens": 3676,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.102,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nYou are given a lowercase English string S of length N and an integer M. For each k=0,1,\\ldots,N, solve the following ",
+      "response_text": "```python\nimport sys\n\n\ndef compute_next_mask(mask, pmask, N):\n    \"\"\"Apply one character (given by its match bitmask pmask against S)\n    to the LCS profile encoded by mask; return the new profile mask.\"\"\"\n    # Reconstruct old dp values: old[i] = number of set bits among positions 1..i\n    old = [0] * (N + 1)\n    for i in range(1, N + 1):\n        old[i] = old[i - 1] + ((mask >> (i - 1)) & 1)\n\n    new = [0] * (N + 1)\n    for i in range(1, N + 1):\n        cand = old[i]\n        if (pmask >> (i - 1)) & 1:\n            v = old[i - 1] + 1\n            if v > cand:\n                cand = v\n        # new[i] = max(cand, new[i-1]); since new[i-1] <= cand always holds\n        # for valid profiles, new[i] = cand, and bit_i = new[i] - new[i-1] in {0,1}\n        new[i] = cand\n\n    next_mask = 0\n    for i in range(1, N + 1):\n        if new[i] > new[i - 1]:\n            next_mask |= 1 << (i - 1)\n    return next_mask\n\n\ndef main():\n    data = sys.stdin.read().split()\n    if len(data) < 3:\n        sys.stderr.write(\"invalid input\\n\")\n        sys.exit(1)\n    N = int(data[0])\n    M = int(data[1])\n    S = data[2]\n\n    # Defensive validation (inputs are guaranteed valid per constraints)\n    if not (1 <= N <= 10) or not (1 <= M <= 100) or len(S) != N:\n        sys.stderr.write(\"invalid input\\n\")\n        sys.exit(1)\n    if any(ch < 'a' or ch > 'z' for ch in S):\n        sys.stderr.write(\"invalid input\\n\")\n        sys.exit(1)\n\n    # Step 2: match patterns for each letter\n    distinct = set(S)\n    d = len(distinct)\n    patterns = []  # list of (pmask, weight)\n    for c in distinct:\n        pmask = 0\n        for i in range(N):\n            if S[i] == c:\n                pmask |= 1 << i\n        patterns.append((pmask, 1))\n    absent_weight = 26 - d\n    if absent_weight > 0:\n        patterns.append((0, absent_weight))\n\n    # Step 3: BFS over reachable masks, precompute transitions\n    trans = {}\n    worklist = [0]\n    trans[0] = None\n    idx = 0\n    while idx < len(worklist):\n        mask = worklist[idx]\n        idx += 1\n        lst = []\n        for pmask, weight in patterns:\n            nm = compute_next_mask(mask, pmask, N)\n            lst.append((nm, weight))\n            if nm not in trans:\n                trans[nm] = None\n                worklist.append(nm)\n        trans[mask] = lst\n\n    # Step 4: DP over M positions\n    counts = {0: 1}\n    for _ in range(M):\n        new_counts = {}\n        for mask, cnt in counts.items():\n            for nm, weight in trans[mask]:\n                if nm in new_counts:\n                    new_counts[nm] += cnt * weight\n                else:\n                    new_counts[nm] = cnt * weight\n        counts = new_counts\n\n    # Step 5: aggregate by popcount and emit\n    ans = [0] * (N + 1)\n    for mask, cnt in counts.items():\n        ans[bin(mask).count('1')] += cnt\n\n    sys.stdout.write(' '.join(map(str, ans)) + '\\n')\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 3343,
+        "completion_tokens": 913,
+        "total_tokens": 4256,
+        "reasoning_tokens": 56,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 19.4,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport subprocess\nimport sys\nfrom itertools import product\n\n\ndef run_solution(inp):\n    r = subprocess.run([sys.executable, 'solution.py'], input=inp,\n                       text=True, capture_output=True)\n    if r.returncode != 0:\n        raise AssertionError(f\"non-zero exit ({r.returncode}) for input {inp!r}\\nstderr: {r.stderr}\")\n    return r.stdout.strip()\n\n\ndef parse_out(out, n):\n    parts = out.split()\n    assert len(parts) == n + 1, f\"expected {n+1} integers, got {parts!r}\"\n    assert '\\n' not in out, f\"output must be a single line, got {out!r}\"\n    return [int(p) for p in parts]\n\n\ndef reference(N, M, S):\n    \"\"\"Count strings T of length M by exact LCS length with S, via DP over\n    the state vector f[i] = LCS(T, S[:i]) (non-decreasing, steps 0/1).\"\"\"\n    counts = {(0,) * (N + 1): 1}\n    for _ in range(M):\n        nxt = {}\n        for state, cnt in counts.items():\n            for c in 'abcdefghijklmnopqrstuvwxyz':\n                nf = [0] * (N + 1)\n                for i in range(1, N + 1):\n                    best = state[i]\n                    cand = nf[i - 1] + (1 if S[i - 1] == c else 0)\n                    nf[i] = best if best > cand else cand\n                t = tuple(nf)\n                nxt[t] = nxt.get(t, 0) + cnt\n        counts = nxt\n    ans = [0] * (N + 1)\n    for state, cnt in counts.items():\n        ans[state[N]] += cnt\n    return ans\n\n\ndef brute_force(N, M, S):\n    ans = [0] * (N + 1)\n    for chars in product('abcdefghijklmnopqrstuvwxyz', repeat=M):\n        T = ''.join(chars)\n        # LCS length via DP\n        dp = [[0] * (M + 1) for _ in range(N + 1)]\n        for i in range(1, N + 1):\n            for j in range(1, M + 1):\n                dp[i][j] = dp[i - 1][j - 1] + 1 if S[i - 1] == T[j - 1] \\\n                    else max(dp[i - 1][j], dp[i][j - 1])\n        ans[dp[N][M]] += 1\n    return ans\n\n\ndef check(name, N, M, S, expected=None):\n    out = run_solution(f\"{N} {M}\\n{S}\\n\")\n    got = parse_out(out, N)\n    if expected is None:\n        expected = reference(N, M, S)\n    assert got == expected, f\"{name}: expected {expected}, got {got}\"\n    assert sum(got) == 26 ** M, f\"{name}: sum {sum(got)} != 26^{M}\"\n    for k in range(min(N, M) + 1, N + 1):\n        assert got[k] == 0, f\"{name}: ans_{k} should be 0 (M<N bound), got {got[k]}\"\n    print(f\"PASS {name}: {got if N <= 4 else 'ok (big ints)'}\")\n\n\n# AC1: sample N=1, M=1, S='a'\nout = run_solution(\"1 1\\na\\n\")\nassert out == \"25 1\", f\"AC1 failed: got {out!r}\"\nprint(\"PASS AC1:\", out)\n\n# N==1 edge case, larger M\ncheck(\"N==1 (M=3)\", 1, 3, \"a\", expected=[25 ** 3, 26 ** 3 - 25 ** 3])\n\n# Exactness / known small case: N=2, M=2, S='ab'\ncheck(\"N=2 M=2 'ab'\", 2, 2, \"ab\", expected=[24 ** 2, 26 ** 2 - 24 ** 2 - 1, 1])\n\n# AC5: M < N upper-bound zeros\ncheck(\"M<N (N=3,M=1,'abc')\", 3, 1, \"abc\", expected=[23, 3, 0, 0])\n\n# Cross-validate reference against brute force on tiny cases\nfor N, M, S in [(2, 2, 'ab'), (2, 3, 'aa'), (3, 2, 'aba'), (1, 2, 'z')]:\n    assert reference(N, M, S) == brute_force(N, M, S), f\"reference mismatch {S}\"\nprint(\"PASS reference vs brute force\")\n\n# Random-ish small cases against reference\nfor N, M, S in [(3, 3, 'xyz'), (4, 2, 'abab'), (5, 3, 'hello'), (2, 4, 'qq')]:\n    check(f\"ref N={N} M={M} S={S}\", N, M, S)\n\n# AC6: maximum size, arbitrary precision\ncheck(\"AC6 max (N=10, M=100)\", 10, 100, \"abcdefghij\")\n\nprint(\"ALL TESTS PASSED\")\n```",
+      "usage": {
+        "prompt_tokens": 1165,
+        "completion_tokens": 1859,
+        "total_tokens": 3024,
+        "reasoning_tokens": 701,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 98.052,
+      "prompt_excerpt": "Stage 5 Repair (Round 1/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given a lowercase string S of length N (1<=N<=10) and integer M (1<=M<=100), compute for each k=0..N the number of lowercase strings T of length M whose longest common subsequence (LCS) length with S is exactly k, and print ans_0 ans_1 ... ans",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 2158,
+        "completion_tokens": 12288,
+        "total_tokens": 14446,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 95.206,
+      "prompt_excerpt": "Stage 5 Repair (Round 2/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given a lowercase string S of length N (1<=N<=10) and integer M (1<=M<=100), compute for each k=0..N the number of lowercase strings T of length M whose longest common subsequence (LCS) length with S is exactly k, and print ans_0 ans_1 ... ans",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 2157,
+        "completion_tokens": 12288,
+        "total_tokens": 14445,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 11656,
+    "completion_tokens": 34443,
+    "total_tokens": 46099,
+    "reasoning_tokens": 29253,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 2436,
+    "completion_tokens": 424,
+    "total_tokens": 2860,
+    "reasoning_tokens": 396,
+    "cost_usd": 0.00045106
+  },
+  "total_usage": {
+    "prompt_tokens": 14092,
+    "completion_tokens": 34867,
+    "total_tokens": 48959,
+    "reasoning_tokens": 29649,
+    "cost_usd": 0.00045106
+  },
+  "wall_clock_sec": 317.42,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 6,
+    "total_tests": 35,
+    "pass_rate": 0.1714,
+    "failure_category": "WrongAnswer",
+    "failed_test_details": [
+      "Case 3 WA: expected='309810541 226923474 392073062 146769908 221445233 435648037 862664208 238437587', got='8663234049605954426644038200675212212900743262211018069459689001 327286434140199'",
+      "Case 4 WA: expected='982924732 813568972 462150280 225425899 791397061 343883352 255144267 555192171 ', got='1606938044258990275541962092341162602522202993782792835301376 223203399901764723'",
+      "Case 5 WA: expected='964457014 201796869 68364395 338365799 396120848 867395697 152282323 501362419 8', got='30554168511348120687456498190289414837794542697652319391777741033223490614731629'",
+      "Case 6 WA: expected='735876258 763971940', got='62230152778611417071440640537801242405902521687211671331011166147896988340353834'"
+    ],
+    "wall_clock_sec": 0.734,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": false
+      },
+      {
+        "id": "case_4",
+        "passed": false
+      },
+      {
+        "id": "case_5",
+        "passed": false
+      },
+      {
+        "id": "case_6",
+        "passed": false
+      },
+      {
+        "id": "case_7",
+        "passed": false
+      },
+      {
+        "id": "case_8",
+        "passed": false
+      },
+      {
+        "id": "case_9",
+        "passed": false
+      },
+      {
+        "id": "case_10",
+        "passed": false
+      },
+      {
+        "id": "case_11",
+        "passed": false
+      },
+      {
+        "id": "case_12",
+        "passed": false
+      },
+      {
+        "id": "case_13",
+        "passed": false
+      },
+      {
+        "id": "case_14",
+        "passed": false
+      },
+      {
+        "id": "case_15",
+        "passed": false
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": false
+      },
+      {
+        "id": "case_18",
+        "passed": false
+      },
+      {
+        "id": "case_19",
+        "passed": false
+      },
+      {
+        "id": "case_20",
+        "passed": false
+      },
+      {
+        "id": "case_21",
+        "passed": false
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": false
+      },
+      {
+        "id": "case_24",
+        "passed": false
+      },
+      {
+        "id": "case_25",
+        "passed": false
+      },
+      {
+        "id": "case_26",
+        "passed": false
+      },
+      {
+        "id": "case_27",
+        "passed": false
+      },
+      {
+        "id": "case_28",
+        "passed": false
+      },
+      {
+        "id": "case_29",
+        "passed": false
+      },
+      {
+        "id": "case_30",
+        "passed": false
+      },
+      {
+        "id": "case_31",
+        "passed": false
+      },
+      {
+        "id": "case_32",
+        "passed": false
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": false
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,276 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_1",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/1",
+  "ambiguity_type": "semantic",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "What should happen when `length` is not an integer (e.g., a float like 5.0, a string, None, or a bool)? Should it raise TypeError, be coerced, or be handled some other way?",
+      "answer": "The specification does not address non-integer inputs. The only error condition it defines is a ValueError when the length is negative."
+    },
+    {
+      "question": "Is `length=0` valid and should it return an empty dict `{}`, or should it also be rejected with ValueError?",
+      "answer": "The specification does not explicitly address length=0. It only requires a ValueError when the length is negative, so zero is not stated to be rejected."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Generate a random string of the given length from uppercase and lowercase ASCII letters, then return a dictionary mapping each distinct character in that string to its occurrence count. Raise ValueError when length is negative.",
+    "interface_contract": "def task_func(length=100) -> dict; imports: collections, random, string. Parameter length is an integer count of characters to generate. Returns dict[str, int]. Default parameter expression length=100 is preserved verbatim.",
+    "clarified_decisions": [
+      "Non-integer length inputs (float, str, None, bool) are unspecified and must not be given a defined behavior, such as a TypeError or coercion.",
+      "length=0 is valid and returns an empty dict {}; it is not rejected.",
+      "The only defined error condition is ValueError when length is negative."
+    ],
+    "responsibilities": [
+      "Build a random string of exactly length characters drawn from string.ascii_letters.",
+      "Count the occurrences of each distinct character in the generated string using collections.Counter or equivalent.",
+      "Return the counts as a plain dict keyed by single-character strings."
+    ],
+    "preconditions": [
+      "length is a non-negative integer, as required for defined behavior.",
+      "The random and string modules are available for import."
+    ],
+    "postconditions": [
+      "The returned dict keys are exactly the distinct characters in the generated string.",
+      "Sum of returned values equals length.",
+      "Every key is a single character in string.ascii_letters."
+    ],
+    "invariants": [
+      "Generated characters are drawn only from uppercase and lowercase ASCII letters.",
+      "Each count is a positive integer for every key present.",
+      "The function is self-contained and uses only the specified imports."
+    ],
+    "edge_cases": [
+      "length=0 returns {}.",
+      "Negative length raises ValueError.",
+      "Non-integer length behavior is unspecified and is not defined by this contract.",
+      "Large lengths produce counts whose sum still equals length."
+    ],
+    "error_handling": [
+      "ValueError is raised when length is negative."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Negative length raises ValueError.",
+        "expected_behavior": "task_func(-1) raises ValueError."
+      },
+      {
+        "id": "AC2",
+        "description": "Zero length returns an empty dict.",
+        "expected_behavior": "task_func(0) returns {}."
+      },
+      {
+        "id": "AC3",
+        "description": "Counts sum to the requested length.",
+        "expected_behavior": "For length=n >= 0, sum(task_func(n).values()) == n."
+      },
+      {
+        "id": "AC4",
+        "description": "Keys are letters only.",
+        "expected_behavior": "Every key in the returned dict is a single character contained in string.ascii_letters."
+      },
+      {
+        "id": "AC5",
+        "description": "Default length is 100.",
+        "expected_behavior": "task_func() returns a dict whose values sum to 100."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md: `task_func`\n\n## 1. Scope\n\nImplement `task_func(length=100) -> dict` in a single module. It generates a random string of `length` ASCII letters, counts each distinct character, and returns a plain `dict[str, int]`. The only defined error is `ValueError` for negative `length`. Non-integer inputs are out of contract and receive no explicit handling.\n\n## 2. Implementation Steps\n\n1. **Imports:** `import collections`, `import random`, `import string`. Use only these three, with no other third-party or stdlib modules.\n2. **Signature:** `def task_func(length=100) -> dict:`. Keep the default `100` verbatim.\n3. **Negative guard:** `if length < 0: raise ValueError(...)`. This is the only validation.\n4. **Generate:** `chars = random.choices(string.ascii_letters, k=length)`. This yields exactly `length` items, and `k=0` yields `[]`.\n5. **Join and count:** `text = \"\".join(chars)`, then `counts = collections.Counter(text)`.\n6. **Return:** `return dict(counts)`, converting to a plain `dict`.\n\nNo helper functions are needed. A separate validator would be a place to add type checks, which the contract forbids.\n\n```python\nimport collections\nimport random\nimport string\n\ndef task_func(length=100) -> dict:\n    if length < 0:\n        raise ValueError(\"length must be non-negative\")\n    text = \"\".join(random.choices(string.ascii_letters, k=length))\n    return dict(collections.Counter(text))\n```\n\n## 3. Traceability: SPEC Item to Implementation\n\n| SPEC item | Type | Implementation step / guard | Verification |\n|---|---|---|---|\n| Negative `length` raises `ValueError` | Error condition, AC1 | Step 3: `if length < 0: raise ValueError` | `pytest.raises(ValueError)` on `-1` and another negative value |\n| `length=0` returns `{}` | Edge case, AC2 | Step 4 yields `[]`, so `Counter(\"\")` gives `{}`; no special-case branch | `task_func(0) == {}` |\n| Counts sum to `length` | Postcondition, AC3 | Every generated character is counted exactly once | `sum(task_func(n).values()) == n` for n in {0, 1, 7, 100, 10_000} |\n| Keys are ASCII letters only | Postcondition, Invariant 1, AC4 | Sampling from `string.ascii_letters` only | All keys satisfy `len(k) == 1 and k in string.ascii_letters` |\n| Keys are exactly the distinct characters generated | Postcondition | `Counter` keys come from the same text | Compare key set with `set(text)` in a test that patches `random.choices` or inspects output |\n| Each count is a positive integer | Invariant 2 | `Counter` never stores zero counts; values are `int` | `all(isinstance(v, int) and v >= 1 ...)` |\n| Default `length=100` | AC5 | Signature default preserved | `sum(task_func().values()) == 100` |\n| Return type is plain `dict[str, int]` | Interface contract | `dict(...)` conversion | `type(result) is dict` |\n| Only `collections`, `random`, `string` imported | Invariant 3 | Import block limited to three modules | Static check of imports (AST scan) |\n| Large lengths keep sum equal to `length` | Edge case | Python integers are unbounded, so no overflow; counts are exact | Test with `length=1_000_000` |\n| Non-integer `length` | Unspecified | No `isinstance`, `int()`, or `bool` handling | Not tested for defined behavior; see Section 4 |\n\n## 4. Boundary and Type Guards\n\n**Numerical boundaries**\n- **`length = -1`** is the first rejected value. `length = 0` is accepted and must not raise.\n- **Upper bound:** none is defined. Python `int` has no overflow. The practical limit is memory, because `random.choices` builds a list of `length` items. Memory exhaustion is not part of the contract and no cap is added.\n- **Counts:** `Counter` stores exact integers, so the sum of counts equals `length` with no floating-point error.\n\n**Type boundaries**\n- No `isinstance` checks, no `int()` coercion, and no `TypeError` raised by this code. Each of these would add a defined behavior for non-integers, which the clarified decisions forbid.\n- Incidental behavior for non-integers, such as `None < 0` raising `TypeError` in Python 3 or floats failing inside `random.choices`, comes from the language and is not a specified behavior. The implementation must not document, test, or promise it.\n- `bool` values are not handled explicitly. Passing `True` or `False` is unspecified.\n\n## 5. Verification Plan\n\n- Run AC1 to AC5 as unit tests.\n- Add a property-style check: for random `n` in `[0, 2000]`, assert sum equals `n`, keys are letters, and counts are positive.\n- Run an AST check that the module imports only `collections`, `random`, and `string`.\n- Confirm the signature with `inspect.signature`: the default for `length` is `100`.\n- Do not write tests for float, string, `None`, or `bool` inputs. The contract leaves them undefined.\n\n## 6. Risks and Open Items\n\n- **Memory for very large `length`:** the list built by `random.choices` is O(n). A streaming alternative could reduce memory, but it would change the step that \"builds a random string,\" so it is deferred unless a requirement appears.\n- **Randomness in tests:** tests must check invariants, not specific outputs. Seeding `random` is optional and only useful for reproducing failures.\n- **Non-integer inputs:** callers may observe incidental exceptions from Python. These are not part of the API and should not be relied upon.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "........\n----------------------------------------------------------------------\nRan 8 tests in 0.003s\n\nOK"
+    }
+  ],
+  "final_code": "import collections\nimport random\nimport string\ndef task_func(length=100):\n    if length < 0:\n        raise ValueError(\"length must be non-negative\")\n    text = \"\".join(random.choices(string.ascii_letters, k=length))\n    return dict(collections.Counter(text))",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.169,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nGenerate a random string of the specified length composed of uppercase and lowercase letters, and then count the distinct occurrence of each character in this string.\nThe function should rais",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"What should happen when `length` is not an integer (e.g., a float like 5.0, a string, None, or a bool)? Should it raise TypeError, be coerced, or be handled some other way?\", \"Is `length=0` valid and should it return an empty dict `{}`, or should it also be rejected with ValueError?\"]}",
+      "usage": {
+        "prompt_tokens": 337,
+        "completion_tokens": 529,
+        "total_tokens": 866,
+        "reasoning_tokens": 411,
+        "cost_usd": 0.000295218
+      },
+      "structured_output": {
+        "questions": [
+          "What should happen when `length` is not an integer (e.g., a float like 5.0, a string, None, or a bool)? Should it raise TypeError, be coerced, or be handled some other way?",
+          "Is `length=0` valid and should it return an empty dict `{}`, or should it also be rejected with ValueError?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 2.837,
+      "prompt_excerpt": "Orchid Oracle answering 2 question(s)",
+      "response_text": "[{\"question\": \"What should happen when `length` is not an integer (e.g., a float like 5.0, a string, None, or a bool)? Should it raise TypeError, be coerced, or be handled some other way?\", \"answer\": \"The specification does not address non-integer inputs. The only error condition it defines is a ValueError when the length is negative.\"}, {\"question\": \"Is `length=0` valid and should it return an empty dict `{}`, or should it also be rejected with ValueError?\", \"answer\": \"The specification does not explicitly address length=0. It only requires a ValueError when the length is negative, so zero is not stated to be rejected.\"}]",
+      "usage": {
+        "prompt_tokens": 541,
+        "completion_tokens": 390,
+        "total_tokens": 931,
+        "reasoning_tokens": 175,
+        "cost_usd": 0.000246609
+      },
+      "structured_output": [
+        {
+          "question": "What should happen when `length` is not an integer (e.g., a float like 5.0, a string, None, or a bool)? Should it raise TypeError, be coerced, or be handled some other way?",
+          "answer": "The specification does not address non-integer inputs. The only error condition it defines is a ValueError when the length is negative."
+        },
+        {
+          "question": "Is `length=0` valid and should it return an empty dict `{}`, or should it also be rejected with ValueError?",
+          "answer": "The specification does not explicitly address length=0. It only requires a ValueError when the length is negative, so zero is not stated to be rejected."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.633,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nGenerate a random string of the specified length composed of uppercase and lowercase letters, and then count the distinct occurrence of each character in this string.\nThe function should raise the exception for",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Generate a random string of the given length from uppercase and lowercase ASCII letters, then return a dictionary mapping each distinct character in that string to its occurrence count. Raise ValueError when length is negative.\",\"interface_contract\":\"def task_func(length=100) -> dict; imports: collections, random, string. Parameter length is an integer count of characters to generate. Returns dict[str, int]. Default parameter expression length=100 is preserved verbatim.\",\"clarified_decisions\":[\"Non-integer length inputs (float, str, None, bool) are unspecified and must not be given a defined behavior, such as a TypeError or coercion.\",\"length=0 is valid and returns an empty dict {}; it is not rejected.\",\"The only defined error condition is ValueError when length is negative.\"],\"responsibilities\":[\"Build a random string of exactly length characters drawn from string.ascii_letters.\",\"Count the occurrences of each distinct character in the generated string using collections.Counter or equivalent.\",\"Return the counts as a plain dict keyed by single-character strings.\"],\"preconditions\":[\"length is a non-negative integer, as required for defined behavior.\",\"The random and string modules are available for import.\"],\"postconditions\":[\"The returned dict keys are exactly the distinct characters in the generated string.\",\"Sum of returned values equals length.\",\"Every key is a single character in string.ascii_letters.\"],\"invariants\":[\"Generated characters are drawn only from uppercase and lowercase ASCII letters.\",\"Each count is a positive integer for every key present.\",\"The function is self-contained and uses only the specified imports.\"],\"edge_cases\":[\"length=0 returns {}.\",\"Negative length raises ValueError.\",\"Non-integer length behavior is unspecified and is not defined by this contract.\",\"Large lengths produce counts whose sum still equals length.\"],\"error_handling\":[\"ValueError is raised when length is negative.\"],\"acceptance_criteria\":[{\"id\":\"AC1\",\"description\":\"Negative length raises ValueError.\",\"expected_behavior\":\"task_func(-1) raises ValueError.\"},{\"id\":\"AC2\",\"description\":\"Zero length returns an empty dict.\",\"expected_behavior\":\"task_func(0) returns {}.\"},{\"id\":\"AC3\",\"description\":\"Counts sum to the requested length.\",\"expected_behavior\":\"For length=n >= 0, sum(task_func(n).values()) == n.\"},{\"id\":\"AC4\",\"description\":\"Keys are letters only.\",\"expected_behavior\":\"Every key in the returned dict is a single character contained in string.ascii_letters.\"},{\"id\":\"AC5\",\"description\":\"Default length is 100.\",\"expected_behavior\":\"task_func() returns a dict whose values sum to 100.\"}]}",
+      "usage": {
+        "prompt_tokens": 714,
+        "completion_tokens": 1258,
+        "total_tokens": 1972,
+        "reasoning_tokens": 376,
+        "cost_usd": 0.000693396
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 15.808,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Generate a random string of the given length from uppercase and lowercase ASCII letters, then return a ",
+      "response_text": "# PLAN.md: `task_func`\n\n## 1. Scope\n\nImplement `task_func(length=100) -> dict` in a single module. It generates a random string of `length` ASCII letters, counts each distinct character, and returns a plain `dict[str, int]`. The only defined error is `ValueError` for negative `length`. Non-integer inputs are out of contract and receive no explicit handling.\n\n## 2. Implementation Steps\n\n1. **Imports:** `import collections`, `import random`, `import string`. Use only these three, with no other third-party or stdlib modules.\n2. **Signature:** `def task_func(length=100) -> dict:`. Keep the default `100` verbatim.\n3. **Negative guard:** `if length < 0: raise ValueError(...)`. This is the only validation.\n4. **Generate:** `chars = random.choices(string.ascii_letters, k=length)`. This yields exactly `length` items, and `k=0` yields `[]`.\n5. **Join and count:** `text = \"\".join(chars)`, then `counts = collections.Counter(text)`.\n6. **Return:** `return dict(counts)`, converting to a plain `dict`.\n\nNo helper functions are needed. A separate validator would be a place to add type checks, which the contract forbids.\n\n```python\nimport collections\nimport random\nimport string\n\ndef task_func(length=100) -> dict:\n    if length < 0:\n        raise ValueError(\"length must be non-negative\")\n    text = \"\".join(random.choices(string.ascii_letters, k=length))\n    return dict(collections.Counter(text))\n```\n\n## 3. Traceability: SPEC Item to Implementation\n\n| SPEC item | Type | Implementation step / guard | Verification |\n|---|---|---|---|\n| Negative `length` raises `ValueError` | Error condition, AC1 | Step 3: `if length < 0: raise ValueError` | `pytest.raises(ValueError)` on `-1` and another negative value |\n| `length=0` returns `{}` | Edge case, AC2 | Step 4 yields `[]`, so `Counter(\"\")` gives `{}`; no special-case branch | `task_func(0) == {}` |\n| Counts sum to `length` | Postcondition, AC3 | Every generated character is counted exactly once | `sum(task_func(n).values()) == n` for n in {0, 1, 7, 100, 10_000} |\n| Keys are ASCII letters only | Postcondition, Invariant 1, AC4 | Sampling from `string.ascii_letters` only | All keys satisfy `len(k) == 1 and k in string.ascii_letters` |\n| Keys are exactly the distinct characters generated | Postcondition | `Counter` keys come from the same text | Compare key set with `set(text)` in a test that patches `random.choices` or inspects output |\n| Each count is a positive integer | Invariant 2 | `Counter` never stores zero counts; values are `int` | `all(isinstance(v, int) and v >= 1 ...)` |\n| Default `length=100` | AC5 | Signature default preserved | `sum(task_func().values()) == 100` |\n| Return type is plain `dict[str, int]` | Interface contract | `dict(...)` conversion | `type(result) is dict` |\n| Only `collections`, `random`, `string` imported | Invariant 3 | Import block limited to three modules | Static check of imports (AST scan) |\n| Large lengths keep sum equal to `length` | Edge case | Python integers are unbounded, so no overflow; counts are exact | Test with `length=1_000_000` |\n| Non-integer `length` | Unspecified | No `isinstance`, `int()`, or `bool` handling | Not tested for defined behavior; see Section 4 |\n\n## 4. Boundary and Type Guards\n\n**Numerical boundaries**\n- **`length = -1`** is the first rejected value. `length = 0` is accepted and must not raise.\n- **Upper bound:** none is defined. Python `int` has no overflow. The practical limit is memory, because `random.choices` builds a list of `length` items. Memory exhaustion is not part of the contract and no cap is added.\n- **Counts:** `Counter` stores exact integers, so the sum of counts equals `length` with no floating-point error.\n\n**Type boundaries**\n- No `isinstance` checks, no `int()` coercion, and no `TypeError` raised by this code. Each of these would add a defined behavior for non-integers, which the clarified decisions forbid.\n- Incidental behavior for non-integers, such as `None < 0` raising `TypeError` in Python 3 or floats failing inside `random.choices`, comes from the language and is not a specified behavior. The implementation must not document, test, or promise it.\n- `bool` values are not handled explicitly. Passing `True` or `False` is unspecified.\n\n## 5. Verification Plan\n\n- Run AC1 to AC5 as unit tests.\n- Add a property-style check: for random `n` in `[0, 2000]`, assert sum equals `n`, keys are letters, and counts are positive.\n- Run an AST check that the module imports only `collections`, `random`, and `string`.\n- Confirm the signature with `inspect.signature`: the default for `length` is `100`.\n- Do not write tests for float, string, `None`, or `bool` inputs. The contract leaves them undefined.\n\n## 6. Risks and Open Items\n\n- **Memory for very large `length`:** the list built by `random.choices` is O(n). A streaming alternative could reduce memory, but it would change the step that \"builds a random string,\" so it is deferred unless a requirement appears.\n- **Randomness in tests:** tests must check invariants, not specific outputs. Seeding `random` is optional and only useful for reproducing failures.\n- **Non-integer inputs:** callers may observe incidental exceptions from Python. These are not part of the API and should not be relied upon.",
+      "usage": {
+        "prompt_tokens": 1156,
+        "completion_tokens": 3326,
+        "total_tokens": 4482,
+        "reasoning_tokens": 1372,
+        "cost_usd": 0.001760814
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 1.704,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport collections\nimport random\nimport string\ndef task_func(length=100):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a singl",
+      "response_text": "```python\nimport collections\nimport random\nimport string\ndef task_func(length=100):\n    if length < 0:\n        raise ValueError(\"length must be non-negative\")\n    text = \"\".join(random.choices(string.ascii_letters, k=length))\n    return dict(collections.Counter(text))\n```",
+      "usage": {
+        "prompt_tokens": 3539,
+        "completion_tokens": 92,
+        "total_tokens": 3631,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.000395901
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.644,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport inspect\nimport string\nimport unittest\n\n\nclass TestTaskFuncSpec(unittest.TestCase):\n\n    # AC1 / error_handling: negative length raises ValueError\n    def test_ac1_negative_length_raises_value_error(self):\n        with self.assertRaises(ValueError):\n            task_func(-1)\n        with self.assertRaises(ValueError):\n            task_func(-100)\n\n    # AC2 / edge_case: zero length returns empty dict\n    def test_ac2_zero_length_returns_empty_dict(self):\n        result = task_func(0)\n        self.assertIsInstance(result, dict)\n        self.assertEqual(result, {})\n\n    # AC3 / postcondition: counts sum to requested length\n    def test_ac3_counts_sum_to_length(self):\n        for n in (1, 2, 10, 100, 1000, 50000):\n            with self.subTest(length=n):\n                result = task_func(n)\n                self.assertEqual(sum(result.values()), n)\n\n    # AC4 / postcondition + invariant: keys are single ASCII letters\n    def test_ac4_keys_are_single_ascii_letters(self):\n        result = task_func(500)\n        self.assertGreater(len(result), 0)\n        for key in result:\n            self.assertIsInstance(key, str)\n            self.assertEqual(len(key), 1)\n            self.assertIn(key, string.ascii_letters)\n\n    # AC5: default length is 100 and output sums to 100\n    def test_ac5_default_length_is_100(self):\n        sig = inspect.signature(task_func)\n        self.assertIn(\"length\", sig.parameters)\n        self.assertEqual(sig.parameters[\"length\"].default, 100)\n        result = task_func()\n        self.assertIsInstance(result, dict)\n        self.assertEqual(sum(result.values()), 100)\n\n    # invariant: each count is a positive integer for every present key\n    def test_values_are_positive_integers(self):\n        result = task_func(200)\n        for key, value in result.items():\n            self.assertIsInstance(value, int)\n            self.assertNotIsInstance(value, bool)\n            self.assertGreater(value, 0)\n\n    # postcondition: return type is a plain dict\n    def test_return_type_is_plain_dict(self):\n        result = task_func(50)\n        self.assertIs(type(result), dict)\n\n    # edge case: length=1 yields exactly one key with count 1\n    def test_length_one_yields_single_count(self):\n        result = task_func(1)\n        self.assertEqual(len(result), 1)\n        (key, value), = result.items()\n        self.assertIn(key, string.ascii_letters)\n        self.assertEqual(value, 1)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n```",
+      "usage": {
+        "prompt_tokens": 1241,
+        "completion_tokens": 1652,
+        "total_tokens": 2893,
+        "reasoning_tokens": 732,
+        "cost_usd": 0.000940599
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 6987,
+    "completion_tokens": 6857,
+    "total_tokens": 13844,
+    "reasoning_tokens": 2891,
+    "cost_usd": 0.00408593
+  },
+  "oracle_usage": {
+    "prompt_tokens": 541,
+    "completion_tokens": 390,
+    "total_tokens": 931,
+    "reasoning_tokens": 175,
+    "cost_usd": 0.00024661
+  },
+  "total_usage": {
+    "prompt_tokens": 7528,
+    "completion_tokens": 7247,
+    "total_tokens": 14775,
+    "reasoning_tokens": 3066,
+    "cost_usd": 0.00433254
+  },
+  "wall_clock_sec": 40.12,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 3,
+    "total_tests": 3,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.129,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_generated_string_properties",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_negative_length",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_zero_length",
+        "passed": true
+      }
+    ]
+  }
+}

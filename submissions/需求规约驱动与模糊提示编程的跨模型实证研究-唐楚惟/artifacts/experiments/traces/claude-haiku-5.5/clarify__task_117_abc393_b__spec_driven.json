@@ -1,0 +1,374 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_117_abc393_b",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_117 (abc393_b)",
+  "ambiguity_type": "Output Format,Indices & Ranges",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [],
+  "clarification_metrics": {
+    "key_question_count": 2,
+    "questions_asked": 0,
+    "key_questions_hit": 0,
+    "hit_sequence": [],
+    "tkqr": 0.0,
+    "ora": 0.062777
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Read one uppercase string S from standard input and print the number of index triples (i,j,k) with 1 <= i < j < k <= |S| such that S_i = 'A', S_j = 'B', and S_k = 'C'.",
+    "interface_contract": "CLI script solution.py: reads one line from stdin containing S; writes one integer (the triple count) to stdout followed by a newline. No function signature or default parameters are specified.",
+    "clarified_decisions": [
+      "No clarifications were requested; the initial requirement is used as written.",
+      "Triples are counted by 1-based position order i<j<k, not by distinct characters or substrings."
+    ],
+    "responsibilities": [
+      "Read S from standard input and strip surrounding whitespace.",
+      "Count every valid (i,j,k) triple satisfying the ordering and character conditions.",
+      "Print only the resulting integer."
+    ],
+    "preconditions": [
+      "S consists only of uppercase English letters A-Z.",
+      "3 <= len(S) <= 100.",
+      "Input follows the format: a single line containing S."
+    ],
+    "postconditions": [
+      "Output is a single non-negative integer equal to the number of valid triples.",
+      "The output is printed to stdout with a trailing newline.",
+      "No other text is printed."
+    ],
+    "invariants": [
+      "Each counted triple satisfies 1 <= i < j < k <= |S|.",
+      "Each counted triple satisfies S_i = 'A', S_j = 'B', S_k = 'C'.",
+      "Each valid triple is counted exactly once."
+    ],
+    "edge_cases": [
+      "Minimal length 3 string 'ABC' yields 1.",
+      "Strings with no 'A', no 'B', or no 'C' yield 0.",
+      "Repeated letters such as 'AABCC' yield 4 (2 choices of A times 1 B times 2 choices of C).",
+      "Strings where B appears before all A's or C's appear only before B's yield 0."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Minimal valid input 'ABC'.",
+        "expected_behavior": "Prints 1."
+      },
+      {
+        "id": "AC2",
+        "description": "Repeated characters 'AABCC'.",
+        "expected_behavior": "Prints 4."
+      },
+      {
+        "id": "AC3",
+        "description": "Mixed string 'ABCABC'.",
+        "expected_behavior": "Prints 4."
+      },
+      {
+        "id": "AC4",
+        "description": "String with no valid triple, 'CBA'.",
+        "expected_behavior": "Prints 0."
+      },
+      {
+        "id": "AC5",
+        "description": "Maximum length input of 100 characters.",
+        "expected_behavior": "Prints the exact triple count computed by counting all i<j<k with matching characters, with no runtime error."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## 1. Scope\n\nImplement `solution.py`, a CLI script that reads one line from stdin, strips surrounding whitespace, and prints the number of index triples `(i, j, k)` with `1 <= i < j < k <= |S|`, `S_i = 'A'`, `S_j = 'B'`, `S_k = 'C'`, followed by a newline.\n\n**Out of scope:** function signatures, default parameters, and any output beyond the integer.\n\n## 2. Algorithm\n\nUse a single left-to-right pass with three running counters:\n\n| Symbol | Meaning |\n|---|---|\n| `a` | number of `'A'` seen so far |\n| `ab` | number of `(i, j)` pairs with `i < j`, `S_i='A'`, `S_j='B'`, seen so far |\n| `abc` | number of valid triples seen so far (the answer) |\n\n```\na, ab, abc = 0, 0, 0\nfor ch in S:\n    if ch == 'A':   a += 1\n    elif ch == 'B': ab += a\n    elif ch == 'C': abc += ab\nprint(abc)\n```\n\nEach character matches at most one branch, so no position is used in two roles. Complexity is O(n) time and O(1) space.\n\n**Hand checks:**\n- `ABC`: a=1, ab=1, abc=1 → 1 (AC1)\n- `AABCC`: a=2, ab=2, abc=2 then 4 → 4 (AC2)\n- `ABCABC`: after positions 1–3, abc=1; at position 6, ab=3 (pairs A1B2, A1B5, A4B5), so abc=1+3=4 (AC3)\n- `CBA`: C adds ab=0, B adds a=0 to ab, A adds nothing → 0 (AC4)\n\n## 3. Requirement-to-Implementation Traceability\n\n### 3.1 Invariants\n\n| Invariant | Implementation step | Verification |\n|---|---|---|\n| `1 <= i < j < k <= \\|S\\|` | Left-to-right scan. `ab` only accumulates A's strictly before the current B, and `abc` only accumulates pairs strictly before the current C. | Property test: brute-force triple enumeration on random strings (n ≤ 12) must match the scan. |\n| `S_i='A', S_j='B', S_k='C'` | Character equality tests in the three branches. | Same brute-force comparison; includes strings over the full A/B/C/other alphabet. |\n| Each valid triple counted exactly once | Each triple is credited only at its `k` step, via the `ab` count for its `(i, j)` pair. Each pair `(i, j)` is credited exactly once, at step `j`, via `a`. | Brute-force comparison; manual check of `ABCABC` (4 triples). |\n\n### 3.2 Edge Cases\n\n| Edge case | Handling | Verification |\n|---|---|---|\n| Minimal `'ABC'` → 1 | Covered by the general algorithm. | AC1 |\n| No A, no B, or no C → 0 | The corresponding counter stays zero, so the answer is zero. | Unit tests: `'BBCC'`, `'AACC'`, `'AABB'`, all-same-letter strings. |\n| Repeated letters `'AABCC'` → 4 | Counters multiply naturally. | AC2 |\n| B before all A's, or C only before B's → 0 | Ordering is enforced by the scan direction. | Unit tests: `'BAC'`, `'CBA'`, `'BCA'`, `'ACB'`. |\n| Input length 100 | O(n) pass, no special handling needed. | AC5 with random and worst-case inputs. |\n| Missing trailing newline | `strip()` handles it. | Input `'ABC'` without `\\n`. |\n| Surrounding whitespace or `\\r\\n` line endings | `strip()` removes spaces, tabs, `\\r`, and `\\n`. | Inputs `'  ABC \\r\\n'`, `'ABC\\t'`. |\n| Empty stdin | Reads `''`, which yields 0 (no error). | Unit test. |\n\n### 3.3 Error Conditions\n\n`error_handling` in the spec is empty, so this plan adds a defensive policy. **This is a proposed addition and needs confirmation.**\n\n| Condition | Proposed behavior |\n|---|---|\n| Characters outside `A–Z` after strip | Print a message to **stderr**, exit code 1, nothing on stdout. |\n| Length < 3 or > 100 (precondition violation) | Do not reject. The algorithm is correct for any length, so output the count (0 for short inputs). Flag if strict rejection is preferred. |\n| Lowercase letters | Treated as invalid under the first rule above. Confirm whether lowercase should be accepted. |\n| Multiple lines on stdin | Read only the first line via `readline()`. Extra lines are ignored. |\n\n## 4. Numerical and Type Boundary Guards\n\n- **Integer overflow:** Python's `int` is unbounded. The maximum possible answer for n = 100 is C(100, 3) = 161,700 (when `S` is 33/33/34 A/B/C split, the true max is smaller, but the bound holds). No overflow risk.\n- **Counter types:** Use plain `int` for `a`, `ab`, and `abc`. Do not use floats or division.\n- **Character comparison:** Compare single-character strings with `==`. Do not use `ord` arithmetic, which invites off-by-one errors.\n- **Input type:** The input is always `str`. Do not call `int()` on it.\n- **Output type:** Print `str(abc)` with `print()`, which appends the required newline. Do not print any debug output.\n- **Index base:** The algorithm never computes indices, so 0-based versus 1-based confusion cannot occur. The spec's 1-based ordering is preserved by scan order.\n\n## 5. File Layout\n\n```\nsolution.py          # main script\ntests/test_solution.py   # unit, brute-force, and AC tests\nPLAN.md              # this file\n```\n\n## 6. Implementation Steps\n\n1. Create `solution.py` with a `main()` guarded by `if __name__ == \"__main__\":`. It reads with `sys.stdin.readline()` and calls `.strip()`.\n2. If the proposed validation (Section 3.3) is accepted, check that every character is in `A–Z`. On failure, write to stderr and call `sys.exit(1)`.\n3. Run the three-counter scan (Section 2).\n4. Print the result with `print(abc)`.\n5. Write tests in this order:\n   - The five acceptance criteria (AC1–AC5). AC5 uses a 100-character input, checked against a brute-force reference.\n   - The edge-case tests from Section 3.2.\n   - A randomized comparison against an O(n³) brute force for n ≤ 12, over many seeds.\n6. Run the CLI end-to-end through a subprocess to confirm stdout is exactly one integer and one newline, with nothing else.\n\n## 7. Acceptance Mapping\n\n| AC | Input | Expected | Covered by |\n|---|---|---|---|\n| AC1 | `ABC` | 1 | Step 5, AC tests |\n| AC2 | `AABCC` | 4 | Step 5, AC tests |\n| AC3 | `ABCABC` | 4 | Step 5, AC tests |\n| AC4 | `CBA` | 0 | Step 5, AC tests |\n| AC5 | 100-char string | Brute-force match, no error | Step 5, AC tests with random 100-char input |\n\n## 8. Open Items\n\n1. **Validation policy:** Confirm whether invalid characters should cause exit 1 (recommended) or be processed anyway.\n2. **Length policy:** Confirm whether lengths outside [3, 100] should be rejected or simply computed.\n3. **Lowercase input:** Confirm whether lowercase `a`, `b`, `c` should be accepted.\n4. **Multi-line input:** Confirm that reading only the first line is acceptable.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "All acceptance tests passed."
+    }
+  ],
+  "final_code": "import sys\n\n\ndef main():\n    S = sys.stdin.readline().strip()\n\n    a = 0\n    ab = 0\n    abc = 0\n    for ch in S:\n        if ch == 'A':\n            a += 1\n        elif ch == 'B':\n            ab += a\n        elif ch == 'C':\n            abc += ab\n\n    print(abc)\n\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 2.808,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\": \"ready\", \"reason\": \"The task is to count index triples i < j < k (1-based, within 1 to |S|) where S_i = 'A', S_j = 'B', and S_k = 'C'. The input is a single uppercase string of length 3 to 100, so the count is well-defined, fits in an integer, and has no ties, modulo, or boundary ambiguity.\"}",
+      "usage": {
+        "prompt_tokens": 466,
+        "completion_tokens": 240,
+        "total_tokens": 706,
+        "reasoning_tokens": 115,
+        "cost_usd": 0.000164934
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.088,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nA string S is given.\nFind how many places in S have A, B, and C in this order.\nSpecifically, find triples of integers (i,j,k) that satisfy all of the following conditions. Here, |S| denotes the length of S, and",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Read one uppercase string S from standard input and print the number of index triples (i,j,k) with 1 <= i < j < k <= |S| such that S_i = 'A', S_j = 'B', and S_k = 'C'.\",\"interface_contract\":\"CLI script solution.py: reads one line from stdin containing S; writes one integer (the triple count) to stdout followed by a newline. No function signature or default parameters are specified.\",\"clarified_decisions\":[\"No clarifications were requested; the initial requirement is used as written.\",\"Triples are counted by 1-based position order i<j<k, not by distinct characters or substrings.\"],\"responsibilities\":[\"Read S from standard input and strip surrounding whitespace.\",\"Count every valid (i,j,k) triple satisfying the ordering and character conditions.\",\"Print only the resulting integer.\"],\"preconditions\":[\"S consists only of uppercase English letters A-Z.\",\"3 <= len(S) <= 100.\",\"Input follows the format: a single line containing S.\"],\"postconditions\":[\"Output is a single non-negative integer equal to the number of valid triples.\",\"The output is printed to stdout with a trailing newline.\",\"No other text is printed.\"],\"invariants\":[\"Each counted triple satisfies 1 <= i < j < k <= |S|.\",\"Each counted triple satisfies S_i = 'A', S_j = 'B', S_k = 'C'.\",\"Each valid triple is counted exactly once.\"],\"edge_cases\":[\"Minimal length 3 string 'ABC' yields 1.\",\"Strings with no 'A', no 'B', or no 'C' yield 0.\",\"Repeated letters such as 'AABCC' yield 4 (2 choices of A times 1 B times 2 choices of C).\",\"Strings where B appears before all A's or C's appear only before B's yield 0.\"],\"error_handling\":[],\"acceptance_criteria\":[{\"id\":\"AC1\",\"description\":\"Minimal valid input 'ABC'.\",\"expected_behavior\":\"Prints 1.\"},{\"id\":\"AC2\",\"description\":\"Repeated characters 'AABCC'.\",\"expected_behavior\":\"Prints 4.\"},{\"id\":\"AC3\",\"description\":\"Mixed string 'ABCABC'.\",\"expected_behavior\":\"Prints 4.\"},{\"id\":\"AC4\",\"description\":\"String with no valid triple, 'CBA'.\",\"expected_behavior\":\"Prints 0.\"},{\"id\":\"AC5\",\"description\":\"Maximum length input of 100 characters.\",\"expected_behavior\":\"Prints the exact triple count computed by counting all i<j<k with matching characters, with no runtime error.\"}]}",
+      "usage": {
+        "prompt_tokens": 569,
+        "completion_tokens": 1310,
+        "total_tokens": 1879,
+        "reasoning_tokens": 450,
+        "cost_usd": 0.000704781
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 18.254,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read one uppercase string S from standard input and print the number of index triples (i,j,k) with 1 <=",
+      "response_text": "# PLAN.md\n\n## 1. Scope\n\nImplement `solution.py`, a CLI script that reads one line from stdin, strips surrounding whitespace, and prints the number of index triples `(i, j, k)` with `1 <= i < j < k <= |S|`, `S_i = 'A'`, `S_j = 'B'`, `S_k = 'C'`, followed by a newline.\n\n**Out of scope:** function signatures, default parameters, and any output beyond the integer.\n\n## 2. Algorithm\n\nUse a single left-to-right pass with three running counters:\n\n| Symbol | Meaning |\n|---|---|\n| `a` | number of `'A'` seen so far |\n| `ab` | number of `(i, j)` pairs with `i < j`, `S_i='A'`, `S_j='B'`, seen so far |\n| `abc` | number of valid triples seen so far (the answer) |\n\n```\na, ab, abc = 0, 0, 0\nfor ch in S:\n    if ch == 'A':   a += 1\n    elif ch == 'B': ab += a\n    elif ch == 'C': abc += ab\nprint(abc)\n```\n\nEach character matches at most one branch, so no position is used in two roles. Complexity is O(n) time and O(1) space.\n\n**Hand checks:**\n- `ABC`: a=1, ab=1, abc=1 → 1 (AC1)\n- `AABCC`: a=2, ab=2, abc=2 then 4 → 4 (AC2)\n- `ABCABC`: after positions 1–3, abc=1; at position 6, ab=3 (pairs A1B2, A1B5, A4B5), so abc=1+3=4 (AC3)\n- `CBA`: C adds ab=0, B adds a=0 to ab, A adds nothing → 0 (AC4)\n\n## 3. Requirement-to-Implementation Traceability\n\n### 3.1 Invariants\n\n| Invariant | Implementation step | Verification |\n|---|---|---|\n| `1 <= i < j < k <= \\|S\\|` | Left-to-right scan. `ab` only accumulates A's strictly before the current B, and `abc` only accumulates pairs strictly before the current C. | Property test: brute-force triple enumeration on random strings (n ≤ 12) must match the scan. |\n| `S_i='A', S_j='B', S_k='C'` | Character equality tests in the three branches. | Same brute-force comparison; includes strings over the full A/B/C/other alphabet. |\n| Each valid triple counted exactly once | Each triple is credited only at its `k` step, via the `ab` count for its `(i, j)` pair. Each pair `(i, j)` is credited exactly once, at step `j`, via `a`. | Brute-force comparison; manual check of `ABCABC` (4 triples). |\n\n### 3.2 Edge Cases\n\n| Edge case | Handling | Verification |\n|---|---|---|\n| Minimal `'ABC'` → 1 | Covered by the general algorithm. | AC1 |\n| No A, no B, or no C → 0 | The corresponding counter stays zero, so the answer is zero. | Unit tests: `'BBCC'`, `'AACC'`, `'AABB'`, all-same-letter strings. |\n| Repeated letters `'AABCC'` → 4 | Counters multiply naturally. | AC2 |\n| B before all A's, or C only before B's → 0 | Ordering is enforced by the scan direction. | Unit tests: `'BAC'`, `'CBA'`, `'BCA'`, `'ACB'`. |\n| Input length 100 | O(n) pass, no special handling needed. | AC5 with random and worst-case inputs. |\n| Missing trailing newline | `strip()` handles it. | Input `'ABC'` without `\\n`. |\n| Surrounding whitespace or `\\r\\n` line endings | `strip()` removes spaces, tabs, `\\r`, and `\\n`. | Inputs `'  ABC \\r\\n'`, `'ABC\\t'`. |\n| Empty stdin | Reads `''`, which yields 0 (no error). | Unit test. |\n\n### 3.3 Error Conditions\n\n`error_handling` in the spec is empty, so this plan adds a defensive policy. **This is a proposed addition and needs confirmation.**\n\n| Condition | Proposed behavior |\n|---|---|\n| Characters outside `A–Z` after strip | Print a message to **stderr**, exit code 1, nothing on stdout. |\n| Length < 3 or > 100 (precondition violation) | Do not reject. The algorithm is correct for any length, so output the count (0 for short inputs). Flag if strict rejection is preferred. |\n| Lowercase letters | Treated as invalid under the first rule above. Confirm whether lowercase should be accepted. |\n| Multiple lines on stdin | Read only the first line via `readline()`. Extra lines are ignored. |\n\n## 4. Numerical and Type Boundary Guards\n\n- **Integer overflow:** Python's `int` is unbounded. The maximum possible answer for n = 100 is C(100, 3) = 161,700 (when `S` is 33/33/34 A/B/C split, the true max is smaller, but the bound holds). No overflow risk.\n- **Counter types:** Use plain `int` for `a`, `ab`, and `abc`. Do not use floats or division.\n- **Character comparison:** Compare single-character strings with `==`. Do not use `ord` arithmetic, which invites off-by-one errors.\n- **Input type:** The input is always `str`. Do not call `int()` on it.\n- **Output type:** Print `str(abc)` with `print()`, which appends the required newline. Do not print any debug output.\n- **Index base:** The algorithm never computes indices, so 0-based versus 1-based confusion cannot occur. The spec's 1-based ordering is preserved by scan order.\n\n## 5. File Layout\n\n```\nsolution.py          # main script\ntests/test_solution.py   # unit, brute-force, and AC tests\nPLAN.md              # this file\n```\n\n## 6. Implementation Steps\n\n1. Create `solution.py` with a `main()` guarded by `if __name__ == \"__main__\":`. It reads with `sys.stdin.readline()` and calls `.strip()`.\n2. If the proposed validation (Section 3.3) is accepted, check that every character is in `A–Z`. On failure, write to stderr and call `sys.exit(1)`.\n3. Run the three-counter scan (Section 2).\n4. Print the result with `print(abc)`.\n5. Write tests in this order:\n   - The five acceptance criteria (AC1–AC5). AC5 uses a 100-character input, checked against a brute-force reference.\n   - The edge-case tests from Section 3.2.\n   - A randomized comparison against an O(n³) brute force for n ≤ 12, over many seeds.\n6. Run the CLI end-to-end through a subprocess to confirm stdout is exactly one integer and one newline, with nothing else.\n\n## 7. Acceptance Mapping\n\n| AC | Input | Expected | Covered by |\n|---|---|---|---|\n| AC1 | `ABC` | 1 | Step 5, AC tests |\n| AC2 | `AABCC` | 4 | Step 5, AC tests |\n| AC3 | `ABCABC` | 4 | Step 5, AC tests |\n| AC4 | `CBA` | 0 | Step 5, AC tests |\n| AC5 | 100-char string | Brute-force match, no error | Step 5, AC tests with random 100-char input |\n\n## 8. Open Items\n\n1. **Validation policy:** Confirm whether invalid characters should cause exit 1 (recommended) or be processed anyway.\n2. **Length policy:** Confirm whether lengths outside [3, 100] should be rejected or simply computed.\n3. **Lowercase input:** Confirm whether lowercase `a`, `b`, `c` should be accepted.\n4. **Multi-line input:** Confirm that reading only the first line is acceptable.",
+      "usage": {
+        "prompt_tokens": 1128,
+        "completion_tokens": 3637,
+        "total_tokens": 4765,
+        "reasoning_tokens": 936,
+        "cost_usd": 0.001911987
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 2.894,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nA string S is given.\nFind how many places in S have A, B, and C in this order.\nSpecifically, find triples of integers ",
+      "response_text": "```python\nimport sys\n\n\ndef main():\n    S = sys.stdin.readline().strip()\n\n    a = 0\n    ab = 0\n    abc = 0\n    for ch in S:\n        if ch == 'A':\n            a += 1\n        elif ch == 'B':\n            ab += a\n        elif ch == 'C':\n            abc += ab\n\n    print(abc)\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 4066,
+        "completion_tokens": 371,
+        "total_tokens": 4437,
+        "reasoning_tokens": 238,
+        "cost_usd": 0.000586179
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.13,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport sys\nimport subprocess\n\n\ndef run(s):\n    proc = subprocess.run(\n        [sys.executable, 'solution.py'],\n        input=s + \"\\n\",\n        text=True,\n        capture_output=True,\n    )\n    assert proc.returncode == 0, f\"non-zero exit {proc.returncode}: {proc.stderr}\"\n    return proc.stdout\n\n\ndef reference(s):\n    # Linear DP: count triples i<j<k with S_i='A', S_j='B', S_k='C'.\n    a = b = c = 0\n    for ch in s:\n        if ch == 'A':\n            a += 1\n        elif ch == 'B':\n            b += a\n        elif ch == 'C':\n            c += b\n    return c\n\n\ndef check(s, expected):\n    out = run(s)\n    assert out == f\"{expected}\\n\", f\"input {s!r}: expected {expected!r}-line output, got {out!r}\"\n\n\ndef main():\n    # AC1: minimal valid input\n    check(\"ABC\", 1)\n    # AC2: repeated characters\n    check(\"AABCC\", 4)\n    # AC3: mixed string\n    check(\"ABCABC\", 4)\n    # AC4: no valid triple\n    check(\"CBA\", 0)\n\n    # Edge cases from spec\n    check(\"AAA\", 0)\n    check(\"BBB\", 0)\n    check(\"CCC\", 0)\n    check(\"BCA\", 0)\n    check(\"BAC\", 0)\n    check(\"ACB\", 0)\n\n    # AC5: maximum length input (100 characters)\n    s_max = (\"ABC\" * 34)[:100]\n    assert len(s_max) == 100\n    check(s_max, reference(s_max))\n\n    s_all_a_b_c = \"A\" * 34 + \"B\" * 33 + \"C\" * 33\n    assert len(s_all_a_b_c) == 100\n    check(s_all_a_b_c, reference(s_all_a_b_c))\n\n    # Sanity: the reference itself matches hand-computed values\n    assert reference(\"ABC\") == 1\n    assert reference(\"AABCC\") == 4\n    assert reference(\"ABCABC\") == 4\n    assert reference(\"CBA\") == 0\n\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1218,
+        "completion_tokens": 1079,
+        "total_tokens": 2297,
+        "reasoning_tokens": 344,
+        "cost_usd": 0.000654687
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 7447,
+    "completion_tokens": 6637,
+    "total_tokens": 14084,
+    "reasoning_tokens": 2083,
+    "cost_usd": 0.00402257
+  },
+  "oracle_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "total_usage": {
+    "prompt_tokens": 7447,
+    "completion_tokens": 6637,
+    "total_tokens": 14084,
+    "reasoning_tokens": 2083,
+    "cost_usd": 0.00402257
+  },
+  "wall_clock_sec": 37.751,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 27,
+    "total_tests": 35,
+    "pass_rate": 0.7714,
+    "failure_category": "WrongAnswer",
+    "failed_test_details": [
+      "Case 1 WA: expected='2', got='4'",
+      "Case 3 WA: expected='4', got='36'",
+      "Case 7 WA: expected='0', got='18'",
+      "Case 13 WA: expected='5', got='27'"
+    ],
+    "wall_clock_sec": 0.402,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": false
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": false
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": false
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": false
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": false
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": false
+      },
+      {
+        "id": "case_29",
+        "passed": false
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": false
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

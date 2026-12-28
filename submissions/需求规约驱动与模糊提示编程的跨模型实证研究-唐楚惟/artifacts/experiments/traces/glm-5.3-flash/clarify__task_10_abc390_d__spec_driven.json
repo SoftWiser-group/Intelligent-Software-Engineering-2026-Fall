@@ -1,0 +1,527 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_10_abc390_d",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_10 (abc390_d)",
+  "ambiguity_type": "Terminology,Edge Cases",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "In one operation, does 'move stones from bag A into bag B' mean moving any positive number of stones (so bag A may be left with any amount, including 0), or must all stones currently in bag A be moved to bag B? Also, is performing zero operations allowed (i.e., is the initial XOR value always counted as achievable)?",
+      "answer": "Yes, it is allowed to perform zero operations, meaning the initial configuration is also a valid final state.",
+      "matched_key_idx": 0,
+      "hit": 1
+    },
+    {
+      "turn": 2,
+      "question": "In a single operation, when moving stones from bag A into bag B, can you choose any positive number of stones to move (leaving bag A with any non-negative remainder), or must you move all stones currently in bag A?",
+      "answer": "Yes, all stones in bag A must be moved into bag B, and bag A becomes 0 after the operation.",
+      "matched_key_idx": 1,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 2,
+    "key_questions_hit": 2,
+    "hit_sequence": [
+      1,
+      1
+    ],
+    "tkqr": 0.765361,
+    "ora": 0.735228
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Given N bags where bag i contains A_i stones, an operation chooses two bags A and B and moves ALL stones from A into B (bag A becomes 0). Zero operations are allowed, so the initial configuration is a valid final state. Compute the number of distinct possible values of B_1 XOR B_2 XOR ... XOR B_N over all reachable final configurations.",
+    "interface_contract": "stdin/stdout CLI script `solution.py`. Input format: first line N (2 <= N <= 12), second line N integers A_1 ... A_N (1 <= A_i <= 10^17). Output: a single integer, the count of distinct achievable XOR values, printed followed by a newline.",
+    "clarified_decisions": [
+      "Zero operations are allowed; the initial configuration (and its XOR value) is always counted as achievable.",
+      "In one operation, ALL stones currently in bag A must be moved into bag B; bag A becomes 0 after the operation (no partial moves)."
+    ],
+    "responsibilities": [
+      "Read N and the array A from standard input in the specified format.",
+      "Enumerate all reachable final configurations: each is induced by a partition of the N bags into groups, where each group's stones are merged (in any order) into one bag of the group and all other bags in the group end at 0.",
+      "For each partition, compute the XOR of the group sums (equivalently, XOR of the subset sums of the blocks of the partition).",
+      "Collect distinct XOR values in a set and print the size of the set."
+    ],
+    "preconditions": [
+      "2 <= N <= 12 and all A_i are integers with 1 <= A_i <= 10^17.",
+      "Input consists of exactly two lines: N, then the N space-separated values A_1..A_N."
+    ],
+    "postconditions": [
+      "A single non-negative integer is printed to stdout: the number of distinct achievable values of B_1 XOR ... XOR B_N.",
+      "The printed value is finite (guaranteed by the problem constraints) and counts each distinct XOR value exactly once."
+    ],
+    "invariants": [
+      "The total number of stones is conserved by every operation: sum of B_i equals sum of A_i in every reachable state.",
+      "Every reachable final configuration corresponds to a set partition of {1..N}: each block's stones are merged into exactly one bag of that block, and bags not chosen as merge targets hold 0.",
+      "The XOR of a final configuration depends only on the partition into blocks (via block sums), not on the order of merge operations or which bag in a block is the target.",
+      "The initial configuration corresponds to the partition into N singleton blocks, so it is always included."
+    ],
+    "edge_cases": [
+      "N = 2: only two partitions exist ({1},{2} and {1,2}), giving at most 2 distinct XOR values (A_1 XOR A_2 and A_1 + A_2).",
+      "All A_i equal: many partitions may collapse to few distinct XOR values; duplicates must be counted once.",
+      "Large A_i (up to 10^17): block sums and XOR values fit in Python arbitrary-precision integers; no overflow handling needed but no fixed-width assumptions should be made.",
+      "Identical block sums across different partitions yield the same XOR value and must not be double-counted."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Initial configuration counted",
+        "expected_behavior": "The XOR of the input array A_1 XOR ... XOR A_N is always among the counted values (zero operations allowed)."
+      },
+      {
+        "id": "AC2",
+        "description": "Full-merge semantics",
+        "expected_behavior": "Only configurations reachable by moving ALL stones from one bag to another are considered; partial moves are not allowed, so e.g. for N=2 the only values are A_1 XOR A_2 and A_1 + A_2."
+      },
+      {
+        "id": "AC3",
+        "description": "Distinct counting",
+        "expected_behavior": "Each distinct XOR value is counted exactly once; the output is the size of the set of achievable XOR values."
+      },
+      {
+        "id": "AC4",
+        "description": "I/O format compliance",
+        "expected_behavior": "Reads N then A_1..A_N from stdin exactly as specified and prints one integer to stdout."
+      },
+      {
+        "id": "AC5",
+        "description": "Constraint coverage",
+        "expected_behavior": "Handles any N in [2,12] and A_i in [1,10^17] correctly within reasonable time (e.g., by enumerating set partitions of up to 12 elements, at most Bell(12) = 4213597 partitions)."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan: Distinct XOR Values over Merge Partitions\n\n## 1. Problem Restatement\n\nGiven `N ≤ 12` bags with `A_i ≤ 10^17`, one operation merges bag A entirely into bag B (A becomes 0). Zero operations allowed. Count distinct values of `B_1 ⊕ ... ⊕ B_N` over all reachable final configurations.\n\n**Key reduction (from SPEC invariants 2–3):** every reachable final configuration is exactly a **set partition** of `{1..N}`; its XOR equals the XOR of the **block sums**. Target choice within a block and merge order are irrelevant. So the answer is:\n\n```\n| { XOR of block sums : P is a set partition of {1..N} } |\n```\n\n## 2. Algorithm\n\n**Primary: DFS over restricted-growth assignments with incremental XOR maintenance.**\n\nAssign bags `0..N-1` one at a time; bag `i` goes into an existing block or a new block (restricted-growth-string enumeration → each set partition generated exactly once). Maintain:\n\n- `sums[b]` — current stone total of block `b`\n- `cur` — current XOR of all block sums\n\n**Update rules (O(1) per move):**\n- Move `i` into existing block `b`: `cur ^= sums[b]; sums[b] += A[i]; cur ^= sums[b]`\n- New block: `sums.append(A[i]); cur ^= A[i]`\n- Leaf (`i == N`): `results.add(cur)`, then backtrack (reverse the updates).\n\n**Fallback/alternative (if DFS profiling is slow):** subset DP —\n`f(mask) = ⋃ over submasks s of mask containing lowbit(mask): { x ⊕ sum(s) : x ∈ f(mask \\ s) }`, `f(0) = {0}`. Answer `= |f(full)|`. At most `3^12 = 531,441` (mask, submask) pairs. Use only if needed; DFS is simpler and matches the invariant mapping directly.\n\n## 3. Invariant → Implementation Mapping\n\n| # | Invariant (SPEC) | Concrete step |\n|---|---|---|\n| I1 | Stone total conserved | Never modeled explicitly — block sums are built by **adding** full `A_i` values only; no subtraction/splitting code path exists, so conservation holds by construction. |\n| I2 | Final configs ↔ set partitions | DFS enumerates restricted-growth strings only → bijection with set partitions. No other configuration is generated. |\n| I3 | XOR depends only on partition | XOR is computed from **block sums**, never from bag identities or merge order; target-bag choice is never enumerated. |\n| I4 | Initial config always included | The all-singletons partition is the DFS path \"new block\" at every step; it is a leaf like any other, so `A_1 ⊕ ... ⊕ A_N` enters `results` (satisfies **AC1**). |\n\n## 4. Edge Case → Guard Mapping\n\n| # | Edge case (SPEC) | Guard / handling |\n|---|---|---|\n| E1 | `N = 2` → at most 2 values | DFS naturally yields exactly 2 leaves: `{1},{2}` → `A_1 ⊕ A_2`; `{1,2}` → `A_1 + A_2`. Unit test asserts `answer ∈ {1, 2}` and equals `len({A1^A2, A1+A2})`. (**AC2**) |\n| E2 | All `A_i` equal → duplicates | Deduplication is exclusively via Python `set` of XOR values; count = `len(results)`. Never count partitions/leaves. (**AC3**) |\n| E3 | `A_i` up to `10^17` | Use Python `int` throughout (arbitrary precision). **No** bit masks over values, no fixed-width ints, no numpy for values. Block sums ≤ `12 × 10^17 < 2^64` but we do not rely on that. |\n| E4 | Identical block sums across partitions | Same as E2 — the set keys on the final XOR value, so cross-partition collisions collapse automatically. |\n\n## 5. Error Handling\n\nSPEC `error_handling` is empty; input is guaranteed well-formed. Minimal defensive parsing only:\n\n- Read all of stdin, split on whitespace; parse `N = int(tok[0])`, `A = list(map(int, tok[1:1+N]))`.\n- Optional cheap assertion (strip in production): `2 <= N <= 12`, `len(A) == N`, `1 <= A_i <= 10^17`. On violation, fail fast rather than emit a wrong count — but do **not** build elaborate validation, since the contract guarantees valid input.\n- Output exactly `print(len(results))` → one integer + newline. No extra whitespace/labels. (**AC4**)\n\n## 6. Pseudocode\n\n```python\nimport sys\nfrom functools import lru_cache\n\ndef solve():\n    data = sys.stdin.read().split()\n    n = int(data[0]); a = [int(x) for x in data[1:1+n]]\n    results = set()\n    sums = []          # block sums\n    def dfs(i, cur):\n        if i == n:\n            results.add(cur)\n            return\n        # existing blocks\n        for b in range(len(sums)):\n            cur ^= sums[b]\n            sums[b] += a[i]\n            dfs(i + 1, cur ^ sums[b])\n            sums[b] -= a[i]          # backtrack\n            cur ^= sums[b]           # careful: restore in reverse order\n        # new block\n        sums.append(a[i])\n        dfs(i + 1, cur ^ a[i])\n        sums.pop()\n    dfs(0, 0)\n    print(len(results))\n\nsolve()\n```\n\n> ⚠️ **Backtracking correctness note:** the XOR-restore sequence must exactly invert the apply sequence. Implement as: save `old = sums[b]`; apply; recurse; `sums[b] = old`; `cur` is passed functionally (immutable per frame) so no XOR-restore bug is possible — prefer passing `cur` as a parameter (as above) over mutating a shared variable.\n\n## 7. Complexity & Performance (AC5)\n\n- Partitions enumerated: `Bell(12) = 4,213,597`; DFS tree nodes ≈ `Bell(13) ≈ 6.8M`, each O(1) work (≤ 12 block updates per node).\n- Estimated Python runtime: ~10–30 s worst case. Mitigations if needed, in order:\n  1. Micro-optimize: local variable binding, avoid attribute lookups, iterative stack instead of recursion.\n  2. **Prune symmetric duplicates:** if all remaining bags were equal we could canonicalize block choice, but since `A_i` may differ, only safe generic prune is none — instead switch to the subset-DP formulation (`3^12` pairs, set unions), which is typically faster when distinct XOR values are few.\n  3. Dedup early: memoize `f(mask) → frozenset of XORs` (subset-DP) — at most 4096 entries.\n- Memory: `results` set ≤ number of distinct XORs (bounded by Bell(12), practically far smaller); subset-DP variant bounded by Σ|f(mask)|.\n\n## 8. Acceptance Criteria → Test Matrix\n\n| AC | Test |\n|---|---|\n| AC1 | Any input; brute-force checker confirms `A_1⊕...⊕A_N ∈ results`. |\n| AC2 | `N=2, A=[a,b]`: assert output == `len({a^b, a+b})` (1 if `a^b == a+b`, else 2). Cross-check against a brute-force simulation of legal operations for small `A`. |\n| AC3 | `N=4, A=[x,x,x,x]`: verify output equals size of the deduped value set from an independent brute-force partition enumerator. |\n| AC4 | Pipe `N\\nA_1..A_N\\n` via stdin; assert stdout is exactly one integer line. Test with trailing newline / extra spaces. |\n| AC5 | `N=12`, adversarial values (all `10^17`; mixed magnitudes; all equal): completes within time budget; spot-check a random partition's XOR appears in a sampled brute force for `N ≤ 8`. |\n\n**Brute-force oracle** (for tests only): enumerate all partitions via `itertools`-based restricted growth strings naively, recompute block sums from scratch per partition, collect XORs — validates the optimized DFS on `N ≤ 8`.\n\n## 9. Deliverable Checklist\n\n- [ ] `solution.py`: single file, reads stdin, prints one integer + newline.\n- [ ] No fixed-width integer assumptions; pure Python ints.\n- [ ] Deduplication solely via set of XOR values.\n- [ ] Backtracking verified by oracle diff on `N ∈ [2, 8]`, random and adversarial arrays.\n- [ ] Worst-case `N=12` timing measured and within budget (apply §7 mitigations if not).",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": false,
+      "output": "PASS [N2-collapse] N=2 A=[1, 2] -> 1\nPASS [N2-distinct] N=2 A=[1, 3] -> 2\nPASS [N2-large] N=2 A=[100000000000000000, 99999999999999999] -> 2\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp0ylsijki/accept_test.py\", line 115, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp0ylsijki/accept_test.py\", line 94, in main\n    check(\"N3-all-equal\", [1, 1, 1], 3)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmp0ylsijki/accept_test.py\", line 80, in check\n    raise AssertionError(\n        f\"[{name}] input={arr!r}: expected {expected}, got {got}\"\n    )\nAssertionError: [N3-all-equal] input=[1, 1, 1]: expected 3, got 2"
+    },
+    {
+      "round": 1,
+      "passed": false,
+      "output": "PASS [N2-collapse] N=2 A=[1, 2] -> 1\nPASS [N2-distinct] N=2 A=[1, 3] -> 2\nPASS [N2-large] N=2 A=[100000000000000000, 99999999999999999] -> 2\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpra25kief/accept_test.py\", line 115, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpra25kief/accept_test.py\", line 94, in main\n    check(\"N3-all-equal\", [1, 1, 1], 3)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpra25kief/accept_test.py\", line 80, in check\n    raise AssertionError(\n        f\"[{name}] input={arr!r}: expected {expected}, got {got}\"\n    )\nAssertionError: [N3-all-equal] input=[1, 1, 1]: expected 3, got 2"
+    },
+    {
+      "round": 2,
+      "passed": false,
+      "output": "PASS [N2-collapse] N=2 A=[1, 2] -> 1\nPASS [N2-distinct] N=2 A=[1, 3] -> 2\nPASS [N2-large] N=2 A=[100000000000000000, 99999999999999999] -> 2\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpe747czfy/accept_test.py\", line 115, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpe747czfy/accept_test.py\", line 94, in main\n    check(\"N3-all-equal\", [1, 1, 1], 3)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpe747czfy/accept_test.py\", line 80, in check\n    raise AssertionError(\n        f\"[{name}] input={arr!r}: expected {expected}, got {got}\"\n    )\nAssertionError: [N3-all-equal] input=[1, 1, 1]: expected 3, got 2"
+    }
+  ],
+  "final_code": "import sys\n\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    n = int(data[0])\n    a = [int(x) for x in data[1:1 + n]]\n\n    size = 1 << n\n\n    # Precompute subset sums: ssum[mask] = sum of A_i for i in mask\n    ssum = [0] * size\n    for mask in range(1, size):\n        lb = mask & (-mask)\n        ssum[mask] = ssum[mask ^ lb] + a[lb.bit_length() - 1]\n\n    # f[mask] = set of achievable XOR values when the bags in `mask`\n    # are partitioned into blocks and each block is fully merged\n    # (XOR of the block sums). f[0] = {0} (empty partition).\n    f = [None] * size\n    f[0] = {0}\n\n    for mask in range(1, size):\n        lb = mask & (-mask)          # lowest-indexed bag in this group\n        rest = mask ^ lb             # remaining bags\n        res = set()\n        # Enumerate all submasks `sub` of `rest`; the block containing\n        # the lowest bag is (sub | lb), the rest is partitioned as\n        # (rest ^ sub) with XOR values f[rest ^ sub].\n        sub = rest\n        while True:\n            base = ssum[sub | lb]\n            for x in f[rest ^ sub]:\n                res.add(x ^ base)\n            if sub == 0:\n                break\n            sub = (sub - 1) & rest\n        f[mask] = res\n\n    # The full mask includes the all-singletons partition (initial\n    # configuration, zero operations) since sub = rest = 0 path yields\n    # XOR of all A_i. Print the count of distinct achievable values.\n    print(len(f[size - 1]))\n\n\nmain()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 17.718,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"In one operation, does 'move stones from bag A into bag B' mean moving any positive number of stones (so bag A may be left with any amount, including 0), or must all stones currently in bag A be moved to bag B? Also, is performing zero operations allowed (i.e., is the initial XOR value always counted as achievable)?\"}",
+      "usage": {
+        "prompt_tokens": 616,
+        "completion_tokens": 1637,
+        "total_tokens": 2253,
+        "reasoning_tokens": 1552,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "In one operation, does 'move stones from bag A into bag B' mean moving any positive number of stones (so bag A may be left with any amount, including 0), or must all stones currently in bag A be moved to bag B? Also, is performing zero operations allowed (i.e., is the initial XOR value always counted as achievable)?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 5.125,
+      "prompt_excerpt": "In one operation, does 'move stones from bag A into bag B' mean moving any positive number of stones (so bag A may be left with any amount, including 0), or must all stones currently in bag A be moved to bag B? Also, is performing zero operations allowed (i.e., is the initial XOR value always counte",
+      "response_text": "Yes, it is allowed to perform zero operations, meaning the initial configuration is also a valid final state.",
+      "usage": {
+        "prompt_tokens": 702,
+        "completion_tokens": 291,
+        "total_tokens": 993,
+        "reasoning_tokens": 283,
+        "cost_usd": 0.00021354
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 0
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 3.819,
+      "prompt_excerpt": "Turn 2 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"In a single operation, when moving stones from bag A into bag B, can you choose any positive number of stones to move (leaving bag A with any non-negative remainder), or must you move all stones currently in bag A?\"}",
+      "usage": {
+        "prompt_tokens": 742,
+        "completion_tokens": 101,
+        "total_tokens": 843,
+        "reasoning_tokens": 42,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "In a single operation, when moving stones from bag A into bag B, can you choose any positive number of stones to move (leaving bag A with any non-negative remainder), or must you move all stones currently in bag A?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 2,
+      "wall_clock_sec": 3.914,
+      "prompt_excerpt": "In a single operation, when moving stones from bag A into bag B, can you choose any positive number of stones to move (leaving bag A with any non-negative remainder), or must you move all stones currently in bag A?",
+      "response_text": "Yes, all stones in bag A must be moved into bag B, and bag A becomes 0 after the operation.",
+      "usage": {
+        "prompt_tokens": 632,
+        "completion_tokens": 170,
+        "total_tokens": 802,
+        "reasoning_tokens": 162,
+        "cost_usd": 0.00014671
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 3,
+      "wall_clock_sec": 9.786,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\": \"ready\", \"reason\": \"With the rules clarified: each operation moves ALL stones from one bag into another (source becomes 0), zero operations allowed, and stones may be moved multiple times, the reachable final states are exactly the set partitions of the N bags — each bag's final count is the sum of A_i over the block of original bags whose stones end up in it. The answer is the number of distinct XOR values over all set partitions of {1..N} (N ≤ 12, Bell(12) ≈ 4.2M, finite and computable). No remaining ambiguity in indexing, boundaries, or operation semantics.\"}",
+      "usage": {
+        "prompt_tokens": 845,
+        "completion_tokens": 713,
+        "total_tokens": 1558,
+        "reasoning_tokens": 576,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 13.301,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nThere are N bags, labeled bag 1, bag 2, \\ldots, bag N.\nBag i (1 \\leq i \\leq N) contains A_i stones.\nTakahashi can perform the following operation any number of times:\nChoose two bags A and B, and move stones fr",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given N bags where bag i contains A_i stones, an operation chooses two bags A and B and moves ALL stones from A into B (bag A becomes 0). Zero operations are allowed, so the initial configuration is a valid final state. Compute the number of distinct possible values of B_1 XOR B_2 XOR ... XOR B_N over all reachable final configurations.\",\n  \"interface_contract\": \"stdin/stdout CLI script `solution.py`. Input format: first line N (2 <= N <= 12), second line N integers A_1 ... A_N (1 <= A_i <= 10^17). Output: a single integer, the count of distinct achievable XOR values, printed followed by a newline.\",\n  \"clarified_decisions\": [\n    \"Zero operations are allowed; the initial configuration (and its XOR value) is always counted as achievable.\",\n    \"In one operation, ALL stones currently in bag A must be moved into bag B; bag A becomes 0 after the operation (no partial moves).\"\n  ],\n  \"responsibilities\": [\n    \"Read N and the array A from standard input in the specified format.\",\n    \"Enumerate all reachable final configurations: each is induced by a partition of the N bags into groups, where each group's stones are merged (in any order) into one bag of the group and all other bags in the group end at 0.\",\n    \"For each partition, compute the XOR of the group sums (equivalently, XOR of the subset sums of the blocks of the partition).\",\n    \"Collect distinct XOR values in a set and print the size of the set.\"\n  ],\n  \"preconditions\": [\n    \"2 <= N <= 12 and all A_i are integers with 1 <= A_i <= 10^17.\",\n    \"Input consists of exactly two lines: N, then the N space-separated values A_1..A_N.\"\n  ],\n  \"postconditions\": [\n    \"A single non-negative integer is printed to stdout: the number of distinct achievable values of B_1 XOR ... XOR B_N.\",\n    \"The printed value is finite (guaranteed by the problem constraints) and counts each distinct XOR value exactly once.\"\n  ],\n  \"invariants\": [\n    \"The total number of stones is conserved by every operation: sum of B_i equals sum of A_i in every reachable state.\",\n    \"Every reachable final configuration corresponds to a set partition of {1..N}: each block's stones are merged into exactly one bag of that block, and bags not chosen as merge targets hold 0.\",\n    \"The XOR of a final configuration depends only on the partition into blocks (via block sums), not on the order of merge operations or which bag in a block is the target.\",\n    \"The initial configuration corresponds to the partition into N singleton blocks, so it is always included.\"\n  ],\n  \"edge_cases\": [\n    \"N = 2: only two partitions exist ({1},{2} and {1,2}), giving at most 2 distinct XOR values (A_1 XOR A_2 and A_1 + A_2).\",\n    \"All A_i equal: many partitions may collapse to few distinct XOR values; duplicates must be counted once.\",\n    \"Large A_i (up to 10^17): block sums and XOR values fit in Python arbitrary-precision integers; no overflow handling needed but no fixed-width assumptions should be made.\",\n    \"Identical block sums across different partitions yield the same XOR value and must not be double-counted.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Initial configuration counted\",\n      \"expected_behavior\": \"The XOR of the input array A_1 XOR ... XOR A_N is always among the counted values (zero operations allowed).\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Full-merge semantics\",\n      \"expected_behavior\": \"Only configurations reachable by moving ALL stones from one bag to another are considered; partial moves are not allowed, so e.g. for N=2 the only values are A_1 XOR A_2 and A_1 + A_2.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Distinct counting\",\n      \"expected_behavior\": \"Each distinct XOR value is counted exactly once; the output is the size of the set of achievable XOR values.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"I/O format compliance\",\n      \"expected_behavior\": \"Reads N then A_1..A_N from stdin exactly as specified and prints one integer to stdout.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Constraint coverage\",\n      \"expected_behavior\": \"Handles any N in [2,12] and A_i in [1,10^17] correctly within reasonable time (e.g., by enumerating set partitions of up to 12 elements, at most Bell(12) = 4213597 partitions).\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 847,
+        "completion_tokens": 1242,
+        "total_tokens": 2089,
+        "reasoning_tokens": 168,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 27.356,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given N bags where bag i contains A_i stones, an operation chooses two bags A and B and moves ALL stone",
+      "response_text": "# PLAN.md — Implementation Plan: Distinct XOR Values over Merge Partitions\n\n## 1. Problem Restatement\n\nGiven `N ≤ 12` bags with `A_i ≤ 10^17`, one operation merges bag A entirely into bag B (A becomes 0). Zero operations allowed. Count distinct values of `B_1 ⊕ ... ⊕ B_N` over all reachable final configurations.\n\n**Key reduction (from SPEC invariants 2–3):** every reachable final configuration is exactly a **set partition** of `{1..N}`; its XOR equals the XOR of the **block sums**. Target choice within a block and merge order are irrelevant. So the answer is:\n\n```\n| { XOR of block sums : P is a set partition of {1..N} } |\n```\n\n## 2. Algorithm\n\n**Primary: DFS over restricted-growth assignments with incremental XOR maintenance.**\n\nAssign bags `0..N-1` one at a time; bag `i` goes into an existing block or a new block (restricted-growth-string enumeration → each set partition generated exactly once). Maintain:\n\n- `sums[b]` — current stone total of block `b`\n- `cur` — current XOR of all block sums\n\n**Update rules (O(1) per move):**\n- Move `i` into existing block `b`: `cur ^= sums[b]; sums[b] += A[i]; cur ^= sums[b]`\n- New block: `sums.append(A[i]); cur ^= A[i]`\n- Leaf (`i == N`): `results.add(cur)`, then backtrack (reverse the updates).\n\n**Fallback/alternative (if DFS profiling is slow):** subset DP —\n`f(mask) = ⋃ over submasks s of mask containing lowbit(mask): { x ⊕ sum(s) : x ∈ f(mask \\ s) }`, `f(0) = {0}`. Answer `= |f(full)|`. At most `3^12 = 531,441` (mask, submask) pairs. Use only if needed; DFS is simpler and matches the invariant mapping directly.\n\n## 3. Invariant → Implementation Mapping\n\n| # | Invariant (SPEC) | Concrete step |\n|---|---|---|\n| I1 | Stone total conserved | Never modeled explicitly — block sums are built by **adding** full `A_i` values only; no subtraction/splitting code path exists, so conservation holds by construction. |\n| I2 | Final configs ↔ set partitions | DFS enumerates restricted-growth strings only → bijection with set partitions. No other configuration is generated. |\n| I3 | XOR depends only on partition | XOR is computed from **block sums**, never from bag identities or merge order; target-bag choice is never enumerated. |\n| I4 | Initial config always included | The all-singletons partition is the DFS path \"new block\" at every step; it is a leaf like any other, so `A_1 ⊕ ... ⊕ A_N` enters `results` (satisfies **AC1**). |\n\n## 4. Edge Case → Guard Mapping\n\n| # | Edge case (SPEC) | Guard / handling |\n|---|---|---|\n| E1 | `N = 2` → at most 2 values | DFS naturally yields exactly 2 leaves: `{1},{2}` → `A_1 ⊕ A_2`; `{1,2}` → `A_1 + A_2`. Unit test asserts `answer ∈ {1, 2}` and equals `len({A1^A2, A1+A2})`. (**AC2**) |\n| E2 | All `A_i` equal → duplicates | Deduplication is exclusively via Python `set` of XOR values; count = `len(results)`. Never count partitions/leaves. (**AC3**) |\n| E3 | `A_i` up to `10^17` | Use Python `int` throughout (arbitrary precision). **No** bit masks over values, no fixed-width ints, no numpy for values. Block sums ≤ `12 × 10^17 < 2^64` but we do not rely on that. |\n| E4 | Identical block sums across partitions | Same as E2 — the set keys on the final XOR value, so cross-partition collisions collapse automatically. |\n\n## 5. Error Handling\n\nSPEC `error_handling` is empty; input is guaranteed well-formed. Minimal defensive parsing only:\n\n- Read all of stdin, split on whitespace; parse `N = int(tok[0])`, `A = list(map(int, tok[1:1+N]))`.\n- Optional cheap assertion (strip in production): `2 <= N <= 12`, `len(A) == N`, `1 <= A_i <= 10^17`. On violation, fail fast rather than emit a wrong count — but do **not** build elaborate validation, since the contract guarantees valid input.\n- Output exactly `print(len(results))` → one integer + newline. No extra whitespace/labels. (**AC4**)\n\n## 6. Pseudocode\n\n```python\nimport sys\nfrom functools import lru_cache\n\ndef solve():\n    data = sys.stdin.read().split()\n    n = int(data[0]); a = [int(x) for x in data[1:1+n]]\n    results = set()\n    sums = []          # block sums\n    def dfs(i, cur):\n        if i == n:\n            results.add(cur)\n            return\n        # existing blocks\n        for b in range(len(sums)):\n            cur ^= sums[b]\n            sums[b] += a[i]\n            dfs(i + 1, cur ^ sums[b])\n            sums[b] -= a[i]          # backtrack\n            cur ^= sums[b]           # careful: restore in reverse order\n        # new block\n        sums.append(a[i])\n        dfs(i + 1, cur ^ a[i])\n        sums.pop()\n    dfs(0, 0)\n    print(len(results))\n\nsolve()\n```\n\n> ⚠️ **Backtracking correctness note:** the XOR-restore sequence must exactly invert the apply sequence. Implement as: save `old = sums[b]`; apply; recurse; `sums[b] = old`; `cur` is passed functionally (immutable per frame) so no XOR-restore bug is possible — prefer passing `cur` as a parameter (as above) over mutating a shared variable.\n\n## 7. Complexity & Performance (AC5)\n\n- Partitions enumerated: `Bell(12) = 4,213,597`; DFS tree nodes ≈ `Bell(13) ≈ 6.8M`, each O(1) work (≤ 12 block updates per node).\n- Estimated Python runtime: ~10–30 s worst case. Mitigations if needed, in order:\n  1. Micro-optimize: local variable binding, avoid attribute lookups, iterative stack instead of recursion.\n  2. **Prune symmetric duplicates:** if all remaining bags were equal we could canonicalize block choice, but since `A_i` may differ, only safe generic prune is none — instead switch to the subset-DP formulation (`3^12` pairs, set unions), which is typically faster when distinct XOR values are few.\n  3. Dedup early: memoize `f(mask) → frozenset of XORs` (subset-DP) — at most 4096 entries.\n- Memory: `results` set ≤ number of distinct XORs (bounded by Bell(12), practically far smaller); subset-DP variant bounded by Σ|f(mask)|.\n\n## 8. Acceptance Criteria → Test Matrix\n\n| AC | Test |\n|---|---|\n| AC1 | Any input; brute-force checker confirms `A_1⊕...⊕A_N ∈ results`. |\n| AC2 | `N=2, A=[a,b]`: assert output == `len({a^b, a+b})` (1 if `a^b == a+b`, else 2). Cross-check against a brute-force simulation of legal operations for small `A`. |\n| AC3 | `N=4, A=[x,x,x,x]`: verify output equals size of the deduped value set from an independent brute-force partition enumerator. |\n| AC4 | Pipe `N\\nA_1..A_N\\n` via stdin; assert stdout is exactly one integer line. Test with trailing newline / extra spaces. |\n| AC5 | `N=12`, adversarial values (all `10^17`; mixed magnitudes; all equal): completes within time budget; spot-check a random partition's XOR appears in a sampled brute force for `N ≤ 8`. |\n\n**Brute-force oracle** (for tests only): enumerate all partitions via `itertools`-based restricted growth strings naively, recompute block sums from scratch per partition, collect XORs — validates the optimized DFS on `N ≤ 8`.\n\n## 9. Deliverable Checklist\n\n- [ ] `solution.py`: single file, reads stdin, prints one integer + newline.\n- [ ] No fixed-width integer assumptions; pure Python ints.\n- [ ] Deduplication solely via set of XOR values.\n- [ ] Backtracking verified by oracle diff on `N ∈ [2, 8]`, random and adversarial arrays.\n- [ ] Worst-case `N=12` timing measured and within budget (apply §7 mitigations if not).",
+      "usage": {
+        "prompt_tokens": 1132,
+        "completion_tokens": 2638,
+        "total_tokens": 3770,
+        "reasoning_tokens": 648,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 24.273,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nThere are N bags, labeled bag 1, bag 2, \\ldots, bag N.\nBag i (1 \\leq i \\leq N) contains A_i stones.\nTakahashi can perf",
+      "response_text": "```python\nimport sys\n\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    n = int(data[0])\n    a = [int(x) for x in data[1:1 + n]]\n\n    size = 1 << n\n\n    # Precompute subset sums: ssum[mask] = sum of A_i for i in mask\n    ssum = [0] * size\n    for mask in range(1, size):\n        lb = mask & (-mask)\n        ssum[mask] = ssum[mask ^ lb] + a[lb.bit_length() - 1]\n\n    # f[mask] = set of achievable XOR values when the bags in `mask`\n    # are partitioned into blocks and each block is fully merged\n    # (XOR of the block sums). f[0] = {0} (empty partition).\n    f = [None] * size\n    f[0] = {0}\n\n    for mask in range(1, size):\n        lb = mask & (-mask)          # lowest-indexed bag in this group\n        rest = mask ^ lb             # remaining bags\n        res = set()\n        # Enumerate all submasks `sub` of `rest`; the block containing\n        # the lowest bag is (sub | lb), the rest is partitioned as\n        # (rest ^ sub) with XOR values f[rest ^ sub].\n        sub = rest\n        while True:\n            base = ssum[sub | lb]\n            for x in f[rest ^ sub]:\n                res.add(x ^ base)\n            if sub == 0:\n                break\n            sub = (sub - 1) & rest\n        f[mask] = res\n\n    # The full mask includes the all-singletons partition (initial\n    # configuration, zero operations) since sub = rest = 0 path yields\n    # XOR of all A_i. Print the count of distinct achievable values.\n    print(len(f[size - 1]))\n\n\nmain()\n```",
+      "usage": {
+        "prompt_tokens": 3771,
+        "completion_tokens": 2559,
+        "total_tokens": 6330,
+        "reasoning_tokens": 2140,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 32.734,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport subprocess\nimport sys\nimport re\n\ndef ref_set_partitions(arr):\n    \"\"\"Reference: count distinct XORs over all set partitions of the bags.\"\"\"\n    n = len(arr)\n    vals = set()\n    blocks = []\n\n    def rec(i):\n        if i == n:\n            x = 0\n            for b in blocks:\n                s = 0\n                for j in b:\n                    s += arr[j]\n                x ^= s\n            vals.add(x)\n            return\n        for b in blocks:\n            b.append(i)\n            rec(i + 1)\n            b.pop()\n        blocks.append([i])\n        rec(i + 1)\n        blocks.pop()\n\n    rec(0)\n    return len(vals)\n\n\ndef ref_all_equal(n):\n    \"\"\"Reference for all-equal arrays: only the multiset of block sizes matters,\n    so enumerate integer partitions of n and XOR the parts.\"\"\"\n    vals = set()\n\n    def rec(rem, maxpart, cur):\n        if rem == 0:\n            x = 0\n            for p in cur:\n                x ^= p\n            vals.add(x)\n            return\n        for p in range(min(maxpart, rem), 0, -1):\n            cur.append(p)\n            rec(rem - p, p, cur)\n            cur.pop()\n\n    rec(n, n, [])\n    return len(vals)\n\n\ndef run_solution(inp, timeout=120):\n    return subprocess.run(\n        [sys.executable, 'solution.py'],\n        input=inp,\n        text=True,\n        capture_output=True,\n        timeout=timeout,\n    )\n\n\ndef check(name, arr, expected):\n    n = len(arr)\n    inp = f\"{n}\\n{' '.join(map(str, arr))}\\n\"\n    r = run_solution(inp)\n    if r.returncode != 0:\n        raise AssertionError(\n            f\"[{name}] non-zero exit code {r.returncode}\\n\"\n            f\"stderr:\\n{r.stderr}\"\n        )\n    out = r.stdout\n    if not re.fullmatch(r\"\\d+\\n\", out):\n        raise AssertionError(\n            f\"[{name}] output format violation (expected single integer + newline), got: {out!r}\"\n        )\n    got = int(out.strip())\n    if got != expected:\n        raise AssertionError(\n            f\"[{name}] input={arr!r}: expected {expected}, got {got}\"\n        )\n    print(f\"PASS [{name}] N={n} A={arr if n <= 6 else str(arr[:3]) + '...'} -> {got}\")\n\n\ndef main():\n    # AC2 / edge: N=2, both partitions coincide (1^2 == 1+2 == 3)\n    check(\"N2-collapse\", [1, 2], 1)\n    # AC2 / edge: N=2, two distinct values (A1^A2 and A1+A2)\n    check(\"N2-distinct\", [1, 3], 2)\n    # Edge: large A_i near 10^17 (no fixed-width assumptions)\n    check(\"N2-large\", [10**17, 10**17 - 1], 2)\n    # Edge: all equal, duplicates counted once\n    check(\"N3-all-equal\", [1, 1, 1], 3)\n    # Superincreasing values: every partition yields the total sum as XOR\n    check(\"N3-powers\", [1, 2, 4], 1)\n    check(\"N4-powers\", [1, 2, 4, 8], 1)\n    # All equal N=4: XORs of block-size multisets {0, 2, 4}\n    check(\"N4-all-equal\", [1, 1, 1, 1], 3)\n    # Random small cases vs. brute-force reference (covers AC1, AC3)\n    check(\"N5-random\", [3, 1, 4, 1, 5], ref_set_partitions([3, 1, 4, 1, 5]))\n    check(\"N6-random\", [3, 1, 4, 1, 5, 9], ref_set_partitions([3, 1, 4, 1, 5, 9]))\n    check(\"N7-random\", [2, 7, 1, 8, 2, 8, 1], ref_set_partitions([2, 7, 1, 8, 2, 8, 1]))\n    check(\"N8-random\", [1, 2, 3, 4, 5, 6, 7, 8], ref_set_partitions([1, 2, 3, 4, 5, 6, 7, 8]))\n    # AC5: larger N within constraints, verified against reference\n    check(\"N9-all-equal\", [7] * 9, ref_all_equal(9))\n    # AC5: maximum N=12, superincreasing large values -> single achievable XOR\n    check(\"N12-powers-large\", [2 ** (50 + i) for i in range(12)], 1)\n    # AC5: maximum N=12, all equal -> integer-partition reference\n    check(\"N12-all-equal\", [5] * 12, ref_all_equal(12))\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1185,
+        "completion_tokens": 3546,
+        "total_tokens": 4731,
+        "reasoning_tokens": 2383,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 112.571,
+      "prompt_excerpt": "Stage 5 Repair (Round 1/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given N bags where bag i contains A_i stones, an operation chooses two bags A and B and moves ALL stones from A into B (bag A becomes 0). Zero operations are allowed, so the initial configuration is a valid final state. Compute the number of d",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 1884,
+        "completion_tokens": 12288,
+        "total_tokens": 14172,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 107.356,
+      "prompt_excerpt": "Stage 5 Repair (Round 2/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given N bags where bag i contains A_i stones, an operation chooses two bags A and B and moves ALL stones from A into B (bag A becomes 0). Zero operations are allowed, so the initial configuration is a valid final state. Compute the number of d",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 1884,
+        "completion_tokens": 12288,
+        "total_tokens": 14172,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 12906,
+    "completion_tokens": 37012,
+    "total_tokens": 49918,
+    "reasoning_tokens": 32085,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1334,
+    "completion_tokens": 461,
+    "total_tokens": 1795,
+    "reasoning_tokens": 445,
+    "cost_usd": 0.00036025
+  },
+  "total_usage": {
+    "prompt_tokens": 14240,
+    "completion_tokens": 37473,
+    "total_tokens": 51713,
+    "reasoning_tokens": 32530,
+    "cost_usd": 0.00036025
+  },
+  "wall_clock_sec": 463.762,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 34,
+    "total_tests": 35,
+    "pass_rate": 0.9714,
+    "failure_category": "TimeoutError",
+    "failed_test_details": [
+      "Case 16 TLE (>3.0s)"
+    ],
+    "wall_clock_sec": 7.542,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": false
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,286 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_6",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/6",
+  "ambiguity_type": "lexical",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "Should `pattern` be treated as a regular expression, and should it match the filename, the full path, or file contents?",
+      "answer": "Yes, `pattern` is a regular expression. The specification says files are filtered by the regex pattern but does not say whether it is matched against the filename, the full path, or file contents."
+    },
+    {
+      "question": "Should matching use `re.search`, `re.match`, or `re.fullmatch`?",
+      "answer": "The specification does not say. It only states that files are filtered by a given regex pattern."
+    },
+    {
+      "question": "Should the search include only files directly inside `log_dir` or recurse into subdirectories?",
+      "answer": "The specification does not mention recursion. It says the function searches through all files in the specified directory."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Return the path to the matching file with the greatest modification time, or None if no files match.",
+    "interface_contract": "import os\nimport re\ndef task_func(pattern, log_dir='/var/log/'):\nAccept a regex pattern and directory path. Return a str path to the most recently modified matching file, or None when there are no matching files. The matching subject, regex operation, recursion behavior, and exact path representation are not specified.",
+    "clarified_decisions": [
+      "Treat pattern as a regular expression.",
+      "The specification does not establish whether the regex applies to filenames, full paths, or file contents.",
+      "The specification does not establish which regex operation to use.",
+      "The specification does not establish whether to recurse into subdirectories."
+    ],
+    "responsibilities": [
+      "Search files in the specified directory according to the applicable matching behavior.",
+      "Select the matching file with the greatest modification time.",
+      "Return its path, or None when no files match."
+    ],
+    "preconditions": [
+      "pattern is a valid regular expression.",
+      "log_dir identifies a directory that can be searched."
+    ],
+    "postconditions": [
+      "If matching files exist, the result is a str path to one with the greatest modification time.",
+      "If no files match, the result is None."
+    ],
+    "invariants": [
+      "Selection is based on file modification time.",
+      "A returned path identifies a matching file.",
+      "No matching file is represented by None."
+    ],
+    "edge_cases": [
+      "An empty directory yields None.",
+      "A directory with no matching files yields None.",
+      "Equal modification times and path formatting are not specified."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "There are matching files with different modification times.",
+        "expected_behavior": "Return the path of a matching file with the greatest modification time."
+      },
+      {
+        "id": "AC2",
+        "description": "The directory contains no matching files, including when it is empty.",
+        "expected_behavior": "Return None."
+      },
+      {
+        "id": "AC3",
+        "description": "The supplied pattern is interpreted as a regular expression.",
+        "expected_behavior": "Determine which files match using regex behavior; the matching subject and regex operation remain unspecified."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Scope and decisions to confirm\n\nThe specification leaves the regex subject and operation, recursion, path format, and equal-time tie behavior unspecified. Before implementation, confirm these choices. Proposed defaults for a concrete implementation:\n\n- Compile `pattern` and use `regex.search()` on **entry basenames**.\n- Search only the immediate directory; do not recurse.\n- Return the matching file path formed with `os.path.join(log_dir, entry.name)`.\n- For equal modification times, keep the first entry encountered; the specification permits either tied file.\n\nThese are implementation policies, not requirements established by `SPEC.json`.\n\n## Implementation steps\n\n1. **Validate inputs and compile the regex**\n   - Require `pattern` to be `str`; otherwise raise `TypeError`.\n   - Require `log_dir` to be `str` or `os.PathLike` resolving to `str`; reject bytes paths with `TypeError`.\n   - Compile with `re.compile(pattern)`. Let `re.error` propagate if the precondition of a valid regex is violated.\n   - Do not silently normalize or rewrite the regex.\n\n2. **Enumerate candidates**\n   - Use `os.scandir(log_dir)` in a context manager.\n   - Examine immediate entries only under the proposed nonrecursive policy.\n   - Consider regular files only; skip directories and other non-file entries. Decide explicitly whether symlinked files count before implementation; proposed policy is to follow symlinks when checking `is_file()`.\n   - Match the basename using the confirmed regex operation. Nonmatches are not candidates.\n\n3. **Read modification times and select**\n   - For each matching file, obtain its stat information and compare `st_mtime_ns` as an integer, avoiding float precision loss from `st_mtime`.\n   - Do not assume timestamps are nonnegative: pre-epoch values are valid. Do not convert timestamps to another numeric type.\n   - Keep the candidate with the greatest timestamp. Update only on a strictly greater timestamp to implement the proposed first-encountered tie rule.\n   - Construct the returned path with `os.path.join(log_dir, entry.name)`; this preserves the caller’s relative/absolute path style rather than forcing normalization.\n\n4. **Return**\n   - Initialize the best candidate as absent. If no candidate is selected, return `None`; otherwise return its path as `str`.\n\n## Invariants, edge cases, and errors\n\n| SPEC item | Implementation coverage |\n|---|---|\n| Selection is based on modification time | Compare `st_mtime_ns` for matching regular files only. |\n| Returned path identifies a matching file | Build it from the scanned entry; only select entries passing the chosen regex test and file check. |\n| No matching file is represented by `None` | Leave the best candidate absent until a match is selected; return `None` if still absent. |\n| Empty directory | No candidates; return `None`. |\n| Directory has files but none match | No selected candidate; return `None`. |\n| Different modification times (AC1) | Strict maximum timestamp comparison selects a newest match. |\n| Regex interpretation (AC3) | Compile the regex and apply the confirmed operation to the confirmed subject. |\n| Equal modification times | Unspecified by the spec; use the proposed first-encountered tie policy, or replace it if a policy is agreed. |\n| Path formatting | Unspecified by the spec; use the proposed `os.path.join` representation, or replace it if a policy is agreed. |\n| Invalid regex / invalid input types | Preconditions exclude these cases; proposed guards raise `re.error` / `TypeError` rather than silently coercing. |\n| Missing, inaccessible, or unreadable directory; entry/stat races | No error behavior is specified. Proposed policy: let directory-level `OSError` propagate; decide whether per-entry `OSError` should propagate or cause that entry to be skipped before implementation. Do not silently return `None` for an operational failure. |",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import os\nimport re\n\ndef task_func(pattern, log_dir='/var/log/'):\n    if not isinstance(pattern, str):\n        raise TypeError(\"pattern must be a string\")\n\n    log_dir = os.fspath(log_dir)\n    if not isinstance(log_dir, str):\n        raise TypeError(\"log_dir must resolve to a string path\")\n\n    regex = re.compile(pattern)\n    latest_path = None\n    latest_mtime_ns = None\n\n    with os.scandir(log_dir) as entries:\n        for entry in entries:\n            if not regex.search(entry.name) or not entry.is_file():\n                continue\n\n            mtime_ns = entry.stat().st_mtime_ns\n            if latest_mtime_ns is None or mtime_ns > latest_mtime_ns:\n                latest_mtime_ns = mtime_ns\n                latest_path = os.path.join(log_dir, entry.name)\n\n    return latest_path",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 3.708,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nFind the latest log file in a specified directory that matches expression. This function searches through all files in the specified directory, filters them based on the provided expression, ",
+      "response_text": "{\"action\":\"ask\",\"questions\":[\"Should `pattern` be treated as a regular expression, and should it match the filename, the full path, or file contents?\",\"Should matching use `re.search`, `re.match`, or `re.fullmatch`?\",\"Should the search include only files directly inside `log_dir` or recurse into subdirectories?\"]}",
+      "usage": {
+        "prompt_tokens": 230,
+        "completion_tokens": 260,
+        "total_tokens": 490,
+        "reasoning_tokens": 181,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "Should `pattern` be treated as a regular expression, and should it match the filename, the full path, or file contents?",
+          "Should matching use `re.search`, `re.match`, or `re.fullmatch`?",
+          "Should the search include only files directly inside `log_dir` or recurse into subdirectories?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 5.653,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"Should `pattern` be treated as a regular expression, and should it match the filename, the full path, or file contents?\", \"answer\": \"Yes, `pattern` is a regular expression. The specification says files are filtered by the regex pattern but does not say whether it is matched against the filename, the full path, or file contents.\"}, {\"question\": \"Should matching use `re.search`, `re.match`, or `re.fullmatch`?\", \"answer\": \"The specification does not say. It only states that files are filtered by a given regex pattern.\"}, {\"question\": \"Should the search include only files directly inside `log_dir` or recurse into subdirectories?\", \"answer\": \"The specification does not mention recursion. It says the function searches through all files in the specified directory.\"}]",
+      "usage": {
+        "prompt_tokens": 626,
+        "completion_tokens": 627,
+        "total_tokens": 1253,
+        "reasoning_tokens": 381,
+        "cost_usd": 0.000372339
+      },
+      "structured_output": [
+        {
+          "question": "Should `pattern` be treated as a regular expression, and should it match the filename, the full path, or file contents?",
+          "answer": "Yes, `pattern` is a regular expression. The specification says files are filtered by the regex pattern but does not say whether it is matched against the filename, the full path, or file contents."
+        },
+        {
+          "question": "Should matching use `re.search`, `re.match`, or `re.fullmatch`?",
+          "answer": "The specification does not say. It only states that files are filtered by a given regex pattern."
+        },
+        {
+          "question": "Should the search include only files directly inside `log_dir` or recurse into subdirectories?",
+          "answer": "The specification does not mention recursion. It says the function searches through all files in the specified directory."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.976,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nFind the latest log file in a specified directory that matches expression. This function searches through all files in the specified directory, filters them based on the provided expression, and returns the pat",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Return the path to the matching file with the greatest modification time, or None if no files match.\",\n  \"interface_contract\": \"import os\\nimport re\\ndef task_func(pattern, log_dir='/var/log/'):\\nAccept a regex pattern and directory path. Return a str path to the most recently modified matching file, or None when there are no matching files. The matching subject, regex operation, recursion behavior, and exact path representation are not specified.\",\n  \"clarified_decisions\": [\n    \"Treat pattern as a regular expression.\",\n    \"The specification does not establish whether the regex applies to filenames, full paths, or file contents.\",\n    \"The specification does not establish which regex operation to use.\",\n    \"The specification does not establish whether to recurse into subdirectories.\"\n  ],\n  \"responsibilities\": [\n    \"Search files in the specified directory according to the applicable matching behavior.\",\n    \"Select the matching file with the greatest modification time.\",\n    \"Return its path, or None when no files match.\"\n  ],\n  \"preconditions\": [\n    \"pattern is a valid regular expression.\",\n    \"log_dir identifies a directory that can be searched.\"\n  ],\n  \"postconditions\": [\n    \"If matching files exist, the result is a str path to one with the greatest modification time.\",\n    \"If no files match, the result is None.\"\n  ],\n  \"invariants\": [\n    \"Selection is based on file modification time.\",\n    \"A returned path identifies a matching file.\",\n    \"No matching file is represented by None.\"\n  ],\n  \"edge_cases\": [\n    \"An empty directory yields None.\",\n    \"A directory with no matching files yields None.\",\n    \"Equal modification times and path formatting are not specified.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"There are matching files with different modification times.\",\n      \"expected_behavior\": \"Return the path of a matching file with the greatest modification time.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"The directory contains no matching files, including when it is empty.\",\n      \"expected_behavior\": \"Return None.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"The supplied pattern is interpreted as a regular expression.\",\n      \"expected_behavior\": \"Determine which files match using regex behavior; the matching subject and regex operation remain unspecified.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 505,
+        "completion_tokens": 1082,
+        "total_tokens": 1587,
+        "reasoning_tokens": 555,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 12.843,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Return the path to the matching file with the greatest modification time, or None if no files match.\",\n",
+      "response_text": "# PLAN.md\n\n## Scope and decisions to confirm\n\nThe specification leaves the regex subject and operation, recursion, path format, and equal-time tie behavior unspecified. Before implementation, confirm these choices. Proposed defaults for a concrete implementation:\n\n- Compile `pattern` and use `regex.search()` on **entry basenames**.\n- Search only the immediate directory; do not recurse.\n- Return the matching file path formed with `os.path.join(log_dir, entry.name)`.\n- For equal modification times, keep the first entry encountered; the specification permits either tied file.\n\nThese are implementation policies, not requirements established by `SPEC.json`.\n\n## Implementation steps\n\n1. **Validate inputs and compile the regex**\n   - Require `pattern` to be `str`; otherwise raise `TypeError`.\n   - Require `log_dir` to be `str` or `os.PathLike` resolving to `str`; reject bytes paths with `TypeError`.\n   - Compile with `re.compile(pattern)`. Let `re.error` propagate if the precondition of a valid regex is violated.\n   - Do not silently normalize or rewrite the regex.\n\n2. **Enumerate candidates**\n   - Use `os.scandir(log_dir)` in a context manager.\n   - Examine immediate entries only under the proposed nonrecursive policy.\n   - Consider regular files only; skip directories and other non-file entries. Decide explicitly whether symlinked files count before implementation; proposed policy is to follow symlinks when checking `is_file()`.\n   - Match the basename using the confirmed regex operation. Nonmatches are not candidates.\n\n3. **Read modification times and select**\n   - For each matching file, obtain its stat information and compare `st_mtime_ns` as an integer, avoiding float precision loss from `st_mtime`.\n   - Do not assume timestamps are nonnegative: pre-epoch values are valid. Do not convert timestamps to another numeric type.\n   - Keep the candidate with the greatest timestamp. Update only on a strictly greater timestamp to implement the proposed first-encountered tie rule.\n   - Construct the returned path with `os.path.join(log_dir, entry.name)`; this preserves the caller’s relative/absolute path style rather than forcing normalization.\n\n4. **Return**\n   - Initialize the best candidate as absent. If no candidate is selected, return `None`; otherwise return its path as `str`.\n\n## Invariants, edge cases, and errors\n\n| SPEC item | Implementation coverage |\n|---|---|\n| Selection is based on modification time | Compare `st_mtime_ns` for matching regular files only. |\n| Returned path identifies a matching file | Build it from the scanned entry; only select entries passing the chosen regex test and file check. |\n| No matching file is represented by `None` | Leave the best candidate absent until a match is selected; return `None` if still absent. |\n| Empty directory | No candidates; return `None`. |\n| Directory has files but none match | No selected candidate; return `None`. |\n| Different modification times (AC1) | Strict maximum timestamp comparison selects a newest match. |\n| Regex interpretation (AC3) | Compile the regex and apply the confirmed operation to the confirmed subject. |\n| Equal modification times | Unspecified by the spec; use the proposed first-encountered tie policy, or replace it if a policy is agreed. |\n| Path formatting | Unspecified by the spec; use the proposed `os.path.join` representation, or replace it if a policy is agreed. |\n| Invalid regex / invalid input types | Preconditions exclude these cases; proposed guards raise `re.error` / `TypeError` rather than silently coercing. |\n| Missing, inaccessible, or unreadable directory; entry/stat races | No error behavior is specified. Proposed policy: let directory-level `OSError` propagate; decide whether per-entry `OSError` should propagate or cause that entry to be skipped before implementation. Do not silently return `None` for an operational failure. |",
+      "usage": {
+        "prompt_tokens": 577,
+        "completion_tokens": 1417,
+        "total_tokens": 1994,
+        "reasoning_tokens": 598,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.739,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport os\nimport re\ndef task_func(pattern, log_dir='/var/log/'):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```pyth",
+      "response_text": "```python\nimport os\nimport re\n\ndef task_func(pattern, log_dir='/var/log/'):\n    if not isinstance(pattern, str):\n        raise TypeError(\"pattern must be a string\")\n\n    log_dir = os.fspath(log_dir)\n    if not isinstance(log_dir, str):\n        raise TypeError(\"log_dir must resolve to a string path\")\n\n    regex = re.compile(pattern)\n    latest_path = None\n    latest_mtime_ns = None\n\n    with os.scandir(log_dir) as entries:\n        for entry in entries:\n            if not regex.search(entry.name) or not entry.is_file():\n                continue\n\n            mtime_ns = entry.stat().st_mtime_ns\n            if latest_mtime_ns is None or mtime_ns > latest_mtime_ns:\n                latest_mtime_ns = mtime_ns\n                latest_path = os.path.join(log_dir, entry.name)\n\n    return latest_path\n```",
+      "usage": {
+        "prompt_tokens": 1733,
+        "completion_tokens": 473,
+        "total_tokens": 2206,
+        "reasoning_tokens": 279,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 13.773,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport os\nimport tempfile\nimport uuid\n\n# All matching files contain \"target\" in their filename and contents, so the\n# test does not depend on whether matching is against filenames, paths, or contents.\nwith tempfile.TemporaryDirectory(prefix=\"spec_acceptance_\") as directory:\n    older = os.path.join(directory, \"target_old.log\")\n    newer = os.path.join(directory, \"target_new.log\")\n    unrelated = os.path.join(directory, \"ordinary.log\")\n\n    for path, content in (\n        (older, \"target payload\"),\n        (newer, \"target payload\"),\n        (unrelated, \"ordinary payload\"),\n    ):\n        with open(path, \"w\", encoding=\"utf-8\") as f:\n            f.write(content)\n\n    os.utime(older, (1_000_000_000, 1_000_000_000))\n    os.utime(newer, (1_000_000_100, 1_000_000_100))\n\n    result = task_func(r\".*target.*\", directory)\n    assert isinstance(result, str), f\"Expected a str path, got {result!r}\"\n    assert os.path.samefile(result, newer), (\n        f\"Expected the matching file with the greatest mtime, got {result!r}\"\n    )\n\n    # No files in an empty directory.\n    empty_dir = os.path.join(directory, \"empty\")\n    os.mkdir(empty_dir)\n    assert task_func(r\".*target.*\", empty_dir) is None\n\n    # Files exist, but none match. Use a unique token absent from the directory path.\n    token = \"__no_match_\" + uuid.uuid4().hex + \"__\"\n    assert token not in directory\n    no_match_dir = os.path.join(directory, \"no_match\")\n    os.mkdir(no_match_dir)\n    with open(os.path.join(no_match_dir, \"ordinary.log\"), \"w\", encoding=\"utf-8\") as f:\n        f.write(\"ordinary payload\")\n    assert task_func(r\".*\" + token + r\".*\", no_match_dir) is None\n```",
+      "usage": {
+        "prompt_tokens": 632,
+        "completion_tokens": 1722,
+        "total_tokens": 2354,
+        "reasoning_tokens": 1285,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 3677,
+    "completion_tokens": 4954,
+    "total_tokens": 8631,
+    "reasoning_tokens": 2898,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 626,
+    "completion_tokens": 627,
+    "total_tokens": 1253,
+    "reasoning_tokens": 381,
+    "cost_usd": 0.00037234
+  },
+  "total_usage": {
+    "prompt_tokens": 4303,
+    "completion_tokens": 5581,
+    "total_tokens": 9884,
+    "reasoning_tokens": 3279,
+    "cost_usd": 0.00037234
+  },
+  "wall_clock_sec": 50.337,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 0,
+    "total_tests": 5,
+    "pass_rate": 0.0,
+    "failure_category": "RuntimeError:FileNotFoundError",
+    "failed_test_details": [
+      "ERR tests_official.TestCases.test_case_1: FileNotFoundError: [Errno 2] No such file or directory: '/mock_dir/'",
+      "ERR tests_official.TestCases.test_case_2: FileNotFoundError: [Errno 2] No such file or directory: '/mock_dir/'",
+      "ERR tests_official.TestCases.test_case_3: FileNotFoundError: [Errno 2] No such file or directory: '/mock_dir/'",
+      "ERR tests_official.TestCases.test_case_4: FileNotFoundError: [Errno 2] No such file or directory: '/mock_dir/'",
+      "FAIL tests_official.TestCases.test_case_5: AssertionError: None != '/var/log/access.log.999'"
+    ],
+    "wall_clock_sec": 0.174,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": false
+      }
+    ]
+  }
+}

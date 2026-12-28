@@ -1,0 +1,301 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_6",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/6",
+  "ambiguity_type": "lexical",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "Is `pattern` a regular expression or a glob (e.g., `*.log`)? If regex, should it be matched against the bare filename with `re.search`, `re.match`, or `fullmatch`, or against the full path?",
+      "answer": "It is a regular expression pattern. The specification does not say which matching method to use (search, match, or fullmatch) or whether it applies to the bare filename or the full path."
+    },
+    {
+      "question": "What qualifies as a 'log file'? Is it any regular file whose name matches the pattern, or must it also have a `.log` extension or similar? Should subdirectories be searched recursively, and should symlinks be followed?",
+      "answer": "The specification says the function searches all files in the specified directory and filters them by the regex pattern, so any file whose name matches the pattern qualifies. It does not require a `.log` extension. It does not mention recursion into subdirectories or how symlinks are handled."
+    },
+    {
+      "question": "What should happen when `log_dir` does not exist or is not a directory: return None, or raise an exception? If a match is found, should the returned string be the joined path (`os.path.join(log_dir, name)`) or an absolute path? How should ties in modification time be broken, and should unreadable files be skipped?",
+      "answer": "The specification does not address a nonexistent or non-directory `log_dir`. It returns None only when no files match or the directory is empty. It says the function returns the path to the most recent matching file but does not specify joined versus absolute form. It does not address tie-breaking on equal modification times or handling of unreadable files."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Implement task_func(pattern, log_dir='/var/log/') to return the path of the most recently modified regular file in log_dir whose bare filename matches the regular expression pattern, or None if no file qualifies.",
+    "interface_contract": "def task_func(pattern, log_dir='/var/log/') -> str | None; imports os and re; returns the joined path os.path.join(log_dir, name) of the selected file, or None.",
+    "clarified_decisions": [
+      "pattern is a regular expression, matched against the bare filename using re.search (unanchored); glob semantics are not used.",
+      "Any regular file whose name matches qualifies; no .log extension is required and subdirectories are not traversed.",
+      "A nonexistent or non-directory log_dir yields no candidate files and returns None rather than raising.",
+      "Ties on modification time are broken by choosing the lexicographically smallest filename; unreadable files (OSError on stat) are skipped."
+    ],
+    "responsibilities": [
+      "List entries of log_dir and keep only regular files (os.path.isfile) whose basename matches pattern via re.search.",
+      "Obtain each candidate's modification time with os.stat and select the maximum, applying the documented tie-break.",
+      "Return os.path.join(log_dir, selected_name) or None when no candidate remains."
+    ],
+    "preconditions": [
+      "pattern is a valid regular expression string accepted by re.compile.",
+      "log_dir is a string path; it may be absolute or relative to the current working directory."
+    ],
+    "postconditions": [
+      "Returned value is None if and only if no regular file in log_dir matches pattern and is readable by stat.",
+      "If not None, the returned path refers to a regular file in log_dir whose basename matches pattern and whose mtime is maximal among all qualifying files.",
+      "No filesystem state is modified."
+    ],
+    "invariants": [
+      "The function is read-only with respect to the filesystem.",
+      "Selection is deterministic for a fixed directory state, given the tie-break rule.",
+      "Matching is performed on the bare filename, never the full path."
+    ],
+    "edge_cases": [
+      "log_dir is empty or contains no file matching pattern: returns None.",
+      "log_dir does not exist or is a regular file: returns None.",
+      "Multiple files share the latest mtime: returns the lexicographically smallest filename among them.",
+      "A matching entry is a broken symlink or cannot be stat'ed: it is skipped."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Most recent matching file is selected.",
+        "expected_behavior": "With files a.log (older) and b.log (newer) both matching, returns os.path.join(log_dir, 'b.log')."
+      },
+      {
+        "id": "AC2",
+        "description": "No match returns None.",
+        "expected_behavior": "When no filename in log_dir matches pattern, returns None."
+      },
+      {
+        "id": "AC3",
+        "description": "Empty or missing directory returns None.",
+        "expected_behavior": "When log_dir contains no files or does not exist, returns None without raising."
+      },
+      {
+        "id": "AC4",
+        "description": "Matching uses re.search on bare filename.",
+        "expected_behavior": "pattern 'app' matches 'myapp-2024.log' and the returned path is os.path.join(log_dir, 'myapp-2024.log'); the directory portion of log_dir does not affect matching."
+      },
+      {
+        "id": "AC5",
+        "description": "Tie-break on equal mtime.",
+        "expected_behavior": "When 'x.log' and 'y.log' share the maximum mtime, returns the path for 'x.log'."
+      },
+      {
+        "id": "AC6",
+        "description": "Subdirectories are ignored.",
+        "expected_behavior": "A matching directory name is not returned; only regular files are considered."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — `task_func(pattern, log_dir='/var/log/') -> str | None`\n\n## 1. Scope\n\n- **Deliverable:** one module (`task_module.py`) exposing `task_func`, using only `os` and `re` from the standard library.\n- **Out of scope:** recursion into subdirectories, glob semantics, anchoring, and any write to the filesystem.\n\n## 2. Algorithm\n\n```\ntask_func(pattern, log_dir='/var/log/'):\n  1. rx = re.compile(pattern)                       # invalid pattern -> re.error (precondition violation, not caught)\n  2. if not os.path.isdir(log_dir): return None     # covers missing, regular file, empty string\n  3. try: names = os.listdir(log_dir)\n     except OSError: return None                    # permission denied, race with removal\n  4. best_name = None; best_key = None\n     for name in names:                             # single pass, arbitrary order\n        if rx.search(name) is None: continue        # match on bare name only\n        path = os.path.join(log_dir, name)\n        if not os.path.isfile(path): continue       # dirs, FIFOs, sockets, devices, broken symlinks\n        try: st = os.stat(path)\n        except OSError: continue                    # race, permission, unreadable\n        key = st.st_mtime_ns                        # exact integer, no float rounding\n        if best_name is None or key > best_key or (key == best_key and name < best_name):\n            best_name, best_key = name, key\n  5. if best_name is None: return None\n  6. return os.path.join(log_dir, best_name)\n```\n\nSelection uses a total order: maximize `st_mtime_ns`, then minimize the name. The result is independent of `listdir` order, so it is deterministic for a fixed directory state.\n\n## 3. Invariant Mapping\n\n| Invariant | Implementation step | Verification |\n|---|---|---|\n| Read-only with respect to the filesystem | Only `isdir`, `listdir`, `isfile`, `stat` are called. No `open`, `remove`, `utime`, or `chmod`. | Code review; test that directory mtime and file contents are unchanged after a call. |\n| Deterministic for fixed state | Total-order selection key `(mtime_ns, name)` in step 4. Output does not depend on `listdir` order. | Shuffle the mocked `listdir` return order and assert the same result. |\n| Matching on bare filename only | `rx.search(name)` is applied to the `listdir` entry, never to the joined path. `log_dir` is never passed to `rx`. | Test with `log_dir` containing the pattern text (e.g., `/app/logs`, pattern `app`) and a non-matching filename. Expect None. |\n\n## 4. Edge Case Mapping\n\n| Edge case / spec clause | Guard or step | Result |\n|---|---|---|\n| Empty directory, or no name matches | Loop yields `best_name is None` (step 5) | `None` |\n| `log_dir` missing | `isdir` False (step 2) | `None`, no exception |\n| `log_dir` is a regular file | `isdir` False (step 2) | `None` |\n| `log_dir == \"\"` | `isdir(\"\")` is False (step 2) | `None` |\n| `log_dir` unreadable (no read permission) | `listdir` OSError caught (step 3) | `None` (see Decision D2) |\n| Equal max mtime | Tie-break `name < best_name` (step 4) | Lexicographically smallest name |\n| Matching subdirectory | `isfile` False (step 4) | Skipped (AC6) |\n| Broken symlink | `isfile` False, since it follows the link and the target is missing | Skipped |\n| Symlink to a regular file | `isfile` and `stat` follow the link | Counted, with the target's mtime (see Decision D1) |\n| Stat fails (file removed mid-scan, EACCES) | `try/except OSError` around `stat` | Skipped |\n| Empty pattern `\"\"` | Valid regex; `search` matches every name | All regular files qualify |\n| Hidden files (`.x.log`) | No special-casing | Qualify if they match |\n| Non-UTF-8 filenames | `listdir(str)` returns surrogate-escaped strings; comparison still works | Compared by code point |\n| Trailing slash in `log_dir` | `os.path.join` handles it | Returns `\"/var/log/name\"` form |\n\n## 5. Numerical and Type Boundary Guards\n\n- **mtime precision:** compare `st_mtime_ns` (int64), not `st_mtime` (float). This avoids float rounding that could create false ties or false orderings for files written within the same sub-microsecond window.\n- **Tie comparison:** exact integer equality, no epsilon.\n- **Name comparison:** native `str` ordering (code-point order), which is what \"lexicographically smallest\" means here. Do not use locale-aware collation.\n- **Types:** `pattern` must be `str` (or a compiled pattern accepted by `re.compile`); `log_dir` must be `str`. No runtime type checks are added beyond what `re` and `os` already enforce. Passing `bytes` for `log_dir` is outside the precondition.\n- **Return type:** exactly `str` or `None`. The returned string is `os.path.join(log_dir, best_name)` without `realpath` or `abspath` normalization.\n- **Empty and large inputs:** empty `names` yields `None`. Memory is O(1) beyond `names`; time is O(n) with one `stat` per regex-matching entry.\n\n## 6. Error Handling Decisions\n\nThe spec lists no `error_handling` entries, so the plan adds these:\n\n| Condition | Behavior | Rationale |\n|---|---|---|\n| Invalid regex | Propagate `re.error` | It violates a stated precondition; silently returning `None` would hide caller bugs. |\n| `listdir` OSError | Return `None` | Matches \"no qualifying file\" semantics and the non-raising requirement for missing or inaccessible directories. |\n| `stat` OSError per entry | Skip the entry | Spec requires skipping unreadable files. |\n| Non-string `pattern` or `log_dir` | Propagate `TypeError` from `re`/`os` | Precondition violation. |\n\n## 7. Decisions Requiring Confirmation\n\n- **D1 — Symlinks:** the plan follows symlinks to regular files, using the target's mtime, and skips broken links. Alternative: exclude all symlinks (`os.path.islink` check). Confirm which is intended.\n- **D2 — Unreadable directory:** the plan returns `None` on `PermissionError` from `listdir`. Alternative: propagate. Spec only mandates non-raising for missing or non-directory cases.\n- **D3 — Hidden files:** included by default. Confirm.\n\n## 8. Test Plan (AC → tests)\n\n| AC | Test |\n|---|---|\n| AC1 | `tmp_path` with `a.log` and `b.log`; set `a` older via `os.utime`; pattern `\\.log$` → `join(dir, 'b.log')` |\n| AC2 | Files present but none match, e.g., pattern `zzz` → `None` |\n| AC3 | Empty dir → `None`; nonexistent path → `None`; `log_dir` is a file → `None`; no exception raised in any case |\n| AC4 | Pattern `app`, file `myapp-2024.log`, `log_dir` = `/tmp/app_dir` → matches on name only; result `join('/tmp/app_dir', 'myapp-2024.log')`. Also: `log_dir` = `/app` with file `x.log` and pattern `app` → `None` |\n| AC5 | `x.log` and `y.log` with identical `os.utime` ns values → `x.log` |\n| AC6 | Directory `err.log/` plus regular `ok.txt` matching `.` → returns `ok.txt`; directory alone → `None` |\n| Edge | Broken symlink matching pattern is skipped; symlink to file (per D1); empty pattern; shuffled `listdir` order; mock `stat` raising OSError for one entry; mock `listdir` raising PermissionError → `None` |\n| Invariant | Snapshot directory listing and mtimes before and after the call; assert unchanged |\n\nUse `tmp_path` and `os.utime(path, ns=(t, t))` for deterministic mtimes.\n\n## 9. Done Criteria\n\n- All AC1–AC6 tests and edge-case tests pass.\n- Decisions D1–D3 are confirmed or adjusted, and tests are updated to match.\n- The module imports only `os` and `re`.\n- No `error_handling` gap remains unaddressed: every condition in Section 6 has an explicit behavior and a test.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "...........\n----------------------------------------------------------------------\nRan 11 tests in 0.005s\n\nOK"
+    }
+  ],
+  "final_code": "import os\nimport re\ndef task_func(pattern, log_dir='/var/log/'):\n    rx = re.compile(pattern)\n\n    if not os.path.isdir(log_dir):\n        return None\n\n    try:\n        names = os.listdir(log_dir)\n    except OSError:\n        return None\n\n    best_name = None\n    best_key = None\n    for name in names:\n        if rx.search(name) is None:\n            continue\n        path = os.path.join(log_dir, name)\n        if not os.path.isfile(path):\n            continue\n        try:\n            st = os.stat(path)\n        except OSError:\n            continue\n        key = st.st_mtime_ns\n        if (best_name is None or key > best_key\n                or (key == best_key and name < best_name)):\n            best_name, best_key = name, key\n\n    if best_name is None:\n        return None\n    return os.path.join(log_dir, best_name)",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.398,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nFind the latest log file in a specified directory that matches expression. This function searches through all files in the specified directory, filters them based on the provided expression, ",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"Is `pattern` a regular expression or a glob (e.g., `*.log`)? The imports suggest regex, but the requirement says 'expression'. If regex, should it be matched against the bare filename with `re.search`, `re.match`, or `fullmatch`, or against the full path?\", \"What qualifies as a 'log file'? Is it any regular file whose name matches the pattern, or must it also have a `.log` extension or similar? Should subdirectories be searched recursively, and should symlinks be followed?\", \"What should happen when `log_dir` does not exist or is not a directory: return None, or raise an exception? If a match is found, should the returned string be the joined path (`os.path.join(log_dir, name)`) or an absolute path? How should ties in modification time be broken, and should unreadable files be skipped?\"]}",
+      "usage": {
+        "prompt_tokens": 352,
+        "completion_tokens": 644,
+        "total_tokens": 996,
+        "reasoning_tokens": 363,
+        "cost_usd": 0.000353628
+      },
+      "structured_output": {
+        "questions": [
+          "Is `pattern` a regular expression or a glob (e.g., `*.log`)? The imports suggest regex, but the requirement says 'expression'. If regex, should it be matched against the bare filename with `re.search`, `re.match`, or `fullmatch`, or against the full path?",
+          "What qualifies as a 'log file'? Is it any regular file whose name matches the pattern, or must it also have a `.log` extension or similar? Should subdirectories be searched recursively, and should symlinks be followed?",
+          "What should happen when `log_dir` does not exist or is not a directory: return None, or raise an exception? If a match is found, should the returned string be the joined path (`os.path.join(log_dir, name)`) or an absolute path? How should ties in modification time be broken, and should unreadable files be skipped?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 4.76,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"Is `pattern` a regular expression or a glob (e.g., `*.log`)? If regex, should it be matched against the bare filename with `re.search`, `re.match`, or `fullmatch`, or against the full path?\", \"answer\": \"It is a regular expression pattern. The specification does not say which matching method to use (search, match, or fullmatch) or whether it applies to the bare filename or the full path.\"}, {\"question\": \"What qualifies as a 'log file'? Is it any regular file whose name matches the pattern, or must it also have a `.log` extension or similar? Should subdirectories be searched recursively, and should symlinks be followed?\", \"answer\": \"The specification says the function searches all files in the specified directory and filters them by the regex pattern, so any file whose name matches the pattern qualifies. It does not require a `.log` extension. It does not mention recursion into subdirectories or how symlinks are handled.\"}, {\"question\": \"What should happen when `log_dir` does not exist or is not a directory: return None, or raise an exception? If a match is found, should the returned string be the joined path (`os.path.join(log_dir, name)`) or an absolute path? How should ties in modification time be broken, and should unreadable files be skipped?\", \"answer\": \"The specification does not address a nonexistent or non-directory `log_dir`. It returns None only when no files match or the directory is empty. It says the function returns the path to the most recent matching file but does not specify joined versus absolute form. It does not address tie-breaking on equal modification times or handling of unreadable files.\"}]",
+      "usage": {
+        "prompt_tokens": 794,
+        "completion_tokens": 877,
+        "total_tokens": 1671,
+        "reasoning_tokens": 357,
+        "cost_usd": 0.000512721
+      },
+      "structured_output": [
+        {
+          "question": "Is `pattern` a regular expression or a glob (e.g., `*.log`)? If regex, should it be matched against the bare filename with `re.search`, `re.match`, or `fullmatch`, or against the full path?",
+          "answer": "It is a regular expression pattern. The specification does not say which matching method to use (search, match, or fullmatch) or whether it applies to the bare filename or the full path."
+        },
+        {
+          "question": "What qualifies as a 'log file'? Is it any regular file whose name matches the pattern, or must it also have a `.log` extension or similar? Should subdirectories be searched recursively, and should symlinks be followed?",
+          "answer": "The specification says the function searches all files in the specified directory and filters them by the regex pattern, so any file whose name matches the pattern qualifies. It does not require a `.log` extension. It does not mention recursion into subdirectories or how symlinks are handled."
+        },
+        {
+          "question": "What should happen when `log_dir` does not exist or is not a directory: return None, or raise an exception? If a match is found, should the returned string be the joined path (`os.path.join(log_dir, name)`) or an absolute path? How should ties in modification time be broken, and should unreadable files be skipped?",
+          "answer": "The specification does not address a nonexistent or non-directory `log_dir`. It returns None only when no files match or the directory is empty. It says the function returns the path to the most recent matching file but does not specify joined versus absolute form. It does not address tie-breaking on equal modification times or handling of unreadable files."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.567,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nFind the latest log file in a specified directory that matches expression. This function searches through all files in the specified directory, filters them based on the provided expression, and returns the pat",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Implement task_func(pattern, log_dir='/var/log/') to return the path of the most recently modified regular file in log_dir whose bare filename matches the regular expression pattern, or None if no file qualifies.\",\"interface_contract\":\"def task_func(pattern, log_dir='/var/log/') -> str | None; imports os and re; returns the joined path os.path.join(log_dir, name) of the selected file, or None.\",\"clarified_decisions\":[\"pattern is a regular expression, matched against the bare filename using re.search (unanchored); glob semantics are not used.\",\"Any regular file whose name matches qualifies; no .log extension is required and subdirectories are not traversed.\",\"A nonexistent or non-directory log_dir yields no candidate files and returns None rather than raising.\",\"Ties on modification time are broken by choosing the lexicographically smallest filename; unreadable files (OSError on stat) are skipped.\"],\"responsibilities\":[\"List entries of log_dir and keep only regular files (os.path.isfile) whose basename matches pattern via re.search.\",\"Obtain each candidate's modification time with os.stat and select the maximum, applying the documented tie-break.\",\"Return os.path.join(log_dir, selected_name) or None when no candidate remains.\"],\"preconditions\":[\"pattern is a valid regular expression string accepted by re.compile.\",\"log_dir is a string path; it may be absolute or relative to the current working directory.\"],\"postconditions\":[\"Returned value is None if and only if no regular file in log_dir matches pattern and is readable by stat.\",\"If not None, the returned path refers to a regular file in log_dir whose basename matches pattern and whose mtime is maximal among all qualifying files.\",\"No filesystem state is modified.\"],\"invariants\":[\"The function is read-only with respect to the filesystem.\",\"Selection is deterministic for a fixed directory state, given the tie-break rule.\",\"Matching is performed on the bare filename, never the full path.\"],\"edge_cases\":[\"log_dir is empty or contains no file matching pattern: returns None.\",\"log_dir does not exist or is a regular file: returns None.\",\"Multiple files share the latest mtime: returns the lexicographically smallest filename among them.\",\"A matching entry is a broken symlink or cannot be stat'ed: it is skipped.\"],\"error_handling\":[],\"acceptance_criteria\":[{\"id\":\"AC1\",\"description\":\"Most recent matching file is selected.\",\"expected_behavior\":\"With files a.log (older) and b.log (newer) both matching, returns os.path.join(log_dir, 'b.log').\"},{\"id\":\"AC2\",\"description\":\"No match returns None.\",\"expected_behavior\":\"When no filename in log_dir matches pattern, returns None.\"},{\"id\":\"AC3\",\"description\":\"Empty or missing directory returns None.\",\"expected_behavior\":\"When log_dir contains no files or does not exist, returns None without raising.\"},{\"id\":\"AC4\",\"description\":\"Matching uses re.search on bare filename.\",\"expected_behavior\":\"pattern 'app' matches 'myapp-2024.log' and the returned path is os.path.join(log_dir, 'myapp-2024.log'); the directory portion of log_dir does not affect matching.\"},{\"id\":\"AC5\",\"description\":\"Tie-break on equal mtime.\",\"expected_behavior\":\"When 'x.log' and 'y.log' share the maximum mtime, returns the path for 'x.log'.\"},{\"id\":\"AC6\",\"description\":\"Subdirectories are ignored.\",\"expected_behavior\":\"A matching directory name is not returned; only regular files are considered.\"}]}",
+      "usage": {
+        "prompt_tokens": 1038,
+        "completion_tokens": 1865,
+        "total_tokens": 2903,
+        "reasoning_tokens": 685,
+        "cost_usd": 0.001025937
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 20.412,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Implement task_func(pattern, log_dir='/var/log/') to return the path of the most recently modified regu",
+      "response_text": "# PLAN.md — `task_func(pattern, log_dir='/var/log/') -> str | None`\n\n## 1. Scope\n\n- **Deliverable:** one module (`task_module.py`) exposing `task_func`, using only `os` and `re` from the standard library.\n- **Out of scope:** recursion into subdirectories, glob semantics, anchoring, and any write to the filesystem.\n\n## 2. Algorithm\n\n```\ntask_func(pattern, log_dir='/var/log/'):\n  1. rx = re.compile(pattern)                       # invalid pattern -> re.error (precondition violation, not caught)\n  2. if not os.path.isdir(log_dir): return None     # covers missing, regular file, empty string\n  3. try: names = os.listdir(log_dir)\n     except OSError: return None                    # permission denied, race with removal\n  4. best_name = None; best_key = None\n     for name in names:                             # single pass, arbitrary order\n        if rx.search(name) is None: continue        # match on bare name only\n        path = os.path.join(log_dir, name)\n        if not os.path.isfile(path): continue       # dirs, FIFOs, sockets, devices, broken symlinks\n        try: st = os.stat(path)\n        except OSError: continue                    # race, permission, unreadable\n        key = st.st_mtime_ns                        # exact integer, no float rounding\n        if best_name is None or key > best_key or (key == best_key and name < best_name):\n            best_name, best_key = name, key\n  5. if best_name is None: return None\n  6. return os.path.join(log_dir, best_name)\n```\n\nSelection uses a total order: maximize `st_mtime_ns`, then minimize the name. The result is independent of `listdir` order, so it is deterministic for a fixed directory state.\n\n## 3. Invariant Mapping\n\n| Invariant | Implementation step | Verification |\n|---|---|---|\n| Read-only with respect to the filesystem | Only `isdir`, `listdir`, `isfile`, `stat` are called. No `open`, `remove`, `utime`, or `chmod`. | Code review; test that directory mtime and file contents are unchanged after a call. |\n| Deterministic for fixed state | Total-order selection key `(mtime_ns, name)` in step 4. Output does not depend on `listdir` order. | Shuffle the mocked `listdir` return order and assert the same result. |\n| Matching on bare filename only | `rx.search(name)` is applied to the `listdir` entry, never to the joined path. `log_dir` is never passed to `rx`. | Test with `log_dir` containing the pattern text (e.g., `/app/logs`, pattern `app`) and a non-matching filename. Expect None. |\n\n## 4. Edge Case Mapping\n\n| Edge case / spec clause | Guard or step | Result |\n|---|---|---|\n| Empty directory, or no name matches | Loop yields `best_name is None` (step 5) | `None` |\n| `log_dir` missing | `isdir` False (step 2) | `None`, no exception |\n| `log_dir` is a regular file | `isdir` False (step 2) | `None` |\n| `log_dir == \"\"` | `isdir(\"\")` is False (step 2) | `None` |\n| `log_dir` unreadable (no read permission) | `listdir` OSError caught (step 3) | `None` (see Decision D2) |\n| Equal max mtime | Tie-break `name < best_name` (step 4) | Lexicographically smallest name |\n| Matching subdirectory | `isfile` False (step 4) | Skipped (AC6) |\n| Broken symlink | `isfile` False, since it follows the link and the target is missing | Skipped |\n| Symlink to a regular file | `isfile` and `stat` follow the link | Counted, with the target's mtime (see Decision D1) |\n| Stat fails (file removed mid-scan, EACCES) | `try/except OSError` around `stat` | Skipped |\n| Empty pattern `\"\"` | Valid regex; `search` matches every name | All regular files qualify |\n| Hidden files (`.x.log`) | No special-casing | Qualify if they match |\n| Non-UTF-8 filenames | `listdir(str)` returns surrogate-escaped strings; comparison still works | Compared by code point |\n| Trailing slash in `log_dir` | `os.path.join` handles it | Returns `\"/var/log/name\"` form |\n\n## 5. Numerical and Type Boundary Guards\n\n- **mtime precision:** compare `st_mtime_ns` (int64), not `st_mtime` (float). This avoids float rounding that could create false ties or false orderings for files written within the same sub-microsecond window.\n- **Tie comparison:** exact integer equality, no epsilon.\n- **Name comparison:** native `str` ordering (code-point order), which is what \"lexicographically smallest\" means here. Do not use locale-aware collation.\n- **Types:** `pattern` must be `str` (or a compiled pattern accepted by `re.compile`); `log_dir` must be `str`. No runtime type checks are added beyond what `re` and `os` already enforce. Passing `bytes` for `log_dir` is outside the precondition.\n- **Return type:** exactly `str` or `None`. The returned string is `os.path.join(log_dir, best_name)` without `realpath` or `abspath` normalization.\n- **Empty and large inputs:** empty `names` yields `None`. Memory is O(1) beyond `names`; time is O(n) with one `stat` per regex-matching entry.\n\n## 6. Error Handling Decisions\n\nThe spec lists no `error_handling` entries, so the plan adds these:\n\n| Condition | Behavior | Rationale |\n|---|---|---|\n| Invalid regex | Propagate `re.error` | It violates a stated precondition; silently returning `None` would hide caller bugs. |\n| `listdir` OSError | Return `None` | Matches \"no qualifying file\" semantics and the non-raising requirement for missing or inaccessible directories. |\n| `stat` OSError per entry | Skip the entry | Spec requires skipping unreadable files. |\n| Non-string `pattern` or `log_dir` | Propagate `TypeError` from `re`/`os` | Precondition violation. |\n\n## 7. Decisions Requiring Confirmation\n\n- **D1 — Symlinks:** the plan follows symlinks to regular files, using the target's mtime, and skips broken links. Alternative: exclude all symlinks (`os.path.islink` check). Confirm which is intended.\n- **D2 — Unreadable directory:** the plan returns `None` on `PermissionError` from `listdir`. Alternative: propagate. Spec only mandates non-raising for missing or non-directory cases.\n- **D3 — Hidden files:** included by default. Confirm.\n\n## 8. Test Plan (AC → tests)\n\n| AC | Test |\n|---|---|\n| AC1 | `tmp_path` with `a.log` and `b.log`; set `a` older via `os.utime`; pattern `\\.log$` → `join(dir, 'b.log')` |\n| AC2 | Files present but none match, e.g., pattern `zzz` → `None` |\n| AC3 | Empty dir → `None`; nonexistent path → `None`; `log_dir` is a file → `None`; no exception raised in any case |\n| AC4 | Pattern `app`, file `myapp-2024.log`, `log_dir` = `/tmp/app_dir` → matches on name only; result `join('/tmp/app_dir', 'myapp-2024.log')`. Also: `log_dir` = `/app` with file `x.log` and pattern `app` → `None` |\n| AC5 | `x.log` and `y.log` with identical `os.utime` ns values → `x.log` |\n| AC6 | Directory `err.log/` plus regular `ok.txt` matching `.` → returns `ok.txt`; directory alone → `None` |\n| Edge | Broken symlink matching pattern is skipped; symlink to file (per D1); empty pattern; shuffled `listdir` order; mock `stat` raising OSError for one entry; mock `listdir` raising PermissionError → `None` |\n| Invariant | Snapshot directory listing and mtimes before and after the call; assert unchanged |\n\nUse `tmp_path` and `os.utime(path, ns=(t, t))` for deterministic mtimes.\n\n## 9. Done Criteria\n\n- All AC1–AC6 tests and edge-case tests pass.\n- Decisions D1–D3 are confirmed or adjusted, and tests are updated to match.\n- The module imports only `os` and `re`.\n- No `error_handling` gap remains unaddressed: every condition in Section 6 has an explicit behavior and a test.",
+      "usage": {
+        "prompt_tokens": 1463,
+        "completion_tokens": 4262,
+        "total_tokens": 5725,
+        "reasoning_tokens": 1325,
+        "cost_usd": 0.002254527
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 2.95,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport os\nimport re\ndef task_func(pattern, log_dir='/var/log/'):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```pyth",
+      "response_text": "```python\nimport os\nimport re\ndef task_func(pattern, log_dir='/var/log/'):\n    rx = re.compile(pattern)\n\n    if not os.path.isdir(log_dir):\n        return None\n\n    try:\n        names = os.listdir(log_dir)\n    except OSError:\n        return None\n\n    best_name = None\n    best_key = None\n    for name in names:\n        if rx.search(name) is None:\n            continue\n        path = os.path.join(log_dir, name)\n        if not os.path.isfile(path):\n            continue\n        try:\n            st = os.stat(path)\n        except OSError:\n            continue\n        key = st.st_mtime_ns\n        if (best_name is None or key > best_key\n                or (key == best_key and name < best_name)):\n            best_name, best_key = name, key\n\n    if best_name is None:\n        return None\n    return os.path.join(log_dir, best_name)\n```",
+      "usage": {
+        "prompt_tokens": 5153,
+        "completion_tokens": 417,
+        "total_tokens": 5570,
+        "reasoning_tokens": 129,
+        "cost_usd": 0.000716562
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 12.855,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport os\nimport shutil\nimport tempfile\nimport unittest\n\nNOW = 1_700_000_000  # fixed epoch base for deterministic mtimes\n\n\nclass TestTaskFuncSpec(unittest.TestCase):\n\n    def setUp(self):\n        self.d = tempfile.mkdtemp()\n\n    def tearDown(self):\n        shutil.rmtree(self.d, ignore_errors=True)\n\n    def touch(self, name, mtime=None):\n        p = os.path.join(self.d, name)\n        with open(p, \"w\") as f:\n            f.write(\"x\")\n        if mtime is not None:\n            os.utime(p, (mtime, mtime))\n        return p\n\n    # AC1: most recent matching file is selected\n    def test_ac1_most_recent_selected(self):\n        self.touch(\"a.log\", NOW - 100)\n        self.touch(\"b.log\", NOW)\n        result = task_func(r\"\\.log$\", self.d)\n        assert result == os.path.join(self.d, \"b.log\"), result\n\n    # AC2: no match returns None\n    def test_ac2_no_match_returns_none(self):\n        self.touch(\"a.txt\", NOW)\n        assert task_func(r\"\\.log$\", self.d) is None\n\n    # AC3: empty or missing directory returns None without raising\n    def test_ac3_empty_or_missing_dir_returns_none(self):\n        assert task_func(r\".*\", self.d) is None\n        missing = os.path.join(self.d, \"does_not_exist\")\n        assert task_func(r\".*\", missing) is None\n\n    # AC4: re.search on bare filename; directory portion does not affect matching\n    def test_ac4_bare_filename_matching(self):\n        self.touch(\"myapp-2024.log\", NOW)\n        result = task_func(\"app\", self.d)\n        assert result == os.path.join(self.d, \"myapp-2024.log\"), result\n\n        # Directory name contains 'app' but filenames do not: must not match\n        sub = os.path.join(self.d, \"app_dir\")\n        os.mkdir(sub)\n        with open(os.path.join(sub, \"other.txt\"), \"w\") as f:\n            f.write(\"x\")\n        assert task_func(\"app\", sub) is None\n\n    # AC5: tie-break on equal mtime -> lexicographically smallest filename\n    def test_ac5_tie_break_lexicographic(self):\n        self.touch(\"y.log\", NOW)  # created first to avoid directory-order dependence\n        self.touch(\"x.log\", NOW)\n        result = task_func(r\"\\.log$\", self.d)\n        assert result == os.path.join(self.d, \"x.log\"), result\n\n    # AC6: subdirectories are ignored even if they match and are newer\n    def test_ac6_subdirectories_ignored(self):\n        os.mkdir(os.path.join(self.d, \"app.log\"))\n        os.utime(os.path.join(self.d, \"app.log\"), (NOW + 500, NOW + 500))\n        self.touch(\"old.log\", NOW - 500)\n        result = task_func(r\"\\.log$\", self.d)\n        assert result == os.path.join(self.d, \"old.log\"), result\n\n    # Edge: log_dir is a regular file -> None, no raise\n    def test_edge_log_dir_is_regular_file(self):\n        p = self.touch(\"file.log\", NOW)\n        assert task_func(r\".*\", p) is None\n\n    # Edge: broken symlink matching pattern is skipped\n    def test_edge_broken_symlink_skipped(self):\n        self.touch(\"ok.log\", NOW - 100)\n        try:\n            os.symlink(os.path.join(self.d, \"nonexistent_target\"),\n                       os.path.join(self.d, \"dangling.log\"))\n        except (OSError, NotImplementedError):\n            self.skipTest(\"symlinks not supported on this platform\")\n        result = task_func(r\"\\.log$\", self.d)\n        assert result == os.path.join(self.d, \"ok.log\"), result\n\n    # Edge: relative log_dir is supported and returns joined path\n    def test_edge_relative_log_dir(self):\n        self.touch(\"rel.log\", NOW)\n        old_cwd = os.getcwd()\n        try:\n            os.chdir(self.d)\n            result = task_func(r\"\\.log$\", \".\")\n        finally:\n            os.chdir(old_cwd)\n        assert result == os.path.join(\".\", \"rel.log\"), result\n        assert os.path.isfile(os.path.join(self.d, result))\n\n    # Invariant: read-only with respect to filesystem\n    def test_invariant_read_only(self):\n        self.touch(\"a.log\", NOW - 10)\n        self.touch(\"b.log\", NOW)\n        before = sorted((n, os.stat(os.path.join(self.d, n)).st_mtime)\n                        for n in os.listdir(self.d))\n        task_func(r\"\\.log$\", self.d)\n        after = sorted((n, os.stat(os.path.join(self.d, n)).st_mtime)\n                       for n in os.listdir(self.d))\n        assert before == after\n\n    # Invariant: deterministic for fixed directory state\n    def test_invariant_deterministic(self):\n        self.touch(\"c.log\", NOW)\n        self.touch(\"d.log\", NOW)\n        r1 = task_func(r\"\\.log$\", self.d)\n        r2 = task_func(r\"\\.log$\", self.d)\n        assert r1 == r2 == os.path.join(self.d, \"c.log\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n```",
+      "usage": {
+        "prompt_tokens": 1548,
+        "completion_tokens": 3171,
+        "total_tokens": 4719,
+        "reasoning_tokens": 1355,
+        "cost_usd": 0.001722897
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 9554,
+    "completion_tokens": 10359,
+    "total_tokens": 19913,
+    "reasoning_tokens": 3857,
+    "cost_usd": 0.00607356
+  },
+  "oracle_usage": {
+    "prompt_tokens": 794,
+    "completion_tokens": 877,
+    "total_tokens": 1671,
+    "reasoning_tokens": 357,
+    "cost_usd": 0.00051272
+  },
+  "total_usage": {
+    "prompt_tokens": 10348,
+    "completion_tokens": 11236,
+    "total_tokens": 21584,
+    "reasoning_tokens": 4214,
+    "cost_usd": 0.00658628
+  },
+  "wall_clock_sec": 56.264,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 2,
+    "total_tests": 5,
+    "pass_rate": 0.4,
+    "failure_category": "AssertionMismatch",
+    "failed_test_details": [
+      "FAIL tests_official.TestCases.test_case_2: AssertionError: None != '/mock_dir/access.log.1'",
+      "FAIL tests_official.TestCases.test_case_3: AssertionError: None != '/mock_dir/access.log.123'",
+      "FAIL tests_official.TestCases.test_case_5: AssertionError: None != '/var/log/access.log.999'"
+    ],
+    "wall_clock_sec": 0.152,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": false
+      }
+    ]
+  }
+}

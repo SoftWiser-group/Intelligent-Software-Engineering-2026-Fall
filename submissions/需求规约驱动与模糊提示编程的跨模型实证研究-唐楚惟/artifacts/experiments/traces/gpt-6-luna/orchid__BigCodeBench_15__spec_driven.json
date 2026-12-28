@@ -1,0 +1,292 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_15",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/15",
+  "ambiguity_type": "syntactic",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "What is the CSV format: which column contains each command, is there a header row, and should blank rows be skipped?",
+      "answer": "The specification does not define the CSV format. It only states that the shell commands are read from a CSV file. The column containing the commands, header row handling, and blank row handling are not specified."
+    },
+    {
+      "question": "Should each command be executed as a shell command or parsed into arguments, and should the output file capture stdout, stderr, or both?",
+      "answer": "The specification states that the commands are shell commands. It does not specify argument parsing or whether stdout, stderr, or both are captured. It only says the command's output is saved, and that if a command fails, the error message and exit code are written to the output file."
+    },
+    {
+      "question": "How should output files be indexed (starting at 0 or 1, and counting skipped/header rows or only commands), and should the function create the output directory if it does not exist?",
+      "answer": "Output files are named 'command_X_output.txt', where X is the command index. The specification does not state whether indexing starts at 0 or 1, whether skipped or header rows are counted, or whether the output directory is created if it does not exist."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Execute shell commands read from a CSV file, save each command's output to a unique file in the specified output directory, and return the output-file paths.",
+    "interface_contract": "Implement def task_func(commands_file_path, output_dir_path) using the supplied subprocess, csv, and os imports. Return a list of output-file path strings.",
+    "clarified_decisions": [
+      "The CSV command column, header handling, and blank-row handling are unspecified.",
+      "Commands are shell commands; argument parsing and whether stdout, stderr, or both are captured are unspecified.",
+      "Output index base and counting rules, and whether to create a missing output directory, are unspecified."
+    ],
+    "responsibilities": [
+      "Read shell commands from the CSV file and execute them.",
+      "Write each command's output to a unique file named command_X_output.txt in the specified output directory.",
+      "For a failed command, include a descriptive error message and its exit code in that command's output file."
+    ],
+    "preconditions": [
+      "commands_file_path identifies the CSV file to read.",
+      "The CSV contains shell commands, but their row and column layout is unspecified."
+    ],
+    "postconditions": [
+      "Return a list of paths to the output files created, with one path per executed command.",
+      "Each output file is in the specified output directory and follows the command_X_output.txt naming pattern.",
+      "A failed command's output file contains a descriptive error message and the command's exit code."
+    ],
+    "invariants": [
+      "Each executed command has a distinct output file.",
+      "The output index corresponds to a command index, but its base and counting rules are unspecified."
+    ],
+    "edge_cases": [
+      "The commands file does not exist.",
+      "CSV rows, columns, headers, and blank-row treatment are unspecified.",
+      "Output capture details and behavior when the output directory does not exist are unspecified."
+    ],
+    "error_handling": [
+      "Raise FileNotFoundError if commands_file_path does not exist."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Missing input file",
+        "expected_behavior": "Raise FileNotFoundError when commands_file_path does not exist."
+      },
+      {
+        "id": "AC2",
+        "description": "Command output files",
+        "expected_behavior": "Create a unique command_X_output.txt file in the specified output directory for each executed command and return their paths."
+      },
+      {
+        "id": "AC3",
+        "description": "Failed command",
+        "expected_behavior": "Include a descriptive error message and the command's exit code in its output file."
+      },
+      {
+        "id": "AC4",
+        "description": "Unspecified CSV and execution details",
+        "expected_behavior": "Do not treat the CSV layout, output capture streams, index convention, or missing-output-directory behavior as clarified by this contract."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Implementation approach\n\nImplement `task_func(commands_file_path, output_dir_path)` using the supplied `csv`, `subprocess`, and `os` imports. Keep the input layout and execution conventions explicit: the contract does not define them, so the defaults below are implementation choices, not clarified requirements.\n\n1. **Validate and prepare paths**\n   - Check that `commands_file_path` exists before opening it; otherwise raise `FileNotFoundError` (AC1).\n   - Pass paths through `os.fspath` at the boundary; let invalid path types and other filesystem errors propagate.\n   - Create a missing output directory with `os.makedirs(output_dir_path, exist_ok=True)` as a proposed deterministic default. This behavior is not specified by the contract.\n\n2. **Read commands**\n   - Read with `csv.reader` and UTF-8 text handling.\n   - Proposed default: treat the first column of each row as the command, assume no header, and skip empty rows or rows whose first column is blank after stripping whitespace.\n   - Treat each remaining first-column value as one shell command. CSV layout, header handling, and blank-row behavior are unresolved contract details; confirm these defaults before treating them as required behavior.\n   - A missing first column is treated as a blank row under this policy. Allow CSV decoding or parsing errors to propagate rather than silently inventing commands.\n\n3. **Execute and capture**\n   - For each command, call `subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)`.\n   - This proposed policy captures stdout and stderr together and allows the function to write output for nonzero exits. Stream selection and shell-execution details remain unspecified by the contract.\n   - If the return code is nonzero, prepend a descriptive message containing the command and its exact exit code, then include captured output. Do not rely on `check=True`, which would raise before the output file is written.\n   - Let execution or text-encoding errors propagate unless later requirements define recovery behavior.\n\n4. **Write files and return paths**\n   - Number executed commands from **1**, incrementing only for commands that are actually executed. This is a proposed convention; the contract does not specify the index base or counting rules.\n   - Name each file `command_{index}_output.txt` under the output directory. Build the path with `os.path.join` and append its string form to the return list only after a successful write.\n   - Open files with exclusive creation (`'x'`) to avoid overwriting existing files. A collision raises `FileExistsError`; collision recovery is not specified by the contract.\n   - Write captured output (and any failure message) as UTF-8. Return one path string per successfully executed command, in execution order.\n\n## Requirement and boundary checks\n\n| Spec item | Implementation step / guard |\n|---|---|\n| Each executed command has a distinct output file | Advance a positive integer index once per executed command; use exclusive file creation to detect pre-existing-name collisions. |\n| One returned path per executed command | Add a path only after its output file is successfully written. |\n| Output files follow the required naming pattern and directory | Construct every filename from the index and join it to `output_dir_path`. |\n| Failed command includes a descriptive message and exit code | Check `returncode != 0`; include its exact integer value and captured output in that command’s file. |\n| Missing commands file raises `FileNotFoundError` | Check existence before reading; retain normal filesystem exceptions for other invalid input paths. |\n| Empty input or rows skipped by the chosen policy | Return an empty list if no commands remain; do not create command files for skipped rows. |\n| CSV columns, headers, blank rows, output streams, index convention, missing output directory | Keep the defaults above documented as implementation choices; these are explicitly unspecified by the contract and should not be asserted as contract requirements. |\n| Numeric/type boundaries | CSV values are strings; reject no valid command based on numeric content. Keep the index as a positive Python integer (no fixed-width overflow), and preserve the subprocess return code without coercing or truncating it. Validate path-like inputs at the filesystem boundary and allow standard type errors to surface. |",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import subprocess\nimport csv\nimport os\n\n\ndef task_func(commands_file_path, output_dir_path):\n    commands_file_path = os.fspath(commands_file_path)\n    output_dir_path = os.fsdecode(os.fspath(output_dir_path))\n\n    if not os.path.exists(commands_file_path):\n        raise FileNotFoundError(commands_file_path)\n\n    os.makedirs(output_dir_path, exist_ok=True)\n\n    commands = []\n    with open(commands_file_path, \"r\", encoding=\"utf-8\", newline=\"\") as csv_file:\n        for row in csv.reader(csv_file):\n            if not row or not row[0].strip():\n                continue\n            commands.append(row[0].strip())\n\n    output_paths = []\n    for index, command in enumerate(commands, start=1):\n        result = subprocess.run(\n            command,\n            shell=True,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.STDOUT,\n            text=True,\n            check=False,\n        )\n\n        output = result.stdout or \"\"\n        if result.returncode != 0:\n            output = (\n                f\"Command failed with exit code {result.returncode}: {command}\\n\"\n                + output\n            )\n\n        output_path = os.path.join(\n            output_dir_path, f\"command_{index}_output.txt\"\n        )\n        with open(output_path, \"x\", encoding=\"utf-8\") as output_file:\n            output_file.write(output)\n\n        output_paths.append(output_path)\n\n    return output_paths",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.541,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nExecute a list of shell commands read from a CSV file and save the outputs in separate files. Each command's output is written to a unique file in the specified output directory. If a command",
+      "response_text": "{\"action\":\"ask\",\"questions\":[\"What is the CSV format: which column contains each command, is there a header row, and should blank rows be skipped?\",\"Should each command be executed as a shell command or parsed into arguments, and should the output file capture stdout, stderr, or both?\",\"How should output files be indexed (starting at 0 or 1, and counting skipped/header rows or only commands), and should the function create the output directory if it does not exist?\"]}",
+      "usage": {
+        "prompt_tokens": 276,
+        "completion_tokens": 236,
+        "total_tokens": 512,
+        "reasoning_tokens": 129,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "What is the CSV format: which column contains each command, is there a header row, and should blank rows be skipped?",
+          "Should each command be executed as a shell command or parsed into arguments, and should the output file capture stdout, stderr, or both?",
+          "How should output files be indexed (starting at 0 or 1, and counting skipped/header rows or only commands), and should the function create the output directory if it does not exist?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 5.768,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"What is the CSV format: which column contains each command, is there a header row, and should blank rows be skipped?\", \"answer\": \"The specification does not define the CSV format. It only states that the shell commands are read from a CSV file. The column containing the commands, header row handling, and blank row handling are not specified.\"}, {\"question\": \"Should each command be executed as a shell command or parsed into arguments, and should the output file capture stdout, stderr, or both?\", \"answer\": \"The specification states that the commands are shell commands. It does not specify argument parsing or whether stdout, stderr, or both are captured. It only says the command's output is saved, and that if a command fails, the error message and exit code are written to the output file.\"}, {\"question\": \"How should output files be indexed (starting at 0 or 1, and counting skipped/header rows or only commands), and should the function create the output directory if it does not exist?\", \"answer\": \"Output files are named 'command_X_output.txt', where X is the command index. The specification does not state whether indexing starts at 0 or 1, whether skipped or header rows are counted, or whether the output directory is created if it does not exist.\"}]",
+      "usage": {
+        "prompt_tokens": 683,
+        "completion_tokens": 786,
+        "total_tokens": 1469,
+        "reasoning_tokens": 411,
+        "cost_usd": 0.000456687
+      },
+      "structured_output": [
+        {
+          "question": "What is the CSV format: which column contains each command, is there a header row, and should blank rows be skipped?",
+          "answer": "The specification does not define the CSV format. It only states that the shell commands are read from a CSV file. The column containing the commands, header row handling, and blank row handling are not specified."
+        },
+        {
+          "question": "Should each command be executed as a shell command or parsed into arguments, and should the output file capture stdout, stderr, or both?",
+          "answer": "The specification states that the commands are shell commands. It does not specify argument parsing or whether stdout, stderr, or both are captured. It only says the command's output is saved, and that if a command fails, the error message and exit code are written to the output file."
+        },
+        {
+          "question": "How should output files be indexed (starting at 0 or 1, and counting skipped/header rows or only commands), and should the function create the output directory if it does not exist?",
+          "answer": "Output files are named 'command_X_output.txt', where X is the command index. The specification does not state whether indexing starts at 0 or 1, whether skipped or header rows are counted, or whether the output directory is created if it does not exist."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.016,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nExecute a list of shell commands read from a CSV file and save the outputs in separate files. Each command's output is written to a unique file in the specified output directory. If a command fails, the error m",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Execute shell commands read from a CSV file, save each command's output to a unique file in the specified output directory, and return the output-file paths.\",\n  \"interface_contract\": \"Implement def task_func(commands_file_path, output_dir_path) using the supplied subprocess, csv, and os imports. Return a list of output-file path strings.\",\n  \"clarified_decisions\": [\n    \"The CSV command column, header handling, and blank-row handling are unspecified.\",\n    \"Commands are shell commands; argument parsing and whether stdout, stderr, or both are captured are unspecified.\",\n    \"Output index base and counting rules, and whether to create a missing output directory, are unspecified.\"\n  ],\n  \"responsibilities\": [\n    \"Read shell commands from the CSV file and execute them.\",\n    \"Write each command's output to a unique file named command_X_output.txt in the specified output directory.\",\n    \"For a failed command, include a descriptive error message and its exit code in that command's output file.\"\n  ],\n  \"preconditions\": [\n    \"commands_file_path identifies the CSV file to read.\",\n    \"The CSV contains shell commands, but their row and column layout is unspecified.\"\n  ],\n  \"postconditions\": [\n    \"Return a list of paths to the output files created, with one path per executed command.\",\n    \"Each output file is in the specified output directory and follows the command_X_output.txt naming pattern.\",\n    \"A failed command's output file contains a descriptive error message and the command's exit code.\"\n  ],\n  \"invariants\": [\n    \"Each executed command has a distinct output file.\",\n    \"The output index corresponds to a command index, but its base and counting rules are unspecified.\"\n  ],\n  \"edge_cases\": [\n    \"The commands file does not exist.\",\n    \"CSV rows, columns, headers, and blank-row treatment are unspecified.\",\n    \"Output capture details and behavior when the output directory does not exist are unspecified.\"\n  ],\n  \"error_handling\": [\n    \"Raise FileNotFoundError if commands_file_path does not exist.\"\n  ],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Missing input file\",\n      \"expected_behavior\": \"Raise FileNotFoundError when commands_file_path does not exist.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Command output files\",\n      \"expected_behavior\": \"Create a unique command_X_output.txt file in the specified output directory for each executed command and return their paths.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Failed command\",\n      \"expected_behavior\": \"Include a descriptive error message and the command's exit code in its output file.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Unspecified CSV and execution details\",\n      \"expected_behavior\": \"Do not treat the CSV layout, output capture streams, index convention, or missing-output-directory behavior as clarified by this contract.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 654,
+        "completion_tokens": 1115,
+        "total_tokens": 1769,
+        "reasoning_tokens": 473,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 15.908,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Execute shell commands read from a CSV file, save each command's output to a unique file in the specifi",
+      "response_text": "# PLAN.md\n\n## Implementation approach\n\nImplement `task_func(commands_file_path, output_dir_path)` using the supplied `csv`, `subprocess`, and `os` imports. Keep the input layout and execution conventions explicit: the contract does not define them, so the defaults below are implementation choices, not clarified requirements.\n\n1. **Validate and prepare paths**\n   - Check that `commands_file_path` exists before opening it; otherwise raise `FileNotFoundError` (AC1).\n   - Pass paths through `os.fspath` at the boundary; let invalid path types and other filesystem errors propagate.\n   - Create a missing output directory with `os.makedirs(output_dir_path, exist_ok=True)` as a proposed deterministic default. This behavior is not specified by the contract.\n\n2. **Read commands**\n   - Read with `csv.reader` and UTF-8 text handling.\n   - Proposed default: treat the first column of each row as the command, assume no header, and skip empty rows or rows whose first column is blank after stripping whitespace.\n   - Treat each remaining first-column value as one shell command. CSV layout, header handling, and blank-row behavior are unresolved contract details; confirm these defaults before treating them as required behavior.\n   - A missing first column is treated as a blank row under this policy. Allow CSV decoding or parsing errors to propagate rather than silently inventing commands.\n\n3. **Execute and capture**\n   - For each command, call `subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)`.\n   - This proposed policy captures stdout and stderr together and allows the function to write output for nonzero exits. Stream selection and shell-execution details remain unspecified by the contract.\n   - If the return code is nonzero, prepend a descriptive message containing the command and its exact exit code, then include captured output. Do not rely on `check=True`, which would raise before the output file is written.\n   - Let execution or text-encoding errors propagate unless later requirements define recovery behavior.\n\n4. **Write files and return paths**\n   - Number executed commands from **1**, incrementing only for commands that are actually executed. This is a proposed convention; the contract does not specify the index base or counting rules.\n   - Name each file `command_{index}_output.txt` under the output directory. Build the path with `os.path.join` and append its string form to the return list only after a successful write.\n   - Open files with exclusive creation (`'x'`) to avoid overwriting existing files. A collision raises `FileExistsError`; collision recovery is not specified by the contract.\n   - Write captured output (and any failure message) as UTF-8. Return one path string per successfully executed command, in execution order.\n\n## Requirement and boundary checks\n\n| Spec item | Implementation step / guard |\n|---|---|\n| Each executed command has a distinct output file | Advance a positive integer index once per executed command; use exclusive file creation to detect pre-existing-name collisions. |\n| One returned path per executed command | Add a path only after its output file is successfully written. |\n| Output files follow the required naming pattern and directory | Construct every filename from the index and join it to `output_dir_path`. |\n| Failed command includes a descriptive message and exit code | Check `returncode != 0`; include its exact integer value and captured output in that command’s file. |\n| Missing commands file raises `FileNotFoundError` | Check existence before reading; retain normal filesystem exceptions for other invalid input paths. |\n| Empty input or rows skipped by the chosen policy | Return an empty list if no commands remain; do not create command files for skipped rows. |\n| CSV columns, headers, blank rows, output streams, index convention, missing output directory | Keep the defaults above documented as implementation choices; these are explicitly unspecified by the contract and should not be asserted as contract requirements. |\n| Numeric/type boundaries | CSV values are strings; reject no valid command based on numeric content. Keep the index as a positive Python integer (no fixed-width overflow), and preserve the subprocess return code without coercing or truncating it. Validate path-like inputs at the filesystem boundary and allow standard type errors to surface. |",
+      "usage": {
+        "prompt_tokens": 692,
+        "completion_tokens": 1688,
+        "total_tokens": 2380,
+        "reasoning_tokens": 809,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.958,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport subprocess\nimport csv\nimport os\ndef task_func(commands_file_path, output_dir_path):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Pytho",
+      "response_text": "```python\nimport subprocess\nimport csv\nimport os\n\n\ndef task_func(commands_file_path, output_dir_path):\n    commands_file_path = os.fspath(commands_file_path)\n    output_dir_path = os.fsdecode(os.fspath(output_dir_path))\n\n    if not os.path.exists(commands_file_path):\n        raise FileNotFoundError(commands_file_path)\n\n    os.makedirs(output_dir_path, exist_ok=True)\n\n    commands = []\n    with open(commands_file_path, \"r\", encoding=\"utf-8\", newline=\"\") as csv_file:\n        for row in csv.reader(csv_file):\n            if not row or not row[0].strip():\n                continue\n            commands.append(row[0].strip())\n\n    output_paths = []\n    for index, command in enumerate(commands, start=1):\n        result = subprocess.run(\n            command,\n            shell=True,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.STDOUT,\n            text=True,\n            check=False,\n        )\n\n        output = result.stdout or \"\"\n        if result.returncode != 0:\n            output = (\n                f\"Command failed with exit code {result.returncode}: {command}\\n\"\n                + output\n            )\n\n        output_path = os.path.join(\n            output_dir_path, f\"command_{index}_output.txt\"\n        )\n        with open(output_path, \"x\", encoding=\"utf-8\") as output_file:\n            output_file.write(output)\n\n        output_paths.append(output_path)\n\n    return output_paths\n```",
+      "usage": {
+        "prompt_tokens": 2056,
+        "completion_tokens": 712,
+        "total_tokens": 2768,
+        "reasoning_tokens": 406,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.05,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport csv\nimport os\nimport re\nimport tempfile\n\n# Missing input files must raise FileNotFoundError.\nwith tempfile.TemporaryDirectory() as tmp:\n    missing = os.path.join(tmp, \"missing.csv\")\n    try:\n        task_func(missing, os.path.join(tmp, \"out\"))\n    except FileNotFoundError:\n        pass\n    else:\n        raise AssertionError(\"Expected FileNotFoundError for a missing commands file\")\n\n# Each command should produce a distinct, correctly named file in the output directory.\nwith tempfile.TemporaryDirectory() as tmp:\n    commands_file = os.path.join(tmp, \"commands.csv\")\n    output_dir = os.path.join(tmp, \"output\")\n    os.mkdir(output_dir)\n    with open(commands_file, \"w\", newline=\"\") as f:\n        writer = csv.writer(f)\n        writer.writerow([\"echo ACCEPTANCE_ONE\"])\n        writer.writerow([\"echo ACCEPTANCE_TWO\"])\n\n    paths = task_func(commands_file, output_dir)\n    assert isinstance(paths, list) and len(paths) == 2\n    assert all(isinstance(path, str) for path in paths)\n    assert len(set(paths)) == 2\n    for path in paths:\n        assert os.path.isfile(path)\n        assert os.path.realpath(os.path.dirname(path)) == os.path.realpath(output_dir)\n        assert re.fullmatch(r\"command_\\d+_output\\.txt\", os.path.basename(path))\n\n# A failed command's output file must describe the failure and include its exit code.\nwith tempfile.TemporaryDirectory() as tmp:\n    commands_file = os.path.join(tmp, \"failed.csv\")\n    output_dir = os.path.join(tmp, \"output\")\n    os.mkdir(output_dir)\n    with open(commands_file, \"w\", newline=\"\") as f:\n        csv.writer(f).writerow([\"exit 23\"])\n\n    paths = task_func(commands_file, output_dir)\n    assert isinstance(paths, list) and len(paths) == 1\n    with open(paths[0], errors=\"replace\") as f:\n        output = f.read().lower()\n    assert \"23\" in output\n    assert any(word in output for word in (\"error\", \"fail\", \"exit\")), output\n```",
+      "usage": {
+        "prompt_tokens": 747,
+        "completion_tokens": 1285,
+        "total_tokens": 2032,
+        "reasoning_tokens": 826,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 4425,
+    "completion_tokens": 5036,
+    "total_tokens": 9461,
+    "reasoning_tokens": 2643,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 683,
+    "completion_tokens": 786,
+    "total_tokens": 1469,
+    "reasoning_tokens": 411,
+    "cost_usd": 0.00045669
+  },
+  "total_usage": {
+    "prompt_tokens": 5108,
+    "completion_tokens": 5822,
+    "total_tokens": 10930,
+    "reasoning_tokens": 3054,
+    "cost_usd": 0.00045669
+  },
+  "wall_clock_sec": 54.573,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 5,
+    "total_tests": 6,
+    "pass_rate": 0.8333,
+    "failure_category": "AssertionMismatch",
+    "failed_test_details": [
+      "FAIL tests_official.TestCases.test_command_failure_with_specific_exit_code: AssertionError: 'Error executing command' not found in 'Command failed with exit code 1: exit 1\\n'"
+    ],
+    "wall_clock_sec": 0.171,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_command_failure_with_specific_exit_code",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_empty_csv_file",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_file_not_found",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_invalid_command",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_mixed_commands",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_successful_command_execution",
+        "passed": true
+      }
+    ]
+  }
+}

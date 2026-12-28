@@ -1,0 +1,468 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_41_abc391_g",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_41 (abc391_g)",
+  "ambiguity_type": "Terminology,Output Format,Units",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "The answers can be as large as 26^100, but the statement never says whether to print exact integers or reduce modulo some value (such as 998244353). Should each ans_i be printed as its exact integer value, and if not, what modulus should be applied?",
+      "answer": "Yes. There are exactly 26^M possible lowercase English strings of length M, and all answers must be computed modulo 998244353.",
+      "matched_key_idx": 0,
+      "hit": 1
+    },
+    {
+      "turn": 2,
+      "question": "The output section only says \"Print the answers.\" Should ans_0, ans_1, ..., ans_N be printed on a single line separated by spaces, or one per line?",
+      "answer": "They should be printed on a single line, space-separated, in the order ans₀ ans₁ … ans_N.",
+      "matched_key_idx": 2,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 2,
+    "key_questions_hit": 2,
+    "hit_sequence": [
+      1,
+      1
+    ],
+    "tkqr": 0.765361,
+    "ora": 0.735228
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Read a lowercase string S of length N and an integer M from stdin. For each k=0..N, count the lowercase strings of length M whose longest common subsequence with S has length exactly k, reduced modulo 998244353. Print all N+1 answers on one line, space-separated.",
+    "interface_contract": "Program solution.py reads stdin in the format 'N M' on the first line and S on the second line. It writes to stdout a single line containing ans_0 ans_1 ... ans_N separated by single spaces, followed by a newline. Each ans_i is an integer in [0, 998244353).",
+    "clarified_decisions": [
+      "Each ans_i is the exact count taken modulo 998244353, not an exact big integer.",
+      "All N+1 answers are printed on a single line, space-separated, in the order ans_0 through ans_N."
+    ],
+    "responsibilities": [
+      "Count, for each k in 0..N, the length-M strings T over 26 letters with LCS(T,S)=k.",
+      "Compute all counts modulo 998244353.",
+      "Print the N+1 results on one space-separated line in index order."
+    ],
+    "preconditions": [
+      "1 <= N <= 10 and 1 <= M <= 100 are integers.",
+      "S consists of exactly N lowercase English letters.",
+      "Input follows the format 'N M' newline 'S'."
+    ],
+    "postconditions": [
+      "Exactly N+1 integers are printed on one line, separated by single spaces.",
+      "Each printed value satisfies 0 <= ans_i < 998244353.",
+      "The sum of all ans_i is congruent to 26^M modulo 998244353."
+    ],
+    "invariants": [
+      "Every length-M string is counted in exactly one bucket k, where k is its LCS length with S.",
+      "The LCS length of any length-M string with S is at most min(M, N).",
+      "The modulus 998244353 is applied consistently to all intermediate and final values."
+    ],
+    "edge_cases": [
+      "M < N: buckets k > M must output 0.",
+      "N = 1 or M = 1: small cases must still produce correct counts.",
+      "k = 0 counts strings sharing no letter with S in order, which includes all strings avoiding every letter of S.",
+      "Large M (up to 100): values must be computed modulo 998244353 without overflow concerns."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Single letter S with M=1.",
+        "expected_behavior": "Input '1 1' then 'a' outputs '25 1'."
+      },
+      {
+        "id": "AC2",
+        "description": "Two distinct letters with M=1, where k=2 is impossible.",
+        "expected_behavior": "Input '2 1' then 'ab' outputs '24 2 0'."
+      },
+      {
+        "id": "AC3",
+        "description": "Maximum-size input produces valid modular results.",
+        "expected_behavior": "For input '10 100' with any valid S, every printed value is in [0, 998244353) and their sum is congruent to 26^100 mod 998244353."
+      },
+      {
+        "id": "AC4",
+        "description": "Output format is a single space-separated line.",
+        "expected_behavior": "For any valid input, stdout contains exactly one line with N+1 integers separated by single spaces and no extra text."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## 0. Scope\n\nImplement `solution.py`, which reads `N M` and `S` from stdin and prints `N+1` counts modulo 998244353 on one line. The plan maps every invariant, edge case, and error condition in SPEC.json to a concrete step, guard, or test.\n\n## 1. Algorithm\n\n**Key observation.** Let `f[j] = LCS(T, S[:j])` for a prefix `T` of the target string. Then:\n- `f[0] = 0`.\n- `f` is nondecreasing in `j`.\n- Each step `j -> j+1` increases `f` by 0 or 1.\n\nSo the row `f` is fully determined by its N increment bits, and the number of distinct reachable rows is at most `2^N ≤ 1024`.\n\n**DP over the target string.**\n- State: the row `f` as a tuple of length `N+1`. Use a dict keyed by tuple.\n- Initial: `{(0,)*(N+1): 1}`.\n- Transition on letter `c` (26 choices): compute `g` from `f` with the standard LCS recurrence:\n  - `g[0] = 0`\n  - for `j = 1..N`:\n    - if `S[j-1] == c`: `g[j] = f[j-1] + 1`\n    - else: `g[j] = max(f[j], g[j-1])`\n- After M steps, the LCS of a length-M string with S is `f[N]`.\n- `ans_k = (sum of dp[state] where state[N] == k) mod P`, with `P = 998244353`.\n\n**Transition cache.** Memoize `trans[(state, c)] -> next_state`. There are at most `1024 × 26` distinct entries, each costing O(N).\n\n**Cost.** About `M × 1024 × 26 ≈ 2.7M` dict updates in the worst case, which is well within limits.\n\n## 2. Implementation steps\n\n1. **Read input.** `data = sys.stdin.read().split()`. Take `N = int(data[0])`, `M = int(data[1])`, `S = data[2]`. Tokenizing on whitespace tolerates trailing spaces and CRLF.\n2. **Validate preconditions** (see §4).\n3. **Precompute** the letter list `'abcdefghijklmnopqrstuvwxyz'`.\n4. **DP loop.** Run M iterations. For each `(state, cnt)` in `dp` and each letter `c`, look up or compute `nxt`, then do `ndp[nxt] = (ndp[nxt] + cnt) % P`.\n5. **Bucket.** Create `ans = [0]*(N+1)`. For each state, `ans[state[N]] = (ans[state[N]] + cnt) % P`.\n6. **Emit.** `print(' '.join(map(str, ans)))`. Write only this line to stdout.\n\n## 3. Invariant mapping\n\n| SPEC invariant | Implementation mechanism | Verification |\n|---|---|---|\n| Every length-M string is counted in exactly one bucket | Each string follows exactly one deterministic DP path to a unique final state. Counts are additive over states, and each state maps to one bucket via `state[N]`. | Sum of raw bucket counts before mod equals `26^M` (test with small M using exact big ints). |\n| LCS ≤ min(M, N) | Structural: `f[N] ≤ N` by row length, and `f[N] ≤ M` because each step adds at most 1. | Assert `state[N] <= min(M, N)` in debug mode for all states. Buckets above min(M,N) must be 0. |\n| Modulus applied consistently | Every addition into `ndp` and `ans` is followed by `% P`. Values stay in `[0, P)` at all times. | Assert `0 <= v < P` for every stored count in debug mode. |\n\n## 4. Preconditions and error handling\n\nSPEC gives an empty `error_handling` list. The plan treats inputs violating preconditions as out of contract, and handles them conservatively. **Open item OI-1:** confirm this behavior.\n\n| Condition | Guard | Behavior |\n|---|---|---|\n| Missing tokens, or N/M not integers | Check `len(data) >= 3` and parse with `try/except ValueError` | Print message to stderr, exit code 1, nothing on stdout |\n| `N` or `M` outside `[1,10]` / `[1,100]` | Range check | Same as above |\n| `len(S) != N` | Length check | Same as above |\n| `S` contains non-lowercase characters | `S.isalpha() and S.islower()` | Same as above |\n\nStdout stays clean on error so AC4 holds for all valid inputs.\n\n## 5. Edge-case mapping\n\n| SPEC edge case | How the plan handles it |\n|---|---|\n| M < N: buckets k > M output 0 | No state can have `f[N] > M`, so those buckets are never written. The array is still length N+1, filled with 0. |\n| N = 1 or M = 1 | Handled by the general DP with no special casing. Hand-checked: `1 1 / a` → `25 1`; `2 1 / ab` → `24 2 0`. |\n| k = 0 bucket | Rows that never increase correspond exactly to target strings sharing no subsequence letter with S. These come out of the DP directly. |\n| Large M = 100 | Python ints are arbitrary precision, and every stored value is reduced mod P each step, so no overflow is possible. Bounded work: `100 × 1024 × 26`. |\n\n## 6. Numerical and type boundary guards\n\n- Store all counts reduced to `[0, P)`. Never store unreduced sums.\n- Keep `P` as a single module-level constant `998244353`.\n- Use `int` for all DP keys and values. Row entries are small ints in `[0, N]`, so tuples are cheap to hash.\n- Output uses `str(int)` on reduced values only. No floats are used anywhere.\n- The final bucket array is length `N+1` exactly. Index `k` maps to `ans_k`.\n\n## 7. Test plan\n\n| Test | Purpose | Expected |\n|---|---|---|\n| AC1: `1 1` / `a` | Single letter, M=1 | `25 1` |\n| AC2: `2 1` / `ab` | Impossible k=2 with M=1 | `24 2 0` |\n| AC4: format check on AC1/AC2 | Single line, single spaces, trailing newline, no extra text | Pass |\n| AC3: `10 100` with several S (e.g. `aaaaaaaaaa`, `abcdefghij`, `zyxwvutsrq`) | Range and modular sum | Each value in `[0,P)`; `sum % P == pow(26,100,P)` |\n| Brute-force cross-check: N ≤ 3, M ≤ 4 | Full correctness against enumeration of all `26^M` strings with exact LCS | Exact match mod P |\n| M < N case, e.g. `5 2` | Buckets above M are zero | `ans_k = 0` for `k > 2` |\n| Invalid input cases from §4 | Guard behavior | stderr message, exit 1, empty stdout |\n\n## 8. Open items\n\n- **OI-1:** Confirm that invalid input should exit 1 with a stderr message, since SPEC lists no error handling.\n- **OI-2:** Confirm that input is guaranteed to be a single line for S (no spaces inside S). The tokenizer assumes this.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "All acceptance tests passed."
+    }
+  ],
+  "final_code": "import sys\n\n\ndef main():\n    P = 998244353\n    data = sys.stdin.read().split()\n\n    try:\n        if len(data) < 3:\n            raise ValueError(\"missing tokens\")\n        N = int(data[0])\n        M = int(data[1])\n        S = data[2]\n    except ValueError as e:\n        print(f\"invalid input: {e}\", file=sys.stderr)\n        sys.exit(1)\n\n    if not (1 <= N <= 10) or not (1 <= M <= 100):\n        print(\"invalid input: N or M out of range\", file=sys.stderr)\n        sys.exit(1)\n    if len(S) != N or not (S.isalpha() and S.islower()):\n        print(\"invalid input: bad S\", file=sys.stderr)\n        sys.exit(1)\n\n    letters = 'abcdefghijklmnopqrstuvwxyz'\n    init = (0,) * (N + 1)\n    dp = {init: 1}\n    cache = {}\n\n    for _ in range(M):\n        ndp = {}\n        for state, cnt in dp.items():\n            for c in letters:\n                key = (state, c)\n                nxt = cache.get(key)\n                if nxt is None:\n                    f = state\n                    g = [0] * (N + 1)\n                    for j in range(1, N + 1):\n                        if S[j - 1] == c:\n                            g[j] = f[j - 1] + 1\n                        else:\n                            g[j] = max(f[j], g[j - 1])\n                    nxt = tuple(g)\n                    cache[key] = nxt\n                ndp[nxt] = (ndp.get(nxt, 0) + cnt) % P\n        dp = ndp\n\n    ans = [0] * (N + 1)\n    for state, cnt in dp.items():\n        k = state[N]\n        ans[k] = (ans[k] + cnt) % P\n\n    print(' '.join(map(str, ans)))\n\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 3.256,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "```json\n{\"action\": \"ask\", \"question\": \"The answers can be as large as 26^100, but the statement never says whether to print exact integers or reduce modulo some value (such as 998244353). Should each ans_i be printed as its exact integer value, and if not, what modulus should be applied?\"}\n```",
+      "usage": {
+        "prompt_tokens": 475,
+        "completion_tokens": 365,
+        "total_tokens": 840,
+        "reasoning_tokens": 269,
+        "cost_usd": 0.0002277
+      },
+      "structured_output": {
+        "question": "The answers can be as large as 26^100, but the statement never says whether to print exact integers or reduce modulo some value (such as 998244353). Should each ans_i be printed as its exact integer value, and if not, what modulus should be applied?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 4.791,
+      "prompt_excerpt": "The answers can be as large as 26^100, but the statement never says whether to print exact integers or reduce modulo some value (such as 998244353). Should each ans_i be printed as its exact integer value, and if not, what modulus should be applied?",
+      "response_text": "Yes. There are exactly 26^M possible lowercase English strings of length M, and all answers must be computed modulo 998244353.",
+      "usage": {
+        "prompt_tokens": 656,
+        "completion_tokens": 297,
+        "total_tokens": 953,
+        "reasoning_tokens": 289,
+        "cost_usd": 0.00021196
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 0
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 2.784,
+      "prompt_excerpt": "Turn 2 question",
+      "response_text": "```json\n{\"action\": \"ask\", \"question\": \"The output section only says \\\"Print the answers.\\\" Should ans_0, ans_1, ..., ans_N be printed on a single line separated by spaces, or one per line?\"}\n```",
+      "usage": {
+        "prompt_tokens": 646,
+        "completion_tokens": 289,
+        "total_tokens": 935,
+        "reasoning_tokens": 215,
+        "cost_usd": 0.000270567
+      },
+      "structured_output": {
+        "question": "The output section only says \"Print the answers.\" Should ans_0, ans_1, ..., ans_N be printed on a single line separated by spaces, or one per line?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 2,
+      "wall_clock_sec": 7.329,
+      "prompt_excerpt": "The output section only says \"Print the answers.\" Should ans_0, ans_1, ..., ans_N be printed on a single line separated by spaces, or one per line?",
+      "response_text": "They should be printed on a single line, space-separated, in the order ans₀ ans₁ … ans_N.",
+      "usage": {
+        "prompt_tokens": 1192,
+        "completion_tokens": 14,
+        "total_tokens": 1206,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.00012494
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 3,
+      "wall_clock_sec": 4.022,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "```json\n{\"action\": \"ready\", \"reason\": \"The task is fully specified: count length-M lowercase strings T with LCS(S,T) exactly k for each k=0..N, with answers taken modulo 998244353 and printed space-separated on one line. The standard LCS definition, the input format (N M, then S), and the constraints (N≤10, M≤100) leave no ambiguity, and zero counts for impossible k values follow directly from the definition.\"}\n```",
+      "usage": {
+        "prompt_tokens": 787,
+        "completion_tokens": 354,
+        "total_tokens": 1141,
+        "reasoning_tokens": 205,
+        "cost_usd": 0.0002098998
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.974,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nYou are given a lowercase English string S of length N and an integer M. For each k=0,1,\\ldots,N, solve the following problem:\n- There are 26^M lowercase English strings of length M. Among these, find the numbe",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Read a lowercase string S of length N and an integer M from stdin. For each k=0..N, count the lowercase strings of length M whose longest common subsequence with S has length exactly k, reduced modulo 998244353. Print all N+1 answers on one line, space-separated.\",\"interface_contract\":\"Program solution.py reads stdin in the format 'N M' on the first line and S on the second line. It writes to stdout a single line containing ans_0 ans_1 ... ans_N separated by single spaces, followed by a newline. Each ans_i is an integer in [0, 998244353).\",\"clarified_decisions\":[\"Each ans_i is the exact count taken modulo 998244353, not an exact big integer.\",\"All N+1 answers are printed on a single line, space-separated, in the order ans_0 through ans_N.\"],\"responsibilities\":[\"Count, for each k in 0..N, the length-M strings T over 26 letters with LCS(T,S)=k.\",\"Compute all counts modulo 998244353.\",\"Print the N+1 results on one space-separated line in index order.\"],\"preconditions\":[\"1 <= N <= 10 and 1 <= M <= 100 are integers.\",\"S consists of exactly N lowercase English letters.\",\"Input follows the format 'N M' newline 'S'.\"],\"postconditions\":[\"Exactly N+1 integers are printed on one line, separated by single spaces.\",\"Each printed value satisfies 0 <= ans_i < 998244353.\",\"The sum of all ans_i is congruent to 26^M modulo 998244353.\"],\"invariants\":[\"Every length-M string is counted in exactly one bucket k, where k is its LCS length with S.\",\"The LCS length of any length-M string with S is at most min(M, N).\",\"The modulus 998244353 is applied consistently to all intermediate and final values.\"],\"edge_cases\":[\"M < N: buckets k > M must output 0.\",\"N = 1 or M = 1: small cases must still produce correct counts.\",\"k = 0 counts strings sharing no letter with S in order, which includes all strings avoiding every letter of S.\",\"Large M (up to 100): values must be computed modulo 998244353 without overflow concerns.\"],\"error_handling\":[],\"acceptance_criteria\":[{\"id\":\"AC1\",\"description\":\"Single letter S with M=1.\",\"expected_behavior\":\"Input '1 1' then 'a' outputs '25 1'.\"},{\"id\":\"AC2\",\"description\":\"Two distinct letters with M=1, where k=2 is impossible.\",\"expected_behavior\":\"Input '2 1' then 'ab' outputs '24 2 0'.\"},{\"id\":\"AC3\",\"description\":\"Maximum-size input produces valid modular results.\",\"expected_behavior\":\"For input '10 100' with any valid S, every printed value is in [0, 998244353) and their sum is congruent to 26^100 mod 998244353.\"},{\"id\":\"AC4\",\"description\":\"Output format is a single space-separated line.\",\"expected_behavior\":\"For any valid input, stdout contains exactly one line with N+1 integers separated by single spaces and no extra text.\"}]}",
+      "usage": {
+        "prompt_tokens": 784,
+        "completion_tokens": 1678,
+        "total_tokens": 2462,
+        "reasoning_tokens": 662,
+        "cost_usd": 0.000908226
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 22.128,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read a lowercase string S of length N and an integer M from stdin. For each k=0..N, count the lowercase",
+      "response_text": "# PLAN.md\n\n## 0. Scope\n\nImplement `solution.py`, which reads `N M` and `S` from stdin and prints `N+1` counts modulo 998244353 on one line. The plan maps every invariant, edge case, and error condition in SPEC.json to a concrete step, guard, or test.\n\n## 1. Algorithm\n\n**Key observation.** Let `f[j] = LCS(T, S[:j])` for a prefix `T` of the target string. Then:\n- `f[0] = 0`.\n- `f` is nondecreasing in `j`.\n- Each step `j -> j+1` increases `f` by 0 or 1.\n\nSo the row `f` is fully determined by its N increment bits, and the number of distinct reachable rows is at most `2^N ≤ 1024`.\n\n**DP over the target string.**\n- State: the row `f` as a tuple of length `N+1`. Use a dict keyed by tuple.\n- Initial: `{(0,)*(N+1): 1}`.\n- Transition on letter `c` (26 choices): compute `g` from `f` with the standard LCS recurrence:\n  - `g[0] = 0`\n  - for `j = 1..N`:\n    - if `S[j-1] == c`: `g[j] = f[j-1] + 1`\n    - else: `g[j] = max(f[j], g[j-1])`\n- After M steps, the LCS of a length-M string with S is `f[N]`.\n- `ans_k = (sum of dp[state] where state[N] == k) mod P`, with `P = 998244353`.\n\n**Transition cache.** Memoize `trans[(state, c)] -> next_state`. There are at most `1024 × 26` distinct entries, each costing O(N).\n\n**Cost.** About `M × 1024 × 26 ≈ 2.7M` dict updates in the worst case, which is well within limits.\n\n## 2. Implementation steps\n\n1. **Read input.** `data = sys.stdin.read().split()`. Take `N = int(data[0])`, `M = int(data[1])`, `S = data[2]`. Tokenizing on whitespace tolerates trailing spaces and CRLF.\n2. **Validate preconditions** (see §4).\n3. **Precompute** the letter list `'abcdefghijklmnopqrstuvwxyz'`.\n4. **DP loop.** Run M iterations. For each `(state, cnt)` in `dp` and each letter `c`, look up or compute `nxt`, then do `ndp[nxt] = (ndp[nxt] + cnt) % P`.\n5. **Bucket.** Create `ans = [0]*(N+1)`. For each state, `ans[state[N]] = (ans[state[N]] + cnt) % P`.\n6. **Emit.** `print(' '.join(map(str, ans)))`. Write only this line to stdout.\n\n## 3. Invariant mapping\n\n| SPEC invariant | Implementation mechanism | Verification |\n|---|---|---|\n| Every length-M string is counted in exactly one bucket | Each string follows exactly one deterministic DP path to a unique final state. Counts are additive over states, and each state maps to one bucket via `state[N]`. | Sum of raw bucket counts before mod equals `26^M` (test with small M using exact big ints). |\n| LCS ≤ min(M, N) | Structural: `f[N] ≤ N` by row length, and `f[N] ≤ M` because each step adds at most 1. | Assert `state[N] <= min(M, N)` in debug mode for all states. Buckets above min(M,N) must be 0. |\n| Modulus applied consistently | Every addition into `ndp` and `ans` is followed by `% P`. Values stay in `[0, P)` at all times. | Assert `0 <= v < P` for every stored count in debug mode. |\n\n## 4. Preconditions and error handling\n\nSPEC gives an empty `error_handling` list. The plan treats inputs violating preconditions as out of contract, and handles them conservatively. **Open item OI-1:** confirm this behavior.\n\n| Condition | Guard | Behavior |\n|---|---|---|\n| Missing tokens, or N/M not integers | Check `len(data) >= 3` and parse with `try/except ValueError` | Print message to stderr, exit code 1, nothing on stdout |\n| `N` or `M` outside `[1,10]` / `[1,100]` | Range check | Same as above |\n| `len(S) != N` | Length check | Same as above |\n| `S` contains non-lowercase characters | `S.isalpha() and S.islower()` | Same as above |\n\nStdout stays clean on error so AC4 holds for all valid inputs.\n\n## 5. Edge-case mapping\n\n| SPEC edge case | How the plan handles it |\n|---|---|\n| M < N: buckets k > M output 0 | No state can have `f[N] > M`, so those buckets are never written. The array is still length N+1, filled with 0. |\n| N = 1 or M = 1 | Handled by the general DP with no special casing. Hand-checked: `1 1 / a` → `25 1`; `2 1 / ab` → `24 2 0`. |\n| k = 0 bucket | Rows that never increase correspond exactly to target strings sharing no subsequence letter with S. These come out of the DP directly. |\n| Large M = 100 | Python ints are arbitrary precision, and every stored value is reduced mod P each step, so no overflow is possible. Bounded work: `100 × 1024 × 26`. |\n\n## 6. Numerical and type boundary guards\n\n- Store all counts reduced to `[0, P)`. Never store unreduced sums.\n- Keep `P` as a single module-level constant `998244353`.\n- Use `int` for all DP keys and values. Row entries are small ints in `[0, N]`, so tuples are cheap to hash.\n- Output uses `str(int)` on reduced values only. No floats are used anywhere.\n- The final bucket array is length `N+1` exactly. Index `k` maps to `ans_k`.\n\n## 7. Test plan\n\n| Test | Purpose | Expected |\n|---|---|---|\n| AC1: `1 1` / `a` | Single letter, M=1 | `25 1` |\n| AC2: `2 1` / `ab` | Impossible k=2 with M=1 | `24 2 0` |\n| AC4: format check on AC1/AC2 | Single line, single spaces, trailing newline, no extra text | Pass |\n| AC3: `10 100` with several S (e.g. `aaaaaaaaaa`, `abcdefghij`, `zyxwvutsrq`) | Range and modular sum | Each value in `[0,P)`; `sum % P == pow(26,100,P)` |\n| Brute-force cross-check: N ≤ 3, M ≤ 4 | Full correctness against enumeration of all `26^M` strings with exact LCS | Exact match mod P |\n| M < N case, e.g. `5 2` | Buckets above M are zero | `ans_k = 0` for `k > 2` |\n| Invalid input cases from §4 | Guard behavior | stderr message, exit 1, empty stdout |\n\n## 8. Open items\n\n- **OI-1:** Confirm that invalid input should exit 1 with a stderr message, since SPEC lists no error handling.\n- **OI-2:** Confirm that input is guaranteed to be a single line for S (no spaces inside S). The tokenizer assumes this.",
+      "usage": {
+        "prompt_tokens": 1272,
+        "completion_tokens": 4297,
+        "total_tokens": 5569,
+        "reasoning_tokens": 1810,
+        "cost_usd": 0.002252943
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.389,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nYou are given a lowercase English string S of length N and an integer M. For each k=0,1,\\ldots,N, solve the following ",
+      "response_text": "```python\nimport sys\n\n\ndef main():\n    P = 998244353\n    data = sys.stdin.read().split()\n\n    try:\n        if len(data) < 3:\n            raise ValueError(\"missing tokens\")\n        N = int(data[0])\n        M = int(data[1])\n        S = data[2]\n    except ValueError as e:\n        print(f\"invalid input: {e}\", file=sys.stderr)\n        sys.exit(1)\n\n    if not (1 <= N <= 10) or not (1 <= M <= 100):\n        print(\"invalid input: N or M out of range\", file=sys.stderr)\n        sys.exit(1)\n    if len(S) != N or not (S.isalpha() and S.islower()):\n        print(\"invalid input: bad S\", file=sys.stderr)\n        sys.exit(1)\n\n    letters = 'abcdefghijklmnopqrstuvwxyz'\n    init = (0,) * (N + 1)\n    dp = {init: 1}\n    cache = {}\n\n    for _ in range(M):\n        ndp = {}\n        for state, cnt in dp.items():\n            for c in letters:\n                key = (state, c)\n                nxt = cache.get(key)\n                if nxt is None:\n                    f = state\n                    g = [0] * (N + 1)\n                    for j in range(1, N + 1):\n                        if S[j - 1] == c:\n                            g[j] = f[j - 1] + 1\n                        else:\n                            g[j] = max(f[j], g[j - 1])\n                    nxt = tuple(g)\n                    cache[key] = nxt\n                ndp[nxt] = (ndp.get(nxt, 0) + cnt) % P\n        dp = ndp\n\n    ans = [0] * (N + 1)\n    for state, cnt in dp.items():\n        k = state[N]\n        ans[k] = (ans[k] + cnt) % P\n\n    print(' '.join(map(str, ans)))\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 4211,
+        "completion_tokens": 1440,
+        "total_tokens": 5651,
+        "reasoning_tokens": 799,
+        "cost_usd": 0.001129689
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.664,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport sys\nimport subprocess\nimport itertools\n\nMOD = 998244353\n\n\ndef run(inp):\n    r = subprocess.run(\n        [sys.executable, 'solution.py'],\n        input=inp,\n        text=True,\n        capture_output=True,\n    )\n    assert r.returncode == 0, f\"non-zero exit {r.returncode}: {r.stderr}\"\n    return r.stdout\n\n\ndef parse_values(out, n):\n    assert out.endswith('\\n'), \"output must end with newline\"\n    lines = out.split('\\n')\n    assert lines[1] == '' and len(lines) == 2, \"expected exactly one line of output\"\n    tokens = lines[0].split(' ')\n    assert len(tokens) == n + 1, f\"expected {n + 1} integers, got {len(tokens)}\"\n    for t in tokens:\n        assert t.isdigit(), f\"non-integer token {t!r}\"\n    vals = [int(t) for t in tokens]\n    for v in vals:\n        assert 0 <= v < MOD, f\"value out of range: {v}\"\n    return vals\n\n\ndef lcs(a, b):\n    dp = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]\n    for i in range(1, len(a) + 1):\n        for j in range(1, len(b) + 1):\n            if a[i - 1] == b[j - 1]:\n                dp[i][j] = dp[i - 1][j - 1] + 1\n            else:\n                dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])\n    return dp[len(a)][len(b)]\n\n\ndef brute(n, m, s):\n    letters = 'abcdefghijklmnopqrstuvwxyz'\n    cnt = [0] * (n + 1)\n    for t in itertools.product(letters, repeat=m):\n        cnt[lcs(''.join(t), s)] += 1\n    return [c % MOD for c in cnt]\n\n\ndef main():\n    # AC1: single letter, M=1\n    out = run('1 1\\na\\n')\n    vals = parse_values(out, 1)\n    assert vals == [25, 1], f\"AC1 failed: {vals}\"\n\n    # AC2: two distinct letters, M=1; k=2 impossible\n    out = run('2 1\\nab\\n')\n    vals = parse_values(out, 2)\n    assert vals == [24, 2, 0], f\"AC2 failed: {vals}\"\n\n    # Edge: M < N, buckets k > M must be zero\n    out = run('3 1\\nabc\\n')\n    vals = parse_values(out, 3)\n    assert vals[2] == 0 and vals[3] == 0, f\"M<N edge failed: {vals}\"\n    assert sum(vals) % MOD == pow(26, 1, MOD), \"M<N sum check failed\"\n\n    # Small brute-force cross-checks (N, M small)\n    for n, m, s in [(1, 2, 'z'), (2, 2, 'aa'), (2, 2, 'ab'), (3, 2, 'abc'), (2, 3, 'ba')]:\n        out = run(f'{n} {m}\\n{s}\\n')\n        vals = parse_values(out, n)\n        assert vals == brute(n, m, s), f\"brute mismatch for {n} {m} {s}: {vals}\"\n\n    # AC3: maximum-size input, valid modular results and sum = 26^100 mod p\n    s = 'abcdefghij'\n    out = run(f'10 100\\n{s}\\n')\n    vals = parse_values(out, 10)\n    assert sum(vals) % MOD == pow(26, 100, MOD), \"AC3 sum congruence failed\"\n\n    # AC4: single line, N+1 space-separated integers, no extra text\n    for inp, n in [('1 1\\na\\n', 1), ('4 5\\nabcd\\n', 4), ('10 100\\nqwertyuiop\\n', 10)]:\n        out = run(inp)\n        parse_values(out, n)\n        assert out.count('\\n') == 1, \"AC4: extra lines in output\"\n        assert out.strip() == out.rstrip('\\n'), \"AC4: stray whitespace\"\n\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == '__main__':\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1362,
+        "completion_tokens": 2014,
+        "total_tokens": 3376,
+        "reasoning_tokens": 604,
+        "cost_usd": 0.001131768
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 9537,
+    "completion_tokens": 10437,
+    "total_tokens": 19974,
+    "reasoning_tokens": 4564,
+    "cost_usd": 0.0061308
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1848,
+    "completion_tokens": 311,
+    "total_tokens": 2159,
+    "reasoning_tokens": 289,
+    "cost_usd": 0.0003369
+  },
+  "total_usage": {
+    "prompt_tokens": 11385,
+    "completion_tokens": 10748,
+    "total_tokens": 22133,
+    "reasoning_tokens": 4853,
+    "cost_usd": 0.0064677
+  },
+  "wall_clock_sec": 70.424,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 1.315,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

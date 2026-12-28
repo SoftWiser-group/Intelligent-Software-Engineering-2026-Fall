@@ -1,0 +1,284 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_14",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/14",
+  "ambiguity_type": "lexical",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "Should the ZIP file be written into the `archieve_dir` parameter directory (e.g., `<archieve_dir>/<basename>.zip`), and should `archieve_dir` be created if it does not already exist?",
+      "answer": "Yes, the ZIP file is stored in the archive directory (`archieve_dir`) and is named after the project directory's basename. The specification does not state whether `archieve_dir` should be created if it does not exist."
+    },
+    {
+      "question": "The return contract says \"True if the ZIP archive is successfully created, otherwise an exception is handled\" — when an exception (FileNotFoundError or ZIP creation failure) is caught, should the function return False, return None, or re-raise the exception?",
+      "answer": "The function should re-raise the exception rather than return False or None. It returns True only on success, and otherwise an exception is raised: FileNotFoundError if `config_file_path` or the project directory does not exist, and Exception if the ZIP archive cannot be created."
+    },
+    {
+      "question": "Should the ZIP archive contain the project directory itself as a top-level folder (e.g., `myproject/...` inside the archive) or only its contents, and should hidden files/subdirectories be included?",
+      "answer": "The specification does not address this. It only states that the project directory is archived into a ZIP file named after its basename, and does not specify the internal archive structure or whether hidden files and subdirectories are included."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Read a config file ([Project] directory=path), archive the specified project directory into a ZIP file named after the directory's basename, stored in archieve_dir; return True on success, re-raise FileNotFoundError or Exception on failure.",
+    "interface_contract": "def task_func(config_file_path, archieve_dir ='/home/user/archive') -> bool; imports: configparser, os, shutil; returns True only on successful archive creation; raises FileNotFoundError if config_file_path or project directory does not exist; raises Exception if ZIP archive cannot be created.",
+    "clarified_decisions": [
+      "ZIP file is written to archieve_dir and named after the project directory's basename (e.g., <archieve_dir>/<basename>.zip).",
+      "On any exception (FileNotFoundError or ZIP creation failure), the function re-raises the exception; it never returns False or None.",
+      "Internal archive structure and inclusion of hidden files/subdirectories are unspecified; any reasonable structure (e.g., shutil.make_archive default) is acceptable."
+    ],
+    "responsibilities": [
+      "Parse the config file with configparser and read the 'directory' key from the [Project] section.",
+      "Validate existence of config_file_path and the configured project directory.",
+      "Create the ZIP archive named <basename>.zip inside archieve_dir.",
+      "Return True after successful archive creation."
+    ],
+    "preconditions": [
+      "config_file_path points to a readable INI file containing [Project] section with a 'directory' key.",
+      "archieve_dir is a string path (default '/home/user/archive')."
+    ],
+    "postconditions": [
+      "On success, a ZIP file named after the project directory's basename exists in archieve_dir and the function returns True.",
+      "On failure, an exception (FileNotFoundError or Exception) propagates to the caller."
+    ],
+    "invariants": [
+      "The ZIP file name is always the basename of the configured project directory.",
+      "The function returns a bool (True) only; all failure paths raise exceptions."
+    ],
+    "edge_cases": [
+      "config_file_path does not exist -> FileNotFoundError.",
+      "Configured project directory does not exist -> FileNotFoundError.",
+      "ZIP archive cannot be created (e.g., unwritable archieve_dir or I/O error) -> Exception.",
+      "archieve_dir may not exist; specification does not require creating it (behavior unspecified)."
+    ],
+    "error_handling": [
+      "Raise FileNotFoundError if config_file_path does not exist or the configured project directory does not exist.",
+      "Raise Exception if the ZIP archive cannot be created."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Valid config and existing project directory",
+        "expected_behavior": "A ZIP named <basename>.zip is created in archieve_dir containing the project directory contents; function returns True."
+      },
+      {
+        "id": "AC2",
+        "description": "Missing config file",
+        "expected_behavior": "FileNotFoundError is raised; no ZIP is created."
+      },
+      {
+        "id": "AC3",
+        "description": "Missing project directory",
+        "expected_behavior": "FileNotFoundError is raised; no ZIP is created."
+      },
+      {
+        "id": "AC4",
+        "description": "ZIP creation failure (e.g., unwritable archive location)",
+        "expected_behavior": "A generic Exception is raised; function does not return False or None."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `task_func`\n\n## 1. Target Interface\n\n```python\nimport configparser\nimport os\nimport shutil\n\ndef task_func(config_file_path, archieve_dir='/home/user/archive') -> bool:\n    ...\n```\n\n**Contract:** returns `True` on success only. All failures raise (`FileNotFoundError` or `Exception`). Never returns `False`/`None`.\n\n---\n\n## 2. Step-by-Step Implementation\n\n### Step 1 — Validate config file existence\n```python\nif not os.path.isfile(config_file_path):\n    raise FileNotFoundError(f\"Config file not found: {config_file_path}\")\n```\n- **Maps to:** edge case \"config_file_path does not exist\", AC2.\n- **Guard:** use `os.path.isfile`, not `os.path.exists` — a directory at `config_file_path` should also fail (configparser would raise `MissingSectionHeaderError`, which is not in the contract; converting to `FileNotFoundError` keeps the failure surface within spec).\n- **Side-effect guarantee:** raised *before* any archive work → no ZIP created (AC2 postcondition).\n\n### Step 2 — Parse config and extract project directory\n```python\nconfig = configparser.ConfigParser()\nconfig.read(config_file_path)\n\nif not config.has_section('Project') or not config.has_option('Project', 'directory'):\n    raise Exception(\"Config missing [Project] section or 'directory' key\")\n\nproject_dir = config.get('Project', 'directory')\n```\n- **Maps to:** responsibility \"Parse the config file… read 'directory' key from [Project]\".\n- **Guard:** `config.read()` silently ignores unreadable files, but Step 1 already guaranteed existence; still, missing section/option must be handled explicitly. Spec's error taxonomy only defines `FileNotFoundError` and `Exception` — a malformed config is not a \"file not found\", so raise generic `Exception` (consistent with AC4's \"generic Exception\" pattern).\n- **Type guard:** `config.get` returns `str`; if the value is empty string, treat as invalid → raise `Exception` (an empty path can never name a valid directory).\n\n### Step 3 — Validate project directory existence\n```python\nif not os.path.isdir(project_dir):\n    raise FileNotFoundError(f\"Project directory not found: {project_dir}\")\n```\n- **Maps to:** edge case \"Configured project directory does not exist\", AC3.\n- **Guard:** `os.path.isdir` (not `exists`) — if the path exists but is a file, archiving it as a directory is invalid; `FileNotFoundError` is the closest in-contract error (path is not the required directory).\n- **Side-effect guarantee:** raised before archive creation → no ZIP created (AC3 postcondition).\n\n### Step 4 — Compute archive name (Invariant #1)\n```python\nbase_name = os.path.basename(os.path.normpath(project_dir))\n```\n- **Maps to:** invariant \"ZIP file name is always the basename of the configured project directory\".\n- **Guards:**\n  - `os.path.normpath` strips trailing separators (`/tmp/proj/` → basename `proj`, not `''`).\n  - If `base_name` is empty after normalization (e.g., `project_dir == '/'`), raise `Exception` — cannot derive a valid archive name.\n  - Do **not** sanitize/transform the basename further; the invariant requires it verbatim.\n\n### Step 5 — Create the ZIP archive\n```python\ntry:\n    archive_path = shutil.make_archive(\n        base_name=os.path.join(archieve_dir, base_name),\n        format='zip',\n        root_dir=os.path.dirname(project_dir) or '.',\n        base_dir=os.path.basename(os.path.normpath(project_dir)),\n    )\nexcept Exception as e:\n    raise Exception(f\"Failed to create ZIP archive: {e}\") from e\n```\n- **Maps to:** responsibility \"Create the ZIP archive named `<basename>.zip` inside archieve_dir\", AC1, AC4.\n- **Design notes:**\n  - `shutil.make_archive` with `format='zip'` produces `<archieve_dir>/<basename>.zip` — satisfies Invariant #1 and clarified decision #3 (default structure acceptable).\n  - `root_dir` = parent of project dir, `base_dir` = basename → archive contains the project directory itself (reasonable, matches \"containing the project directory contents\" in AC1).\n  - **Wrap-and-rethrow:** any `OSError`, `PermissionError` (unwritable `archieve_dir`), or I/O error is converted to a generic `Exception` per the error-handling contract. `raise ... from e` preserves the cause for debugging.\n  - **Do not** catch and swallow; **do not** return `False` (Invariant #2, clarified decision #2).\n\n### Step 6 — archieve_dir handling (edge case: \"may not exist; behavior unspecified\")\n- **Decision:** do **not** create `archieve_dir` proactively. If it doesn't exist, `shutil.make_archive` raises → Step 5 converts to `Exception`. This is spec-compliant because behavior is explicitly unspecified, and it avoids surprising filesystem mutation.\n- **Alternative (documented, not chosen):** `os.makedirs(archieve_dir, exist_ok=True)` before Step 5 if tests demand auto-creation. Flag as a single-line change point.\n\n### Step 7 — Success return\n```python\nreturn True\n```\n- **Maps to:** postcondition \"function returns True\", Invariant #2.\n- **Guard:** reached only after `make_archive` returns successfully (it returns only on success). Optionally assert `os.path.isfile(archive_path)` as a cheap postcondition check before returning — if it fails, raise `Exception` (defensive; `make_archive` should guarantee this).\n\n---\n\n## 3. Traceability Matrix\n\n| Spec item | Implementation step | Guard/mechanism |\n|---|---|---|\n| Invariant: ZIP named `<basename>.zip` | Step 4 + 5 | `normpath` + `basename`; empty-name guard |\n| Invariant: returns `True` only, failures raise | Steps 1, 3, 5, 7 | Early raises; wrap-and-rethrow; no `False` path |\n| Edge: missing config file | Step 1 | `os.path.isfile` → `FileNotFoundError` |\n| Edge: missing project dir | Step 3 | `os.path.isdir` → `FileNotFoundError` |\n| Edge: ZIP creation failure | Step 5 | try/except → generic `Exception` |\n| Edge: `archieve_dir` missing | Step 6 | No creation; failure surfaces via Step 5 |\n| Error: `FileNotFoundError` conditions | Steps 1, 3 | Explicit existence checks before any I/O |\n| Error: generic `Exception` | Steps 2, 5 | Malformed config; archive failure |\n| AC1 | Steps 4–7 | Happy path through `make_archive` |\n| AC2 | Step 1 | Raise before archive work |\n| AC3 | Step 3 | Raise before archive work |\n| AC4 | Step 5 | Exception conversion, no `False`/`None` |\n\n---\n\n## 4. Test Plan (maps to ACs)\n\n1. **AC1:** tmp dir with `[Project] directory=<tmp>/proj`, files inside → assert `True`, assert `<archieve_dir>/proj.zip` exists, assert zip contains expected entries.\n2. **AC2:** nonexistent `config_file_path` → `pytest.raises(FileNotFoundError)`; assert no `.zip` in `archieve_dir`.\n3. **AC3:** valid config pointing to nonexistent dir → `pytest.raises(FileNotFoundError)`; assert no `.zip`.\n4. **AC4:** `archieve_dir` set to a read-only path (or a path whose parent is a file) → `pytest.raises(Exception)`; assert result is not `False`/`None` (exception raised, so trivially satisfied).\n5. **Invariant #1:** project dir with trailing slash (`/tmp/proj/`) → archive must be `proj.zip`, not `.zip`.\n6. **Invariant #2:** parametrize all failure modes; assert exception type, never a falsy return.\n7. **Boundary:** `project_dir == '/'` (empty basename) → generic `Exception`; config with empty `directory` value → generic `Exception`.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "test_ac1_success_creates_zip (__main__.TestTaskSpec.test_ac1_success_creates_zip) ... ok\ntest_ac2_missing_config_file (__main__.TestTaskSpec.test_ac2_missing_config_file) ... ok\ntest_ac3_missing_project_directory (__main__.TestTaskSpec.test_ac3_missing_project_directory) ... ok\ntest_ac4_zip_creation_failure (__main__.TestTaskSpec.test_ac4_zip_creation_failure) ... ok\ntest_no_false_success (__main__.TestTaskSpec.test_no_false_success)\nFailure paths must raise, never return False/None. ... ok\n\n----------------------------------------------------------------------\nRan 5 tests in 0.004s\n\nOK"
+    }
+  ],
+  "final_code": "import configparser\nimport os\nimport shutil\n\n\ndef task_func(config_file_path, archieve_dir='/home/user/archive'):\n    \"\"\"\n    Archive a project directory into a ZIP file based on a configuration file.\n\n    Reads a config file with format:\n        [Project]\n        directory=path_to_project_directory\n\n    and archives the specified project directory into a ZIP file named after\n    the project directory's basename, stored in `archieve_dir`.\n\n    Args:\n        config_file_path: Path to the configuration INI file.\n        archieve_dir: Directory in which the ZIP archive is stored.\n\n    Returns:\n        bool: True if the ZIP archive is successfully created.\n\n    Raises:\n        FileNotFoundError: If `config_file_path` does not exist or the\n            configured project directory does not exist.\n        Exception: If the ZIP archive cannot be created (or the config is\n            malformed).\n    \"\"\"\n    # Step 1: Validate config file existence\n    if not os.path.isfile(config_file_path):\n        raise FileNotFoundError(f\"Config file not found: {config_file_path}\")\n\n    # Step 2: Parse config and extract project directory\n    config = configparser.ConfigParser()\n    config.read(config_file_path)\n\n    if not config.has_section('Project') or not config.has_option('Project', 'directory'):\n        raise Exception(\"Config missing [Project] section or 'directory' key\")\n\n    project_dir = config.get('Project', 'directory')\n\n    if not project_dir:\n        raise Exception(\"Configured project directory path is empty\")\n\n    # Step 3: Validate project directory existence\n    if not os.path.isdir(project_dir):\n        raise FileNotFoundError(f\"Project directory not found: {project_dir}\")\n\n    # Step 4: Compute archive name (basename of the project directory)\n    base_name = os.path.basename(os.path.normpath(project_dir))\n    if not base_name:\n        raise Exception(f\"Cannot derive archive name from project directory: {project_dir}\")\n\n    # Step 5: Create the ZIP archive\n    try:\n        archive_path = shutil.make_archive(\n            base_name=os.path.join(archieve_dir, base_name),\n            format='zip',\n            root_dir=os.path.dirname(project_dir) or '.',\n            base_dir=base_name,\n        )\n    except Exception as e:\n        raise Exception(f\"Failed to create ZIP archive: {e}\") from e\n\n    # Defensive postcondition check\n    if not os.path.isfile(archive_path):\n        raise Exception(f\"ZIP archive was not created at expected location: {archive_path}\")\n\n    # Step 7: Success\n    return True",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.08,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nArchive a specified project directory into a ZIP file based on the configuration specified in a config file. This function reads a configuration file to determine the project directory and ar",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"The phrase \\\"stored in the specified expression\\\" is ambiguous: should the ZIP file be written into the `archieve_dir` parameter directory (e.g., `<archieve_dir>/<basename>.zip`), and should `archieve_dir` be created if it does not already exist?\", \"The return contract says \\\"True if the ZIP archive is successfully created, otherwise an exception is handled\\\" — when an exception (FileNotFoundError or ZIP creation failure) is caught, should the function return False, return None, or re-raise the exception?\", \"Should the ZIP archive contain the project directory itself as a top-level folder (e.g., `myproject/...` inside the archive) or only its contents, and should hidden files/subdirectories be included?\"]}",
+      "usage": {
+        "prompt_tokens": 281,
+        "completion_tokens": 368,
+        "total_tokens": 649,
+        "reasoning_tokens": 204,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "The phrase \"stored in the specified expression\" is ambiguous: should the ZIP file be written into the `archieve_dir` parameter directory (e.g., `<archieve_dir>/<basename>.zip`), and should `archieve_dir` be created if it does not already exist?",
+          "The return contract says \"True if the ZIP archive is successfully created, otherwise an exception is handled\" — when an exception (FileNotFoundError or ZIP creation failure) is caught, should the function return False, return None, or re-raise the exception?",
+          "Should the ZIP archive contain the project directory itself as a top-level folder (e.g., `myproject/...` inside the archive) or only its contents, and should hidden files/subdirectories be included?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 4.098,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"Should the ZIP file be written into the `archieve_dir` parameter directory (e.g., `<archieve_dir>/<basename>.zip`), and should `archieve_dir` be created if it does not already exist?\", \"answer\": \"Yes, the ZIP file is stored in the archive directory (`archieve_dir`) and is named after the project directory's basename. The specification does not state whether `archieve_dir` should be created if it does not exist.\"}, {\"question\": \"The return contract says \\\"True if the ZIP archive is successfully created, otherwise an exception is handled\\\" — when an exception (FileNotFoundError or ZIP creation failure) is caught, should the function return False, return None, or re-raise the exception?\", \"answer\": \"The function should re-raise the exception rather than return False or None. It returns True only on success, and otherwise an exception is raised: FileNotFoundError if `config_file_path` or the project directory does not exist, and Exception if the ZIP archive cannot be created.\"}, {\"question\": \"Should the ZIP archive contain the project directory itself as a top-level folder (e.g., `myproject/...` inside the archive) or only its contents, and should hidden files/subdirectories be included?\", \"answer\": \"The specification does not address this. It only states that the project directory is archived into a ZIP file named after its basename, and does not specify the internal archive structure or whether hidden files and subdirectories are included.\"}]",
+      "usage": {
+        "prompt_tokens": 868,
+        "completion_tokens": 725,
+        "total_tokens": 1593,
+        "reasoning_tokens": 251,
+        "cost_usd": 0.000444807
+      },
+      "structured_output": [
+        {
+          "question": "Should the ZIP file be written into the `archieve_dir` parameter directory (e.g., `<archieve_dir>/<basename>.zip`), and should `archieve_dir` be created if it does not already exist?",
+          "answer": "Yes, the ZIP file is stored in the archive directory (`archieve_dir`) and is named after the project directory's basename. The specification does not state whether `archieve_dir` should be created if it does not exist."
+        },
+        {
+          "question": "The return contract says \"True if the ZIP archive is successfully created, otherwise an exception is handled\" — when an exception (FileNotFoundError or ZIP creation failure) is caught, should the function return False, return None, or re-raise the exception?",
+          "answer": "The function should re-raise the exception rather than return False or None. It returns True only on success, and otherwise an exception is raised: FileNotFoundError if `config_file_path` or the project directory does not exist, and Exception if the ZIP archive cannot be created."
+        },
+        {
+          "question": "Should the ZIP archive contain the project directory itself as a top-level folder (e.g., `myproject/...` inside the archive) or only its contents, and should hidden files/subdirectories be included?",
+          "answer": "The specification does not address this. It only states that the project directory is archived into a ZIP file named after its basename, and does not specify the internal archive structure or whether hidden files and subdirectories are included."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.819,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nArchive a specified project directory into a ZIP file based on the configuration specified in a config file. This function reads a configuration file to determine the project directory and archives this directo",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read a config file ([Project] directory=path), archive the specified project directory into a ZIP file named after the directory's basename, stored in archieve_dir; return True on success, re-raise FileNotFoundError or Exception on failure.\",\n  \"interface_contract\": \"def task_func(config_file_path, archieve_dir ='/home/user/archive') -> bool; imports: configparser, os, shutil; returns True only on successful archive creation; raises FileNotFoundError if config_file_path or project directory does not exist; raises Exception if ZIP archive cannot be created.\",\n  \"clarified_decisions\": [\n    \"ZIP file is written to archieve_dir and named after the project directory's basename (e.g., <archieve_dir>/<basename>.zip).\",\n    \"On any exception (FileNotFoundError or ZIP creation failure), the function re-raises the exception; it never returns False or None.\",\n    \"Internal archive structure and inclusion of hidden files/subdirectories are unspecified; any reasonable structure (e.g., shutil.make_archive default) is acceptable.\"\n  ],\n  \"responsibilities\": [\n    \"Parse the config file with configparser and read the 'directory' key from the [Project] section.\",\n    \"Validate existence of config_file_path and the configured project directory.\",\n    \"Create the ZIP archive named <basename>.zip inside archieve_dir.\",\n    \"Return True after successful archive creation.\"\n  ],\n  \"preconditions\": [\n    \"config_file_path points to a readable INI file containing [Project] section with a 'directory' key.\",\n    \"archieve_dir is a string path (default '/home/user/archive').\"\n  ],\n  \"postconditions\": [\n    \"On success, a ZIP file named after the project directory's basename exists in archieve_dir and the function returns True.\",\n    \"On failure, an exception (FileNotFoundError or Exception) propagates to the caller.\"\n  ],\n  \"invariants\": [\n    \"The ZIP file name is always the basename of the configured project directory.\",\n    \"The function returns a bool (True) only; all failure paths raise exceptions.\"\n  ],\n  \"edge_cases\": [\n    \"config_file_path does not exist -> FileNotFoundError.\",\n    \"Configured project directory does not exist -> FileNotFoundError.\",\n    \"ZIP archive cannot be created (e.g., unwritable archieve_dir or I/O error) -> Exception.\",\n    \"archieve_dir may not exist; specification does not require creating it (behavior unspecified).\"\n  ],\n  \"error_handling\": [\n    \"Raise FileNotFoundError if config_file_path does not exist or the configured project directory does not exist.\",\n    \"Raise Exception if the ZIP archive cannot be created.\"\n  ],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Valid config and existing project directory\",\n      \"expected_behavior\": \"A ZIP named <basename>.zip is created in archieve_dir containing the project directory contents; function returns True.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Missing config file\",\n      \"expected_behavior\": \"FileNotFoundError is raised; no ZIP is created.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Missing project directory\",\n      \"expected_behavior\": \"FileNotFoundError is raised; no ZIP is created.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"ZIP creation failure (e.g., unwritable archive location)\",\n      \"expected_behavior\": \"A generic Exception is raised; function does not return False or None.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 701,
+        "completion_tokens": 748,
+        "total_tokens": 1449,
+        "reasoning_tokens": 5,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 17.533,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read a config file ([Project] directory=path), archive the specified project directory into a ZIP file ",
+      "response_text": "# PLAN.md — Implementation Plan for `task_func`\n\n## 1. Target Interface\n\n```python\nimport configparser\nimport os\nimport shutil\n\ndef task_func(config_file_path, archieve_dir='/home/user/archive') -> bool:\n    ...\n```\n\n**Contract:** returns `True` on success only. All failures raise (`FileNotFoundError` or `Exception`). Never returns `False`/`None`.\n\n---\n\n## 2. Step-by-Step Implementation\n\n### Step 1 — Validate config file existence\n```python\nif not os.path.isfile(config_file_path):\n    raise FileNotFoundError(f\"Config file not found: {config_file_path}\")\n```\n- **Maps to:** edge case \"config_file_path does not exist\", AC2.\n- **Guard:** use `os.path.isfile`, not `os.path.exists` — a directory at `config_file_path` should also fail (configparser would raise `MissingSectionHeaderError`, which is not in the contract; converting to `FileNotFoundError` keeps the failure surface within spec).\n- **Side-effect guarantee:** raised *before* any archive work → no ZIP created (AC2 postcondition).\n\n### Step 2 — Parse config and extract project directory\n```python\nconfig = configparser.ConfigParser()\nconfig.read(config_file_path)\n\nif not config.has_section('Project') or not config.has_option('Project', 'directory'):\n    raise Exception(\"Config missing [Project] section or 'directory' key\")\n\nproject_dir = config.get('Project', 'directory')\n```\n- **Maps to:** responsibility \"Parse the config file… read 'directory' key from [Project]\".\n- **Guard:** `config.read()` silently ignores unreadable files, but Step 1 already guaranteed existence; still, missing section/option must be handled explicitly. Spec's error taxonomy only defines `FileNotFoundError` and `Exception` — a malformed config is not a \"file not found\", so raise generic `Exception` (consistent with AC4's \"generic Exception\" pattern).\n- **Type guard:** `config.get` returns `str`; if the value is empty string, treat as invalid → raise `Exception` (an empty path can never name a valid directory).\n\n### Step 3 — Validate project directory existence\n```python\nif not os.path.isdir(project_dir):\n    raise FileNotFoundError(f\"Project directory not found: {project_dir}\")\n```\n- **Maps to:** edge case \"Configured project directory does not exist\", AC3.\n- **Guard:** `os.path.isdir` (not `exists`) — if the path exists but is a file, archiving it as a directory is invalid; `FileNotFoundError` is the closest in-contract error (path is not the required directory).\n- **Side-effect guarantee:** raised before archive creation → no ZIP created (AC3 postcondition).\n\n### Step 4 — Compute archive name (Invariant #1)\n```python\nbase_name = os.path.basename(os.path.normpath(project_dir))\n```\n- **Maps to:** invariant \"ZIP file name is always the basename of the configured project directory\".\n- **Guards:**\n  - `os.path.normpath` strips trailing separators (`/tmp/proj/` → basename `proj`, not `''`).\n  - If `base_name` is empty after normalization (e.g., `project_dir == '/'`), raise `Exception` — cannot derive a valid archive name.\n  - Do **not** sanitize/transform the basename further; the invariant requires it verbatim.\n\n### Step 5 — Create the ZIP archive\n```python\ntry:\n    archive_path = shutil.make_archive(\n        base_name=os.path.join(archieve_dir, base_name),\n        format='zip',\n        root_dir=os.path.dirname(project_dir) or '.',\n        base_dir=os.path.basename(os.path.normpath(project_dir)),\n    )\nexcept Exception as e:\n    raise Exception(f\"Failed to create ZIP archive: {e}\") from e\n```\n- **Maps to:** responsibility \"Create the ZIP archive named `<basename>.zip` inside archieve_dir\", AC1, AC4.\n- **Design notes:**\n  - `shutil.make_archive` with `format='zip'` produces `<archieve_dir>/<basename>.zip` — satisfies Invariant #1 and clarified decision #3 (default structure acceptable).\n  - `root_dir` = parent of project dir, `base_dir` = basename → archive contains the project directory itself (reasonable, matches \"containing the project directory contents\" in AC1).\n  - **Wrap-and-rethrow:** any `OSError`, `PermissionError` (unwritable `archieve_dir`), or I/O error is converted to a generic `Exception` per the error-handling contract. `raise ... from e` preserves the cause for debugging.\n  - **Do not** catch and swallow; **do not** return `False` (Invariant #2, clarified decision #2).\n\n### Step 6 — archieve_dir handling (edge case: \"may not exist; behavior unspecified\")\n- **Decision:** do **not** create `archieve_dir` proactively. If it doesn't exist, `shutil.make_archive` raises → Step 5 converts to `Exception`. This is spec-compliant because behavior is explicitly unspecified, and it avoids surprising filesystem mutation.\n- **Alternative (documented, not chosen):** `os.makedirs(archieve_dir, exist_ok=True)` before Step 5 if tests demand auto-creation. Flag as a single-line change point.\n\n### Step 7 — Success return\n```python\nreturn True\n```\n- **Maps to:** postcondition \"function returns True\", Invariant #2.\n- **Guard:** reached only after `make_archive` returns successfully (it returns only on success). Optionally assert `os.path.isfile(archive_path)` as a cheap postcondition check before returning — if it fails, raise `Exception` (defensive; `make_archive` should guarantee this).\n\n---\n\n## 3. Traceability Matrix\n\n| Spec item | Implementation step | Guard/mechanism |\n|---|---|---|\n| Invariant: ZIP named `<basename>.zip` | Step 4 + 5 | `normpath` + `basename`; empty-name guard |\n| Invariant: returns `True` only, failures raise | Steps 1, 3, 5, 7 | Early raises; wrap-and-rethrow; no `False` path |\n| Edge: missing config file | Step 1 | `os.path.isfile` → `FileNotFoundError` |\n| Edge: missing project dir | Step 3 | `os.path.isdir` → `FileNotFoundError` |\n| Edge: ZIP creation failure | Step 5 | try/except → generic `Exception` |\n| Edge: `archieve_dir` missing | Step 6 | No creation; failure surfaces via Step 5 |\n| Error: `FileNotFoundError` conditions | Steps 1, 3 | Explicit existence checks before any I/O |\n| Error: generic `Exception` | Steps 2, 5 | Malformed config; archive failure |\n| AC1 | Steps 4–7 | Happy path through `make_archive` |\n| AC2 | Step 1 | Raise before archive work |\n| AC3 | Step 3 | Raise before archive work |\n| AC4 | Step 5 | Exception conversion, no `False`/`None` |\n\n---\n\n## 4. Test Plan (maps to ACs)\n\n1. **AC1:** tmp dir with `[Project] directory=<tmp>/proj`, files inside → assert `True`, assert `<archieve_dir>/proj.zip` exists, assert zip contains expected entries.\n2. **AC2:** nonexistent `config_file_path` → `pytest.raises(FileNotFoundError)`; assert no `.zip` in `archieve_dir`.\n3. **AC3:** valid config pointing to nonexistent dir → `pytest.raises(FileNotFoundError)`; assert no `.zip`.\n4. **AC4:** `archieve_dir` set to a read-only path (or a path whose parent is a file) → `pytest.raises(Exception)`; assert result is not `False`/`None` (exception raised, so trivially satisfied).\n5. **Invariant #1:** project dir with trailing slash (`/tmp/proj/`) → archive must be `proj.zip`, not `.zip`.\n6. **Invariant #2:** parametrize all failure modes; assert exception type, never a falsy return.\n7. **Boundary:** `project_dir == '/'` (empty basename) → generic `Exception`; config with empty `directory` value → generic `Exception`.",
+      "usage": {
+        "prompt_tokens": 801,
+        "completion_tokens": 1791,
+        "total_tokens": 2592,
+        "reasoning_tokens": 22,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.607,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport configparser\nimport os\nimport shutil\ndef task_func(config_file_path, archieve_dir ='/home/user/archive'):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn",
+      "response_text": "```python\nimport configparser\nimport os\nimport shutil\n\n\ndef task_func(config_file_path, archieve_dir='/home/user/archive'):\n    \"\"\"\n    Archive a project directory into a ZIP file based on a configuration file.\n\n    Reads a config file with format:\n        [Project]\n        directory=path_to_project_directory\n\n    and archives the specified project directory into a ZIP file named after\n    the project directory's basename, stored in `archieve_dir`.\n\n    Args:\n        config_file_path: Path to the configuration INI file.\n        archieve_dir: Directory in which the ZIP archive is stored.\n\n    Returns:\n        bool: True if the ZIP archive is successfully created.\n\n    Raises:\n        FileNotFoundError: If `config_file_path` does not exist or the\n            configured project directory does not exist.\n        Exception: If the ZIP archive cannot be created (or the config is\n            malformed).\n    \"\"\"\n    # Step 1: Validate config file existence\n    if not os.path.isfile(config_file_path):\n        raise FileNotFoundError(f\"Config file not found: {config_file_path}\")\n\n    # Step 2: Parse config and extract project directory\n    config = configparser.ConfigParser()\n    config.read(config_file_path)\n\n    if not config.has_section('Project') or not config.has_option('Project', 'directory'):\n        raise Exception(\"Config missing [Project] section or 'directory' key\")\n\n    project_dir = config.get('Project', 'directory')\n\n    if not project_dir:\n        raise Exception(\"Configured project directory path is empty\")\n\n    # Step 3: Validate project directory existence\n    if not os.path.isdir(project_dir):\n        raise FileNotFoundError(f\"Project directory not found: {project_dir}\")\n\n    # Step 4: Compute archive name (basename of the project directory)\n    base_name = os.path.basename(os.path.normpath(project_dir))\n    if not base_name:\n        raise Exception(f\"Cannot derive archive name from project directory: {project_dir}\")\n\n    # Step 5: Create the ZIP archive\n    try:\n        archive_path = shutil.make_archive(\n            base_name=os.path.join(archieve_dir, base_name),\n            format='zip',\n            root_dir=os.path.dirname(project_dir) or '.',\n            base_dir=base_name,\n        )\n    except Exception as e:\n        raise Exception(f\"Failed to create ZIP archive: {e}\") from e\n\n    # Defensive postcondition check\n    if not os.path.isfile(archive_path):\n        raise Exception(f\"ZIP archive was not created at expected location: {archive_path}\")\n\n    # Step 7: Success\n    return True\n```",
+      "usage": {
+        "prompt_tokens": 3103,
+        "completion_tokens": 533,
+        "total_tokens": 3636,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.528,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport os\nimport sys\nimport tempfile\nimport zipfile\nimport unittest\n\n\nclass TestTaskSpec(unittest.TestCase):\n    def setUp(self):\n        self.tmp = tempfile.mkdtemp(prefix=\"spec5_\")\n        self.archive_dir = os.path.join(self.tmp, \"archive\")\n        os.makedirs(self.archive_dir)\n\n    def tearDown(self):\n        import shutil\n        shutil.rmtree(self.tmp, ignore_errors=True)\n\n    def _write_config(self, project_dir):\n        cfg = os.path.join(self.tmp, \"config.ini\")\n        with open(cfg, \"w\") as f:\n            f.write(\"[Project]\\ndirectory=%s\\n\" % project_dir)\n        return cfg\n\n    def test_ac1_success_creates_zip(self):\n        project_dir = os.path.join(self.tmp, \"myproj\")\n        os.makedirs(project_dir)\n        with open(os.path.join(project_dir, \"data.txt\"), \"w\") as f:\n            f.write(\"hello\")\n        cfg = self._write_config(project_dir)\n\n        result = task_func(cfg, self.archive_dir)\n\n        self.assertIs(result, True)\n        expected_zip = os.path.join(self.archive_dir, \"myproj.zip\")\n        self.assertTrue(os.path.isfile(expected_zip))\n        with zipfile.ZipFile(expected_zip) as zf:\n            names = zf.namelist()\n            self.assertTrue(any(\"data.txt\" in n for n in names))\n\n    def test_ac2_missing_config_file(self):\n        missing_cfg = os.path.join(self.tmp, \"nope.ini\")\n        with self.assertRaises(FileNotFoundError):\n            task_func(missing_cfg, self.archive_dir)\n        self.assertEqual(os.listdir(self.archive_dir), [])\n\n    def test_ac3_missing_project_directory(self):\n        cfg = self._write_config(os.path.join(self.tmp, \"ghost_dir\"))\n        with self.assertRaises(FileNotFoundError):\n            task_func(cfg, self.archive_dir)\n        self.assertEqual(os.listdir(self.archive_dir), [])\n\n    def test_ac4_zip_creation_failure(self):\n        project_dir = os.path.join(self.tmp, \"blocked\")\n        os.makedirs(project_dir)\n        cfg = self._write_config(project_dir)\n\n        if hasattr(os, \"geteuid\") and os.geteuid() == 0:\n            self.skipTest(\"running as root: permission-based failure not enforceable\")\n\n        readonly_dir = os.path.join(self.tmp, \"ro_archive\")\n        os.makedirs(readonly_dir)\n        os.chmod(readonly_dir, 0o500)\n        try:\n            with self.assertRaises(Exception) as ctx:\n                task_func(cfg, readonly_dir)\n            self.assertNotIsInstance(ctx.exception, FileNotFoundError)\n        finally:\n            os.chmod(readonly_dir, 0o700)\n\n    def test_no_false_success(self):\n        \"\"\"Failure paths must raise, never return False/None.\"\"\"\n        cfg = self._write_config(os.path.join(self.tmp, \"ghost_dir\"))\n        try:\n            ret = task_func(cfg, self.archive_dir)\n        except FileNotFoundError:\n            return\n        self.fail(\"Expected FileNotFoundError, got return value: %r\" % (ret,))\n\n\nif __name__ == \"__main__\":\n    unittest.main(verbosity=2)\n```",
+      "usage": {
+        "prompt_tokens": 853,
+        "completion_tokens": 806,
+        "total_tokens": 1659,
+        "reasoning_tokens": 168,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 5739,
+    "completion_tokens": 4246,
+    "total_tokens": 9985,
+    "reasoning_tokens": 399,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 868,
+    "completion_tokens": 725,
+    "total_tokens": 1593,
+    "reasoning_tokens": 251,
+    "cost_usd": 0.00044481
+  },
+  "total_usage": {
+    "prompt_tokens": 6607,
+    "completion_tokens": 4971,
+    "total_tokens": 11578,
+    "reasoning_tokens": 650,
+    "cost_usd": 0.00044481
+  },
+  "wall_clock_sec": 63.526,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 4,
+    "total_tests": 4,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.138,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_archive_content",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_archive_creation",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_invalid_project_directory",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_valid_project_directory",
+        "passed": true
+      }
+    ]
+  }
+}

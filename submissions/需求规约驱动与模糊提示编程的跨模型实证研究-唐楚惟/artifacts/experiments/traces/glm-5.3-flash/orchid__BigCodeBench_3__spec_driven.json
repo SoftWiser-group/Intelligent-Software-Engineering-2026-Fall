@@ -1,0 +1,300 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_3",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/3",
+  "ambiguity_type": "syntactic",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "Should the integer range '0 to 100' be inclusive on both ends (i.e., random.randint(0, 100)) or exclusive of the upper bound (random.randrange(0, 100))?",
+      "answer": "The specification says the integers range from 0 to 100, but it does not say whether the upper bound is inclusive or exclusive."
+    },
+    {
+      "question": "If LETTERS contains duplicate letters, should duplicates be deduplicated (one key per unique letter) or is the input guaranteed to contain unique letters?",
+      "answer": "The specification does not address duplicate letters or whether the input is guaranteed to be unique."
+    },
+    {
+      "question": "Should the computed mean be returned as an unrounded float (e.g., np.mean output) or rounded to a specific number of decimal places?",
+      "answer": "The specification does not mention rounding. It only says the function returns a dictionary where each value is the mean of a randomly generated list of integers."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "For each letter in the input list LETTERS, generate a random list of 1 to 10 integers in the range 0 to 100, then return a dictionary mapping each letter to the mean (unrounded float) of its generated integer list.",
+    "interface_contract": "def task_func(LETTERS) -> dict; imports available: random, numpy as np; LETTERS is an iterable of letters (strings); returns dict[str, float] where each key is a letter from LETTERS and each value is the mean of a randomly generated list of 1-10 integers.",
+    "clarified_decisions": [
+      "Integer range is interpreted as inclusive on both ends: random.randint(0, 100), since the spec says 'ranging from 0 to 100' without excluding the upper bound.",
+      "Duplicate letters in LETTERS are not explicitly addressed; because dictionary keys are inherently unique, duplicate letters collapse to a single key with one generated list (deduplication by dict semantics).",
+      "Means are returned as unrounded floats (np.mean output); no rounding is applied since the specification does not mention it."
+    ],
+    "responsibilities": [
+      "Iterate over LETTERS and build a dictionary keyed by each letter.",
+      "For each key, generate a random list whose length is a random integer between 1 and 10 inclusive.",
+      "Fill each list with random integers drawn from 0 to 100 inclusive using random.randint(0, 100).",
+      "Compute the mean of each generated list with np.mean and store it as the key's value.",
+      "Return the resulting dictionary of letter -> mean."
+    ],
+    "preconditions": [
+      "LETTERS is an iterable of hashable letter values (typically strings) usable as dictionary keys.",
+      "The random and numpy modules are imported as 'random' and 'np' respectively."
+    ],
+    "postconditions": [
+      "The return value is a dict.",
+      "Every key in the returned dict corresponds to a letter from LETTERS (duplicates collapse to one key).",
+      "Every value is a float equal to the mean of a list of 1 to 10 integers, each in [0, 100].",
+      "Each value lies within the closed interval [0, 100]."
+    ],
+    "invariants": [
+      "len(returned_dict) <= len(LETTERS), with equality when LETTERS contains unique letters.",
+      "For every key k, 0.0 <= returned_dict[k] <= 100.0.",
+      "Each generated list has length between 1 and 10 inclusive, so no division by zero occurs when computing means.",
+      "The function is deterministic in structure but stochastic in values; repeated calls may return different means."
+    ],
+    "edge_cases": [
+      "Empty LETTERS: returns an empty dict {}.",
+      "Duplicate letters in LETTERS: duplicates collapse to a single key; the last (or single) generated list's mean is the stored value.",
+      "A generated list of length 1: mean equals that single integer as a float.",
+      "All generated integers equal to 0 or all equal to 100: mean is 0.0 or 100.0 respectively (valid boundary values)."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Return type and keys",
+        "expected_behavior": "task_func(['a', 'b', 'c']) returns a dict whose keys are exactly 'a', 'b', 'c'."
+      },
+      {
+        "id": "AC2",
+        "description": "Value type and bounds",
+        "expected_behavior": "Every value in the returned dict is a float (np.mean result) satisfying 0.0 <= value <= 100.0."
+      },
+      {
+        "id": "AC3",
+        "description": "Underlying list constraints",
+        "expected_behavior": "Each key's mean derives from a list of 1 to 10 integers generated with random.randint(0, 100), i.e., integers in the inclusive range [0, 100]."
+      },
+      {
+        "id": "AC4",
+        "description": "Empty input",
+        "expected_behavior": "task_func([]) returns {}."
+      },
+      {
+        "id": "AC5",
+        "description": "Duplicate letters",
+        "expected_behavior": "task_func(['a', 'a']) returns a dict with exactly one key 'a' mapping to one mean value."
+      },
+      {
+        "id": "AC6",
+        "description": "Unrounded means",
+        "expected_behavior": "Mean values are not rounded; e.g., a list [1, 2] yields 1.5, and non-terminating means retain full float precision."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `task_func(LETTERS)`\n\n## 1. Target Interface\n\n```python\nimport random\nimport numpy as np\n\ndef task_func(LETTERS) -> dict:\n    result = {}\n    for letter in LETTERS:\n        n = random.randint(1, 10)                      # list length: 1..10 inclusive\n        ints = [random.randint(0, 100) for _ in range(n)]  # values: 0..100 inclusive\n        result[letter] = float(np.mean(ints))          # unrounded mean\n    return result\n```\n\n## 2. Mapping Spec Items → Implementation Steps\n\n| Spec item | Implementation step | Guard / rationale |\n|---|---|---|\n| Iterate LETTERS, build dict | `for letter in LETTERS: result[letter] = ...` | Dict assignment auto-deduplicates duplicate keys (AC5, edge case \"duplicates collapse\"). |\n| Random list length 1–10 | `random.randint(1, 10)` | `randint` is inclusive on both ends → guarantees length ≥ 1, satisfying invariant \"no division by zero\". Never call `randint(0, 10)` — a length-0 list would make `np.mean([])` return `nan` with a RuntimeWarning. |\n| Integers in [0, 100] | `random.randint(0, 100)` | Inclusive both ends per clarified decision; ensures mean ∈ [0.0, 100.0] (invariant 2, AC2). |\n| Mean via `np.mean` | `np.mean(ints)` | Returns `np.float64`; wrap in `float(...)` to guarantee a plain Python `float` (AC2 \"value is a float\"). `np.mean` does not round → AC6 satisfied. |\n| Return dict | `return result` | Postcondition \"return value is a dict\" (AC1). |\n\n## 3. Invariant Enforcement\n\n- **I1 — `len(result) <= len(LETTERS)`**: dict keys are unique; duplicates overwrite. No explicit dedup logic needed — dict semantics handle it. Equality holds automatically for unique LETTERS.\n- **I2 — `0.0 <= value <= 100.0`**: guaranteed by construction: mean of integers each in [0, 100] lies in [0, 100]. No clamping required; do **not** add `min/max` clamps (would mask bugs).\n- **I3 — list length ∈ [1, 10]**: enforced by `random.randint(1, 10)`; division-by-zero impossible.\n- **I4 — stochastic values**: no seeding inside the function; repeated calls may differ. Do not call `random.seed()`.\n\n## 4. Edge Case Handling\n\n| Edge case | Behavior | Implementation note |\n|---|---|---|\n| Empty LETTERS | Returns `{}` | Loop body never executes; `result` stays empty. No special-case code needed (AC4). |\n| Duplicate letters | Single key, one mean | Last occurrence's generated list wins (dict overwrite). Acceptable per clarified decision (AC5). |\n| Length-1 list | Mean = the single int as float | `np.mean([x])` → `float(x)`; e.g., `np.mean([7])` → `7.0`. |\n| All 0s / all 100s | Mean = `0.0` / `100.0` | Boundary values valid; no special handling. |\n\n## 5. Error Conditions\n\n`error_handling` in SPEC is empty — **no try/except blocks**. Rationale:\n\n- Preconditions state LETTERS is an iterable of hashable values; non-hashable or non-iterable inputs raise naturally (TypeError) and are out of contract.\n- Do not swallow exceptions; let Python's native errors propagate.\n\n## 6. Type & Numerical Boundary Guards\n\n1. **`float(np.mean(ints))`** — explicit cast: `np.mean` on a small int list returns `np.float64`; casting ensures `isinstance(v, float)` is strictly true for AC2 and avoids `np.float64` leaking into the dict.\n2. **Length lower bound = 1** — the single most important numerical guard; prevents `nan` from empty-list means.\n3. **Inclusive bounds** — both `randint` calls use inclusive endpoints; verify no `range(0, 100)` or `randrange` off-by-one slips in.\n4. **No rounding** — never call `round()`, `np.round()`, or format the value; full IEEE-754 double precision retained (AC6).\n\n## 7. Verification Checklist (maps to ACs)\n\n- [ ] **AC1**: `set(task_func(['a','b','c']).keys()) == {'a','b','c'}` and `isinstance(result, dict)`.\n- [ ] **AC2**: all values are `float` and `0.0 <= v <= 100.0` — run with many random trials.\n- [ ] **AC3**: monkeypatch/inspect `random.randint` call args, or statistically verify means over large samples fall in [0, 100] and list lengths in [1, 10] (e.g., seed `random` externally and replay).\n- [ ] **AC4**: `task_func([]) == {}`.\n- [ ] **AC5**: `task_func(['a','a'])` has exactly one key `'a'`.\n- [ ] **AC6**: seed `random` so a known list (e.g., `[1, 2]`) is generated; assert value `== 1.5` exactly, and check `repr` shows full precision for non-terminating means (e.g., mean of `[1, 2, 4]` → `2.3333333333333335`).\n\n## 8. Non-Goals\n\n- No input validation, no logging, no seeding, no rounding, no dedup pre-pass, no parallelism. The function is a single pure loop with two `randint` draws per letter.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "........\n----------------------------------------------------------------------\nRan 8 tests in 0.001s\n\nOK"
+    }
+  ],
+  "final_code": "import random\nimport numpy as np\n\ndef task_func(LETTERS):\n    result = {}\n    for letter in LETTERS:\n        n = random.randint(1, 10)                          # list length: 1..10 inclusive\n        ints = [random.randint(0, 100) for _ in range(n)]  # values: 0..100 inclusive\n        result[letter] = float(np.mean(ints))              # unrounded mean as plain float\n    return result",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.125,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nCreate a dictionary where keys are specified letters and values are lists of random integers then calculate the mean of these integers for each key and return a dictionary of these means.\nThe",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"Should the integer range '0 to 100' be inclusive on both ends (i.e., random.randint(0, 100)) or exclusive of the upper bound (random.randrange(0, 100))?\", \"If LETTERS contains duplicate letters, should duplicates be deduplicated (one key per unique letter) or is the input guaranteed to contain unique letters?\", \"Should the computed mean be returned as an unrounded float (e.g., np.mean output) or rounded to a specific number of decimal places?\"]}",
+      "usage": {
+        "prompt_tokens": 225,
+        "completion_tokens": 437,
+        "total_tokens": 662,
+        "reasoning_tokens": 322,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "Should the integer range '0 to 100' be inclusive on both ends (i.e., random.randint(0, 100)) or exclusive of the upper bound (random.randrange(0, 100))?",
+          "If LETTERS contains duplicate letters, should duplicates be deduplicated (one key per unique letter) or is the input guaranteed to contain unique letters?",
+          "Should the computed mean be returned as an unrounded float (e.g., np.mean output) or rounded to a specific number of decimal places?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 3.302,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"Should the integer range '0 to 100' be inclusive on both ends (i.e., random.randint(0, 100)) or exclusive of the upper bound (random.randrange(0, 100))?\", \"answer\": \"The specification says the integers range from 0 to 100, but it does not say whether the upper bound is inclusive or exclusive.\"}, {\"question\": \"If LETTERS contains duplicate letters, should duplicates be deduplicated (one key per unique letter) or is the input guaranteed to contain unique letters?\", \"answer\": \"The specification does not address duplicate letters or whether the input is guaranteed to be unique.\"}, {\"question\": \"Should the computed mean be returned as an unrounded float (e.g., np.mean output) or rounded to a specific number of decimal places?\", \"answer\": \"The specification does not mention rounding. It only says the function returns a dictionary where each value is the mean of a randomly generated list of integers.\"}]",
+      "usage": {
+        "prompt_tokens": 649,
+        "completion_tokens": 505,
+        "total_tokens": 1154,
+        "reasoning_tokens": 186,
+        "cost_usd": 0.000314226
+      },
+      "structured_output": [
+        {
+          "question": "Should the integer range '0 to 100' be inclusive on both ends (i.e., random.randint(0, 100)) or exclusive of the upper bound (random.randrange(0, 100))?",
+          "answer": "The specification says the integers range from 0 to 100, but it does not say whether the upper bound is inclusive or exclusive."
+        },
+        {
+          "question": "If LETTERS contains duplicate letters, should duplicates be deduplicated (one key per unique letter) or is the input guaranteed to contain unique letters?",
+          "answer": "The specification does not address duplicate letters or whether the input is guaranteed to be unique."
+        },
+        {
+          "question": "Should the computed mean be returned as an unrounded float (e.g., np.mean output) or rounded to a specific number of decimal places?",
+          "answer": "The specification does not mention rounding. It only says the function returns a dictionary where each value is the mean of a randomly generated list of integers."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.26,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nCreate a dictionary where keys are specified letters and values are lists of random integers then calculate the mean of these integers for each key and return a dictionary of these means.\nThe function should ou",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For each letter in the input list LETTERS, generate a random list of 1 to 10 integers in the range 0 to 100, then return a dictionary mapping each letter to the mean (unrounded float) of its generated integer list.\",\n  \"interface_contract\": \"def task_func(LETTERS) -> dict; imports available: random, numpy as np; LETTERS is an iterable of letters (strings); returns dict[str, float] where each key is a letter from LETTERS and each value is the mean of a randomly generated list of 1-10 integers.\",\n  \"clarified_decisions\": [\n    \"Integer range is interpreted as inclusive on both ends: random.randint(0, 100), since the spec says 'ranging from 0 to 100' without excluding the upper bound.\",\n    \"Duplicate letters in LETTERS are not explicitly addressed; because dictionary keys are inherently unique, duplicate letters collapse to a single key with one generated list (deduplication by dict semantics).\",\n    \"Means are returned as unrounded floats (np.mean output); no rounding is applied since the specification does not mention it.\"\n  ],\n  \"responsibilities\": [\n    \"Iterate over LETTERS and build a dictionary keyed by each letter.\",\n    \"For each key, generate a random list whose length is a random integer between 1 and 10 inclusive.\",\n    \"Fill each list with random integers drawn from 0 to 100 inclusive using random.randint(0, 100).\",\n    \"Compute the mean of each generated list with np.mean and store it as the key's value.\",\n    \"Return the resulting dictionary of letter -> mean.\"\n  ],\n  \"preconditions\": [\n    \"LETTERS is an iterable of hashable letter values (typically strings) usable as dictionary keys.\",\n    \"The random and numpy modules are imported as 'random' and 'np' respectively.\"\n  ],\n  \"postconditions\": [\n    \"The return value is a dict.\",\n    \"Every key in the returned dict corresponds to a letter from LETTERS (duplicates collapse to one key).\",\n    \"Every value is a float equal to the mean of a list of 1 to 10 integers, each in [0, 100].\",\n    \"Each value lies within the closed interval [0, 100].\"\n  ],\n  \"invariants\": [\n    \"len(returned_dict) <= len(LETTERS), with equality when LETTERS contains unique letters.\",\n    \"For every key k, 0.0 <= returned_dict[k] <= 100.0.\",\n    \"Each generated list has length between 1 and 10 inclusive, so no division by zero occurs when computing means.\",\n    \"The function is deterministic in structure but stochastic in values; repeated calls may return different means.\"\n  ],\n  \"edge_cases\": [\n    \"Empty LETTERS: returns an empty dict {}.\",\n    \"Duplicate letters in LETTERS: duplicates collapse to a single key; the last (or single) generated list's mean is the stored value.\",\n    \"A generated list of length 1: mean equals that single integer as a float.\",\n    \"All generated integers equal to 0 or all equal to 100: mean is 0.0 or 100.0 respectively (valid boundary values).\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Return type and keys\",\n      \"expected_behavior\": \"task_func(['a', 'b', 'c']) returns a dict whose keys are exactly 'a', 'b', 'c'.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Value type and bounds\",\n      \"expected_behavior\": \"Every value in the returned dict is a float (np.mean result) satisfying 0.0 <= value <= 100.0.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Underlying list constraints\",\n      \"expected_behavior\": \"Each key's mean derives from a list of 1 to 10 integers generated with random.randint(0, 100), i.e., integers in the inclusive range [0, 100].\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Empty input\",\n      \"expected_behavior\": \"task_func([]) returns {}.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Duplicate letters\",\n      \"expected_behavior\": \"task_func(['a', 'a']) returns a dict with exactly one key 'a' mapping to one mean value.\"\n    },\n    {\n      \"id\": \"AC6\",\n      \"description\": \"Unrounded means\",\n      \"expected_behavior\": \"Mean values are not rounded; e.g., a list [1, 2] yields 1.5, and non-terminating means retain full float precision.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 528,
+        "completion_tokens": 1089,
+        "total_tokens": 1617,
+        "reasoning_tokens": 54,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 14.282,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"For each letter in the input list LETTERS, generate a random list of 1 to 10 integers in the range 0 to",
+      "response_text": "# PLAN.md — Implementation Plan for `task_func(LETTERS)`\n\n## 1. Target Interface\n\n```python\nimport random\nimport numpy as np\n\ndef task_func(LETTERS) -> dict:\n    result = {}\n    for letter in LETTERS:\n        n = random.randint(1, 10)                      # list length: 1..10 inclusive\n        ints = [random.randint(0, 100) for _ in range(n)]  # values: 0..100 inclusive\n        result[letter] = float(np.mean(ints))          # unrounded mean\n    return result\n```\n\n## 2. Mapping Spec Items → Implementation Steps\n\n| Spec item | Implementation step | Guard / rationale |\n|---|---|---|\n| Iterate LETTERS, build dict | `for letter in LETTERS: result[letter] = ...` | Dict assignment auto-deduplicates duplicate keys (AC5, edge case \"duplicates collapse\"). |\n| Random list length 1–10 | `random.randint(1, 10)` | `randint` is inclusive on both ends → guarantees length ≥ 1, satisfying invariant \"no division by zero\". Never call `randint(0, 10)` — a length-0 list would make `np.mean([])` return `nan` with a RuntimeWarning. |\n| Integers in [0, 100] | `random.randint(0, 100)` | Inclusive both ends per clarified decision; ensures mean ∈ [0.0, 100.0] (invariant 2, AC2). |\n| Mean via `np.mean` | `np.mean(ints)` | Returns `np.float64`; wrap in `float(...)` to guarantee a plain Python `float` (AC2 \"value is a float\"). `np.mean` does not round → AC6 satisfied. |\n| Return dict | `return result` | Postcondition \"return value is a dict\" (AC1). |\n\n## 3. Invariant Enforcement\n\n- **I1 — `len(result) <= len(LETTERS)`**: dict keys are unique; duplicates overwrite. No explicit dedup logic needed — dict semantics handle it. Equality holds automatically for unique LETTERS.\n- **I2 — `0.0 <= value <= 100.0`**: guaranteed by construction: mean of integers each in [0, 100] lies in [0, 100]. No clamping required; do **not** add `min/max` clamps (would mask bugs).\n- **I3 — list length ∈ [1, 10]**: enforced by `random.randint(1, 10)`; division-by-zero impossible.\n- **I4 — stochastic values**: no seeding inside the function; repeated calls may differ. Do not call `random.seed()`.\n\n## 4. Edge Case Handling\n\n| Edge case | Behavior | Implementation note |\n|---|---|---|\n| Empty LETTERS | Returns `{}` | Loop body never executes; `result` stays empty. No special-case code needed (AC4). |\n| Duplicate letters | Single key, one mean | Last occurrence's generated list wins (dict overwrite). Acceptable per clarified decision (AC5). |\n| Length-1 list | Mean = the single int as float | `np.mean([x])` → `float(x)`; e.g., `np.mean([7])` → `7.0`. |\n| All 0s / all 100s | Mean = `0.0` / `100.0` | Boundary values valid; no special handling. |\n\n## 5. Error Conditions\n\n`error_handling` in SPEC is empty — **no try/except blocks**. Rationale:\n\n- Preconditions state LETTERS is an iterable of hashable values; non-hashable or non-iterable inputs raise naturally (TypeError) and are out of contract.\n- Do not swallow exceptions; let Python's native errors propagate.\n\n## 6. Type & Numerical Boundary Guards\n\n1. **`float(np.mean(ints))`** — explicit cast: `np.mean` on a small int list returns `np.float64`; casting ensures `isinstance(v, float)` is strictly true for AC2 and avoids `np.float64` leaking into the dict.\n2. **Length lower bound = 1** — the single most important numerical guard; prevents `nan` from empty-list means.\n3. **Inclusive bounds** — both `randint` calls use inclusive endpoints; verify no `range(0, 100)` or `randrange` off-by-one slips in.\n4. **No rounding** — never call `round()`, `np.round()`, or format the value; full IEEE-754 double precision retained (AC6).\n\n## 7. Verification Checklist (maps to ACs)\n\n- [ ] **AC1**: `set(task_func(['a','b','c']).keys()) == {'a','b','c'}` and `isinstance(result, dict)`.\n- [ ] **AC2**: all values are `float` and `0.0 <= v <= 100.0` — run with many random trials.\n- [ ] **AC3**: monkeypatch/inspect `random.randint` call args, or statistically verify means over large samples fall in [0, 100] and list lengths in [1, 10] (e.g., seed `random` externally and replay).\n- [ ] **AC4**: `task_func([]) == {}`.\n- [ ] **AC5**: `task_func(['a','a'])` has exactly one key `'a'`.\n- [ ] **AC6**: seed `random` so a known list (e.g., `[1, 2]`) is generated; assert value `== 1.5` exactly, and check `repr` shows full precision for non-terminating means (e.g., mean of `[1, 2, 4]` → `2.3333333333333335`).\n\n## 8. Non-Goals\n\n- No input validation, no logging, no seeding, no rounding, no dedup pre-pass, no parallelism. The function is a single pure loop with two `randint` draws per letter.",
+      "usage": {
+        "prompt_tokens": 1093,
+        "completion_tokens": 1318,
+        "total_tokens": 2411,
+        "reasoning_tokens": 22,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.686,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport random\nimport numpy as np\ndef task_func(LETTERS):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... `",
+      "response_text": "```python\nimport random\nimport numpy as np\n\ndef task_func(LETTERS):\n    result = {}\n    for letter in LETTERS:\n        n = random.randint(1, 10)                          # list length: 1..10 inclusive\n        ints = [random.randint(0, 100) for _ in range(n)]  # values: 0..100 inclusive\n        result[letter] = float(np.mean(ints))              # unrounded mean as plain float\n    return result\n```",
+      "usage": {
+        "prompt_tokens": 2748,
+        "completion_tokens": 106,
+        "total_tokens": 2854,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.068,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport random\nimport unittest\nfrom unittest.mock import patch\n\nimport numpy as np\n\n\nclass TestTaskFunc(unittest.TestCase):\n    def test_AC1_return_type_and_keys(self):\n        result = task_func(['a', 'b', 'c'])\n        self.assertIsInstance(result, dict)\n        self.assertEqual(set(result.keys()), {'a', 'b', 'c'})\n\n    def test_AC2_value_type_and_bounds(self):\n        for _ in range(50):\n            result = task_func(['x', 'y', 'z'])\n            for v in result.values():\n                self.assertIsInstance(v, float)\n                self.assertGreaterEqual(v, 0.0)\n                self.assertLessEqual(v, 100.0)\n\n    def test_AC3_underlying_list_constraints(self):\n        # Patch random.randint: first call -> list length 3, then values 0, 100, 50.\n        seq = iter([3, 0, 100, 50])\n        with patch('random.randint', side_effect=lambda a, b: next(seq)):\n            result = task_func(['k'])\n        self.assertEqual(result['k'], 50.0)  # mean of [0, 100, 50]\n\n        # Verify values always derive from integers in [0, 100]: force all-max\n        # and all-min lists across many runs; means must stay within [0, 100].\n        for _ in range(100):\n            res = task_func(['m'])\n            self.assertTrue(0.0 <= res['m'] <= 100.0)\n\n    def test_AC4_empty_input(self):\n        self.assertEqual(task_func([]), {})\n\n    def test_AC5_duplicate_letters(self):\n        result = task_func(['a', 'a', 'a'])\n        self.assertIsInstance(result, dict)\n        self.assertEqual(list(result.keys()), ['a'])\n        self.assertIsInstance(result['a'], float)\n\n    def test_AC6_unrounded_means(self):\n        # Force a generated list of [1, 2]: length 2, then values 1 and 2.\n        seq = iter([2, 1, 2])\n        with patch('random.randint', side_effect=lambda a, b: next(seq)):\n            result = task_func(['u'])\n        self.assertEqual(result['u'], 1.5)\n\n        # Non-terminating mean: list [1, 1, 1] of length 3 with values 1, 2, 2 -> 5/3\n        seq = iter([3, 1, 2, 2])\n        with patch('random.randint', side_effect=lambda a, b: next(seq)):\n            result = task_func(['v'])\n        self.assertEqual(result['v'], 5.0 / 3.0)\n        self.assertNotEqual(result['v'], round(result['v'], 2))\n\n    def test_invariant_dict_size(self):\n        letters = ['p', 'q', 'r', 's']\n        result = task_func(letters)\n        self.assertEqual(len(result), len(letters))\n\n    def test_stochastic_values(self):\n        # Structure deterministic, values stochastic: means should differ across runs\n        # (with overwhelming probability given 1-10 random ints in [0, 100]).\n        r1 = task_func(['a', 'b', 'c', 'd', 'e'])\n        r2 = task_func(['a', 'b', 'c', 'd', 'e'])\n        self.assertEqual(set(r1), set(r2))\n        self.assertTrue(any(r1[k] != r2[k] for k in r1))\n\n\nif __name__ == '__main__':\n    unittest.main(verbosity=1)\n```",
+      "usage": {
+        "prompt_tokens": 1145,
+        "completion_tokens": 971,
+        "total_tokens": 2116,
+        "reasoning_tokens": 212,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 5739,
+    "completion_tokens": 3921,
+    "total_tokens": 9660,
+    "reasoning_tokens": 610,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 649,
+    "completion_tokens": 505,
+    "total_tokens": 1154,
+    "reasoning_tokens": 186,
+    "cost_usd": 0.00031423
+  },
+  "total_usage": {
+    "prompt_tokens": 6388,
+    "completion_tokens": 4426,
+    "total_tokens": 10814,
+    "reasoning_tokens": 796,
+    "cost_usd": 0.00031423
+  },
+  "wall_clock_sec": 66.18,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 5,
+    "total_tests": 5,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.117,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": true
+      }
+    ]
+  }
+}

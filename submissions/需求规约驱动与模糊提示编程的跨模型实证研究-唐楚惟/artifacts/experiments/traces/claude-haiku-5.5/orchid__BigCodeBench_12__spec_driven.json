@@ -1,0 +1,306 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_12",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/12",
+  "ambiguity_type": "vagueness",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "When the script exits with a non-zero status, should the function raise RuntimeError or return a dict with that exit_status? If a non-zero exit should raise, is the exit_status ever returned as non-zero, and is the log entry still written before the exception?",
+      "answer": "The specification does not say whether a non-zero exit raises or returns. It lists RuntimeError for 'an error executing the script' and states that exit_status is 0 for success and other values indicate an error. Because exit_status is part of the returned dict, a non-zero value can be returned, but the specification does not state when that happens. It also does not say whether the log entry is written before an exception is raised."
+    },
+    {
+      "question": "How should the JSON log file be written? Should each run overwrite the file with a single object, or append to a JSON array of records? What should happen if the log file already exists with invalid JSON or a non-list structure, and does the log get written when the script is missing (FileNotFoundError) or fails (RuntimeError)?",
+      "answer": "The specification only says the start time, end time, and exit status are logged in a specified JSON log file, with a default path of /home/user/backup_log.json. It does not specify overwrite versus append, handling of an existing file with invalid JSON or a non-list structure, or whether logging occurs when FileNotFoundError or RuntimeError is raised."
+    },
+    {
+      "question": "How should script_name be resolved and executed: relative to the current working directory or to some other location, and should it be run directly (requiring an executable bit and shebang) or explicitly via bash/sh? Also, should the timestamps use local time or UTC?",
+      "answer": "The specification gives the default script_name as 'backup.sh' but does not say how it is resolved (current working directory or another location) or whether it is run directly or through bash/sh. It requires timestamps in the format '%Y-%m-%d %H:%M:%S' but does not specify local time or UTC."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Define task_func(script_name, log_file) to run a backup shell script, record its start time, end time, and exit status in a JSON log file, and return those values in a dict.",
+    "interface_contract": "def task_func(script_name='backup.sh', log_file='/home/user/backup_log.json') -> dict; returns {'start_time': str, 'end_time': str, 'exit_status': int}; timestamps use format '%Y-%m-%d %H:%M:%S'; raises FileNotFoundError or RuntimeError as specified in error_handling.",
+    "clarified_decisions": [
+      "Non-zero exit: the specification does not state whether a non-zero exit raises RuntimeError or returns a dict with that exit_status; this behavior is unspecified.",
+      "Log file: overwrite versus append, handling of an existing file with invalid JSON or a non-list structure, and whether the log is written on FileNotFoundError or RuntimeError are all unspecified.",
+      "Script resolution and execution: whether script_name is resolved relative to the current working directory or another location, and whether it runs directly or via bash/sh, are unspecified. Timestamps are required in the given format, but local time versus UTC is unspecified."
+    ],
+    "responsibilities": [
+      "Verify that script_name refers to an existing file and raise FileNotFoundError if it does not.",
+      "Record a start timestamp, execute the backup script, and record an end timestamp.",
+      "Capture the script's exit status and return it in the result dict under 'exit_status'.",
+      "Write start_time, end_time, and status for the run to the JSON file at log_file."
+    ],
+    "preconditions": [
+      "script_name is a string path to the backup script; its default is 'backup.sh'.",
+      "log_file is a string path to the JSON log file; its default is '/home/user/backup_log.json'.",
+      "The caller has permission to execute the script and write to log_file."
+    ],
+    "postconditions": [
+      "On successful return, the result is a dict with exactly the keys 'start_time', 'end_time', and 'exit_status'.",
+      "'start_time' and 'end_time' are strings formatted as '%Y-%m-%d %H:%M:%S'.",
+      "'exit_status' is an integer equal to the script's exit code, where 0 indicates success and other values indicate an error.",
+      "The run's start time, end time, and status are logged to log_file."
+    ],
+    "invariants": [
+      "'start_time' is not later than 'end_time'.",
+      "The default parameter values are exactly 'backup.sh' and '/home/user/backup_log.json'.",
+      "The returned dict always has the same three keys."
+    ],
+    "edge_cases": [
+      "script_name does not exist: FileNotFoundError is required.",
+      "Script exits non-zero: the return-versus-raise behavior is unspecified.",
+      "log_file exists with invalid JSON or a non-list structure: handling is unspecified.",
+      "Script cannot be executed (for example, missing execute permission or bad shebang): RuntimeError is required for errors executing the script."
+    ],
+    "error_handling": [
+      "FileNotFoundError: raise when the script file does not exist.",
+      "RuntimeError: raise when there is an error executing the script."
+    ],
+    "acceptance_criteria": [
+      {
+        "id": "AC-1",
+        "description": "Missing script file",
+        "expected_behavior": "task_func raises FileNotFoundError when script_name does not exist."
+      },
+      {
+        "id": "AC-2",
+        "description": "Successful script run",
+        "expected_behavior": "Returns a dict with 'start_time', 'end_time' (formatted '%Y-%m-%d %H:%M:%S'), and 'exit_status' equal to 0, and writes the run details to log_file."
+      },
+      {
+        "id": "AC-3",
+        "description": "Script execution error",
+        "expected_behavior": "task_func raises RuntimeError when the script cannot be executed."
+      },
+      {
+        "id": "AC-4",
+        "description": "Timestamp ordering",
+        "expected_behavior": "The parsed start_time is less than or equal to the parsed end_time."
+      },
+      {
+        "id": "AC-5",
+        "description": "Default parameters",
+        "expected_behavior": "Calling task_func() with no arguments uses 'backup.sh' and '/home/user/backup_log.json'."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md: `task_func` Implementation Plan\n\nSource: `SPEC.json` (`task_id: task_spec`)\n\n## 1. Resolved Decisions\n\nThe spec leaves several behaviors unspecified. This plan fixes each one so implementation and tests can proceed. Each decision should be confirmed or overridden before coding.\n\n| ID | Unspecified behavior | Decision |\n|----|----------------------|----------|\n| D1 | Non-zero script exit | **Return** the dict with `exit_status` set to the code. Raise only for execution failures. Rationale: the postcondition says non-zero codes \"indicate an error\" in the returned value, and `RuntimeError` is reserved for execution failures. |\n| D2 | Log file write mode | **Append** a record to a JSON list. Create the file as `[]` if absent. |\n| D3 | Existing log is invalid JSON or not a list | **Fail fast with `RuntimeError` before running the script.** Do not overwrite, so the existing data is preserved and the backup never runs without a record. |\n| D4 | Logging on error paths | Log **completed runs only** (any exit code, including non-zero). Do not log on `FileNotFoundError`, or on `RuntimeError` from execution failure, because no exit status exists. |\n| D5 | Script resolution | Use `script_name` as given. Relative paths resolve against the CWD. Convert to an absolute path with `os.path.abspath` before execution. |\n| D6 | Execution mode | Execute directly (`[abs_path]`, no shell, `shell=False`), so the shebang and execute bit govern behavior. This matches the spec's \"bad shebang\" edge case. |\n| D7 | Timezone | **Local time** via `datetime.now()`, formatted `%Y-%m-%d %H:%M:%S`. |\n| D8 | Log record schema | `{\"start_time\": str, \"end_time\": str, \"exit_status\": int}`, the same keys as the return value. |\n| D9 | Timeout | None by default. Recorded as open item OI-1. |\n\n## 2. Module Structure\n\n```\ntask_module.py\n  DEFAULT_SCRIPT_NAME = 'backup.sh'\n  DEFAULT_LOG_FILE    = '/home/user/backup_log.json'\n  TS_FORMAT           = '%Y-%m-%d %H:%M:%S'\n\n  _validate_path_arg(value, name) -> str\n  _check_script(path) -> None\n  _load_log(log_file) -> list          # validates or creates\n  _check_log_writable(log_file) -> None\n  _run_script(abs_path) -> int\n  _append_log(log_file, record) -> None  # atomic write\n  task_func(script_name=DEFAULT_SCRIPT_NAME, log_file=DEFAULT_LOG_FILE) -> dict\n```\n\n## 3. Helper Logic\n\n**`_validate_path_arg(value, name)`**\n- If `value` is not `str` or `os.PathLike`, raise `TypeError`.\n- Convert `PathLike` with `os.fspath`.\n- If the string is empty or contains `'\\x00'`, raise `ValueError`.\n- Return the string.\n\n**`_check_script(path)`**\n- If `not os.path.isfile(path)`, raise `FileNotFoundError(path)`. This covers missing files, directories, and empty strings.\n- If `not os.access(path, os.X_OK)`, raise `RuntimeError(\"script not executable\")`. This is a pre-flight check that avoids running Popen for a known failure. It fulfills AC-3 for missing execute permission.\n\n**`_load_log(log_file)`**\n- If the file does not exist, return `[]`.\n- Open and `json.load` inside `try`. On `json.JSONDecodeError` or `UnicodeDecodeError`, raise `RuntimeError(\"log file is invalid JSON\")`.\n- If the result is not `list`, raise `RuntimeError(\"log file is not a JSON list\")`.\n- Catch `OSError` on read and raise `RuntimeError` with chaining (`from exc`).\n\n**`_check_log_writable(log_file)`**\n- If the file exists, `os.access(log_file, os.W_OK)` must be true. Otherwise, `os.access(os.path.dirname(abspath) or '.', os.W_OK)` must be true for a new file. Any failure raises `RuntimeError`.\n- This runs before the script executes, so a permission failure does not occur after the backup has already run.\n\n**`_run_script(abs_path)`**\n- `subprocess.run([abs_path], shell=False, stdout=PIPE, stderr=PIPE, check=False)`.\n- Wrap in `try`. Catch `OSError` (covers `PermissionError`, `ENOEXEC` for bad shebang, and `ENOENT` for a missing interpreter) and raise `RuntimeError(f\"cannot execute {abs_path}\") from exc`.\n- Read `returncode`. Assert `isinstance(rc, int) and not isinstance(rc, bool)`. Negative values mean the process was killed by a signal and are returned as-is (documented).\n- Include a truncated stderr tail (for example, the last 500 bytes decoded with `errors='replace'`) in the log message on non-zero exit only, if desired. This is optional and not required by the spec.\n\n**`_append_log(log_file, record)`**\n- Load the existing list (already validated by `_load_log`), append `record`.\n- Write atomically: `tempfile.NamedTemporaryFile(dir=dirname, delete=False)`, `json.dump(..., indent=2)`, `flush`, `os.fsync`, then `os.replace(tmp, log_file)`.\n- On any `OSError`, remove the temp file and raise `RuntimeError(\"backup ran with exit_status=N but log write failed\")`. The message includes the exit status so the result is not lost.\n\n**Timestamp helpers**\n- `now_str()` returns `datetime.now().strftime(TS_FORMAT)`.\n- Keep the `datetime` objects and format at the end so that ordering can be checked before formatting.\n\n## 4. `task_func` Control Flow\n\n```\n1. script = _validate_path_arg(script_name, 'script_name')\n2. log    = _validate_path_arg(log_file, 'log_file')\n3. abs_script = os.path.abspath(script)\n4. _check_script(abs_script)                 # FileNotFoundError / RuntimeError (AC-1, AC-3)\n5. existing = _load_log(log)                 # RuntimeError (D3)\n6. _check_log_writable(log)                  # RuntimeError before execution\n7. start_dt = datetime.now(); t0 = time.monotonic()\n8. rc = _run_script(abs_script)              # RuntimeError (AC-3)\n9. end_dt = datetime.now()\n10. if end_dt < start_dt: end_dt = start_dt  # clock-step guard (see §5)\n11. start_s, end_s = fmt(start_dt), fmt(end_dt)\n12. result = {'start_time': start_s, 'end_time': end_s, 'exit_status': rc}\n13. _append_log(log, dict(result))            # log only completed runs (D4)\n14. return result\n```\n\nSteps 4 through 6 are pre-flight checks. All failures that can be detected without running the script occur there, so a backup never runs without a valid record path.\n\n## 5. Invariants and Numerical Guards\n\n| Invariant | Enforcement |\n|-----------|-------------|\n| `start_time <= end_time` (INV-1, AC-4) | Capture `start_dt` before execution and `end_dt` after. If wall clock stepped backward (NTP), clamp `end_dt = start_dt` (step 10). Comparison uses `datetime` objects, not strings. Optional: compute `elapsed = time.monotonic() - t0` for logging only. Never derive end from start plus elapsed, because that changes the displayed clock. |\n| Default args are exactly `'backup.sh'` and `'/home/user/backup_log.json'` (INV-2, AC-5) | Module constants are the only source of defaults. Signature uses the constants. Tests assert `inspect.signature` defaults. |\n| Return dict has exactly three keys (INV-3) | Built as a single dict literal in step 12. Tests assert `set(result) == {'start_time','end_time','exit_status'}`. |\n| `exit_status` is `int` | Type guard on `returncode` in `_run_script`. The `bool` exclusion prevents `True` from passing. |\n| Timestamp format | Formatting is the only string-producing path. Tests parse each value with `datetime.strptime(v, TS_FORMAT)`, which also rejects extra characters. |\n| Second resolution | Sub-second precision is discarded by `strftime`. Equal start and end values are valid under AC-4 (`<=`). |\n\n## 6. Edge Cases and Error Conditions\n\n| Condition | Source | Handling | Raised / Returned |\n|-----------|--------|----------|-------------------|\n| Script missing | AC-1, error_handling | `_check_script` `isfile` | `FileNotFoundError` |\n| Script is a directory | Derived | `isfile` is false | `FileNotFoundError` |\n| Empty `script_name` | Derived | `_validate_path_arg` | `ValueError` |\n| Non-string argument | Derived | `_validate_path_arg` | `TypeError` |\n| Null byte in path | Derived | `_validate_path_arg` | `ValueError` |\n| No execute permission | AC-3 | `os.access` pre-check and `PermissionError` from Popen | `RuntimeError` |\n| Bad shebang or missing interpreter | AC-3 | `OSError` from Popen (`ENOEXEC` / `ENOENT`) | `RuntimeError` |\n| Script exits non-zero | Edge case, D1 | Return code | Dict with `exit_status != 0`, logged |\n| Script killed by signal | Derived | Negative `returncode` | Dict with negative `exit_status`, logged |\n| Log is invalid JSON | Edge case, D3 | `_load_log` | `RuntimeError`, no script run |\n| Log is not a list | Edge case, D3 | `_load_log` | `RuntimeError`, no script run |\n| Log not readable or writable | Derived | `_load_log`, `_check_log_writable` | `RuntimeError`, no script run |\n| Log missing | Derived, D2 | Created as `[]` on write | Success |\n| Log write fails after run | Derived | `_append_log` `OSError` | `RuntimeError` including exit status |\n| Wall clock moves backward | INV-1 | Step 10 clamp | Ordering preserved |\n| Log directory missing | Derived | `_check_log_writable` on dirname | `RuntimeError` before run |\n\n## 7. Test Plan\n\n| Test | Covers |\n|------|--------|\n| `test_missing_script` | AC-1, `FileNotFoundError`, no log file created |\n| `test_success_returns_and_logs` | AC-2: keys, formats, `exit_status == 0`, one log entry appended |\n| `test_nonzero_exit_returns_dict` | D1: script `exit 3` returns `exit_status == 3`, logged |\n| `test_not_executable` | AC-3: `chmod -x` yields `RuntimeError` |\n| `test_bad_shebang` | AC-3: `#!/nonexistent` yields `RuntimeError` |\n| `test_timestamp_order` | AC-4: `strptime` on both values, `start <= end` |\n| `test_clock_backward_clamped` | INV-1: mock `datetime.now` to return earlier value on second call, end equals start |\n| `test_defaults` | AC-5: `inspect.signature` defaults; with fixture files at default paths, call with no args |\n| `test_keys_exact` | INV-3: `set(result) == expected` |\n| `test_invalid_json_log_no_run` | D3: marker script not executed (check side-effect file absent) |\n| `test_nonlist_log_no_run` | D3: JSON object in log raises `RuntimeError` |\n| `test_log_created_when_absent` | D2: new file contains one-element list |\n| `test_append_preserves_entries` | D2: two calls yield two entries |\n| `test_log_unwritable_no_run` | Pre-flight: read-only log, script not executed |\n| `test_type_guards` | `TypeError` for `None`, `int`; `ValueError` for `''` and null byte |\n| `test_pathlike_accepted` | `os.PathLike` inputs work |\n| `test_write_failure_after_run` | Error message includes exit status |\n| `test_atomic_write` | Simulated `os.replace` failure leaves original log intact |\n\nTests should use `tmp_path` fixtures and a marker-file script (`echo ran >> marker`) to verify execution order.\n\n## 8. Open Items\n\n- **OI-1:** Script timeout. None is specified. If added, use `subprocess.TimeoutExpired`, map to `RuntimeError`, and decide whether to log.\n- **OI-2:** Whether `RuntimeError` for non-zero exit (the alternative to D1) is required by the product owner. If so, only steps 12 and 13 change.\n- **OI-3:** Whether stdout and stderr should be persisted in the log. Currently excluded.\n- **OI-4:** Whether `/home/user/` is guaranteed to exist in deployment. The default path assumes it.\n- **OI-5:** Whether local time (D7) is acceptable for multi-timezone deployments. UTC is a one-line change.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "test_default_parameters (__main__.TestTaskFuncSpec.test_default_parameters) ... ok\ntest_missing_script_raises_file_not_found (__main__.TestTaskFuncSpec.test_missing_script_raises_file_not_found) ... ok\ntest_successful_run_returns_contract (__main__.TestTaskFuncSpec.test_successful_run_returns_contract) ... ok\ntest_successful_run_writes_log_file (__main__.TestTaskFuncSpec.test_successful_run_writes_log_file) ... ok\ntest_unexecutable_script_raises_runtime_error (__main__.TestTaskFuncSpec.test_unexecutable_script_raises_runtime_error) ... ok\n\n----------------------------------------------------------------------\nRan 5 tests in 1.040s\n\nOK"
+    }
+  ],
+  "final_code": "import subprocess\nimport os\nimport json\nimport tempfile\nfrom datetime import datetime\n\nTS_FORMAT = '%Y-%m-%d %H:%M:%S'\n\n\ndef _validate_path_arg(value, name):\n    if not isinstance(value, (str, os.PathLike)):\n        raise TypeError(f\"{name} must be a str or os.PathLike, not {type(value).__name__}\")\n    value = os.fspath(value)\n    if not isinstance(value, str):\n        raise TypeError(f\"{name} must resolve to a str\")\n    if value == '' or '\\x00' in value:\n        raise ValueError(f\"{name} is empty or contains a null byte\")\n    return value\n\n\ndef _check_script(path):\n    if not os.path.isfile(path):\n        raise FileNotFoundError(path)\n    if not os.access(path, os.X_OK):\n        raise RuntimeError(\"script not executable\")\n\n\ndef _load_log(log_file):\n    if not os.path.exists(log_file):\n        return []\n    try:\n        with open(log_file, 'r', encoding='utf-8') as fh:\n            data = json.load(fh)\n    except (json.JSONDecodeError, UnicodeDecodeError) as exc:\n        raise RuntimeError(\"log file is invalid JSON\") from exc\n    except OSError as exc:\n        raise RuntimeError(f\"cannot read log file: {log_file}\") from exc\n    if not isinstance(data, list):\n        raise RuntimeError(\"log file is not a JSON list\")\n    return data\n\n\ndef _check_log_writable(log_file):\n    abs_log = os.path.abspath(log_file)\n    if os.path.exists(abs_log):\n        if not os.access(abs_log, os.W_OK):\n            raise RuntimeError(f\"log file not writable: {log_file}\")\n    else:\n        log_dir = os.path.dirname(abs_log) or '.'\n        if not os.access(log_dir, os.W_OK):\n            raise RuntimeError(f\"log directory not writable: {log_dir}\")\n\n\ndef _run_script(abs_path):\n    try:\n        proc = subprocess.run(\n            [abs_path],\n            shell=False,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            check=False,\n        )\n    except OSError as exc:\n        raise RuntimeError(f\"cannot execute {abs_path}\") from exc\n    rc = proc.returncode\n    if not (isinstance(rc, int) and not isinstance(rc, bool)):\n        raise RuntimeError(\"unexpected exit status type\")\n    # Negative values indicate termination by a signal and are returned as-is.\n    return rc\n\n\ndef _append_log(log_file, existing, record):\n    abs_log = os.path.abspath(log_file)\n    log_dir = os.path.dirname(abs_log) or '.'\n    entries = list(existing)\n    entries.append(record)\n    tmp_path = None\n    try:\n        fd, tmp_path = tempfile.mkstemp(dir=log_dir, prefix='.backup_log_', suffix='.tmp')\n        with os.fdopen(fd, 'w', encoding='utf-8') as fh:\n            json.dump(entries, fh, indent=2)\n            fh.flush()\n            os.fsync(fh.fileno())\n        os.replace(tmp_path, abs_log)\n        tmp_path = None\n    except OSError as exc:\n        raise RuntimeError(\n            f\"backup ran with exit_status={record['exit_status']} but log write failed\"\n        ) from exc\n    finally:\n        if tmp_path is not None:\n            try:\n                os.remove(tmp_path)\n            except OSError:\n                pass\n\n\ndef task_func(script_name='backup.sh', log_file='/home/user/backup_log.json'):\n    script = _validate_path_arg(script_name, 'script_name')\n    log = _validate_path_arg(log_file, 'log_file')\n\n    abs_script = os.path.abspath(script)\n    _check_script(abs_script)\n    existing = _load_log(log)\n    _check_log_writable(log)\n\n    start_dt = datetime.now()\n    rc = _run_script(abs_script)\n    end_dt = datetime.now()\n    if end_dt < start_dt:\n        end_dt = start_dt\n\n    start_s = start_dt.strftime(TS_FORMAT)\n    end_s = end_dt.strftime(TS_FORMAT)\n\n    result = {'start_time': start_s, 'end_time': end_s, 'exit_status': rc}\n    _append_log(log, existing, dict(result))\n    return result",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.505,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nRuns the provided backup shell script and logs the start time, end time, and status in a specified JSON log file.\nThe function should raise the exception for: FileNotFoundError: If the script",
+      "response_text": "{\"action\": \"ask\", \"questions\": [\"When the script exits with a non-zero status, should the function raise RuntimeError or return a dict with that exit_status? The requirement says RuntimeError is raised for 'an error executing the script', but also that non-zero exit_status values indicate an error. If a non-zero exit should raise, is the exit_status ever returned as non-zero, and is the log entry still written before the exception?\", \"How should the JSON log file be written? Should each run overwrite the file with a single object, or append to a JSON array of records? What should happen if the log file already exists with invalid JSON or a non-list structure, and does the log get written when the script is missing (FileNotFoundError) or fails (RuntimeError)?\", \"How should script_name be resolved and executed: relative to the current working directory or to some other location, and should it be run directly (requiring an executable bit and shebang) or explicitly via bash/sh? Also, should the timestamps use local time or UTC?\"]}",
+      "usage": {
+        "prompt_tokens": 462,
+        "completion_tokens": 776,
+        "total_tokens": 1238,
+        "reasoning_tokens": 460,
+        "cost_usd": 0.000429858
+      },
+      "structured_output": {
+        "questions": [
+          "When the script exits with a non-zero status, should the function raise RuntimeError or return a dict with that exit_status? The requirement says RuntimeError is raised for 'an error executing the script', but also that non-zero exit_status values indicate an error. If a non-zero exit should raise, is the exit_status ever returned as non-zero, and is the log entry still written before the exception?",
+          "How should the JSON log file be written? Should each run overwrite the file with a single object, or append to a JSON array of records? What should happen if the log file already exists with invalid JSON or a non-list structure, and does the log get written when the script is missing (FileNotFoundError) or fails (RuntimeError)?",
+          "How should script_name be resolved and executed: relative to the current working directory or to some other location, and should it be run directly (requiring an executable bit and shebang) or explicitly via bash/sh? Also, should the timestamps use local time or UTC?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 6.195,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"When the script exits with a non-zero status, should the function raise RuntimeError or return a dict with that exit_status? If a non-zero exit should raise, is the exit_status ever returned as non-zero, and is the log entry still written before the exception?\", \"answer\": \"The specification does not say whether a non-zero exit raises or returns. It lists RuntimeError for 'an error executing the script' and states that exit_status is 0 for success and other values indicate an error. Because exit_status is part of the returned dict, a non-zero value can be returned, but the specification does not state when that happens. It also does not say whether the log entry is written before an exception is raised.\"}, {\"question\": \"How should the JSON log file be written? Should each run overwrite the file with a single object, or append to a JSON array of records? What should happen if the log file already exists with invalid JSON or a non-list structure, and does the log get written when the script is missing (FileNotFoundError) or fails (RuntimeError)?\", \"answer\": \"The specification only says the start time, end time, and exit status are logged in a specified JSON log file, with a default path of /home/user/backup_log.json. It does not specify overwrite versus append, handling of an existing file with invalid JSON or a non-list structure, or whether logging occurs when FileNotFoundError or RuntimeError is raised.\"}, {\"question\": \"How should script_name be resolved and executed: relative to the current working directory or to some other location, and should it be run directly (requiring an executable bit and shebang) or explicitly via bash/sh? Also, should the timestamps use local time or UTC?\", \"answer\": \"The specification gives the default script_name as 'backup.sh' but does not say how it is resolved (current working directory or another location) or whether it is run directly or through bash/sh. It requires timestamps in the format '%Y-%m-%d %H:%M:%S' but does not specify local time or UTC.\"}]",
+      "usage": {
+        "prompt_tokens": 868,
+        "completion_tokens": 1129,
+        "total_tokens": 1997,
+        "reasoning_tokens": 500,
+        "cost_usd": 0.000644787
+      },
+      "structured_output": [
+        {
+          "question": "When the script exits with a non-zero status, should the function raise RuntimeError or return a dict with that exit_status? If a non-zero exit should raise, is the exit_status ever returned as non-zero, and is the log entry still written before the exception?",
+          "answer": "The specification does not say whether a non-zero exit raises or returns. It lists RuntimeError for 'an error executing the script' and states that exit_status is 0 for success and other values indicate an error. Because exit_status is part of the returned dict, a non-zero value can be returned, but the specification does not state when that happens. It also does not say whether the log entry is written before an exception is raised."
+        },
+        {
+          "question": "How should the JSON log file be written? Should each run overwrite the file with a single object, or append to a JSON array of records? What should happen if the log file already exists with invalid JSON or a non-list structure, and does the log get written when the script is missing (FileNotFoundError) or fails (RuntimeError)?",
+          "answer": "The specification only says the start time, end time, and exit status are logged in a specified JSON log file, with a default path of /home/user/backup_log.json. It does not specify overwrite versus append, handling of an existing file with invalid JSON or a non-list structure, or whether logging occurs when FileNotFoundError or RuntimeError is raised."
+        },
+        {
+          "question": "How should script_name be resolved and executed: relative to the current working directory or to some other location, and should it be run directly (requiring an executable bit and shebang) or explicitly via bash/sh? Also, should the timestamps use local time or UTC?",
+          "answer": "The specification gives the default script_name as 'backup.sh' but does not say how it is resolved (current working directory or another location) or whether it is run directly or through bash/sh. It requires timestamps in the format '%Y-%m-%d %H:%M:%S' but does not specify local time or UTC."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.165,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nRuns the provided backup shell script and logs the start time, end time, and status in a specified JSON log file.\nThe function should raise the exception for: FileNotFoundError: If the script file does not exis",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Define task_func(script_name, log_file) to run a backup shell script, record its start time, end time, and exit status in a JSON log file, and return those values in a dict.\",\"interface_contract\":\"def task_func(script_name='backup.sh', log_file='/home/user/backup_log.json') -> dict; returns {'start_time': str, 'end_time': str, 'exit_status': int}; timestamps use format '%Y-%m-%d %H:%M:%S'; raises FileNotFoundError or RuntimeError as specified in error_handling.\",\"clarified_decisions\":[\"Non-zero exit: the specification does not state whether a non-zero exit raises RuntimeError or returns a dict with that exit_status; this behavior is unspecified.\",\"Log file: overwrite versus append, handling of an existing file with invalid JSON or a non-list structure, and whether the log is written on FileNotFoundError or RuntimeError are all unspecified.\",\"Script resolution and execution: whether script_name is resolved relative to the current working directory or another location, and whether it runs directly or via bash/sh, are unspecified. Timestamps are required in the given format, but local time versus UTC is unspecified.\"],\"responsibilities\":[\"Verify that script_name refers to an existing file and raise FileNotFoundError if it does not.\",\"Record a start timestamp, execute the backup script, and record an end timestamp.\",\"Capture the script's exit status and return it in the result dict under 'exit_status'.\",\"Write start_time, end_time, and status for the run to the JSON file at log_file.\"],\"preconditions\":[\"script_name is a string path to the backup script; its default is 'backup.sh'.\",\"log_file is a string path to the JSON log file; its default is '/home/user/backup_log.json'.\",\"The caller has permission to execute the script and write to log_file.\"],\"postconditions\":[\"On successful return, the result is a dict with exactly the keys 'start_time', 'end_time', and 'exit_status'.\",\"'start_time' and 'end_time' are strings formatted as '%Y-%m-%d %H:%M:%S'.\",\"'exit_status' is an integer equal to the script's exit code, where 0 indicates success and other values indicate an error.\",\"The run's start time, end time, and status are logged to log_file.\"],\"invariants\":[\"'start_time' is not later than 'end_time'.\",\"The default parameter values are exactly 'backup.sh' and '/home/user/backup_log.json'.\",\"The returned dict always has the same three keys.\"],\"edge_cases\":[\"script_name does not exist: FileNotFoundError is required.\",\"Script exits non-zero: the return-versus-raise behavior is unspecified.\",\"log_file exists with invalid JSON or a non-list structure: handling is unspecified.\",\"Script cannot be executed (for example, missing execute permission or bad shebang): RuntimeError is required for errors executing the script.\"],\"error_handling\":[\"FileNotFoundError: raise when the script file does not exist.\",\"RuntimeError: raise when there is an error executing the script.\"],\"acceptance_criteria\":[{\"id\":\"AC-1\",\"description\":\"Missing script file\",\"expected_behavior\":\"task_func raises FileNotFoundError when script_name does not exist.\"},{\"id\":\"AC-2\",\"description\":\"Successful script run\",\"expected_behavior\":\"Returns a dict with 'start_time', 'end_time' (formatted '%Y-%m-%d %H:%M:%S'), and 'exit_status' equal to 0, and writes the run details to log_file.\"},{\"id\":\"AC-3\",\"description\":\"Script execution error\",\"expected_behavior\":\"task_func raises RuntimeError when the script cannot be executed.\"},{\"id\":\"AC-4\",\"description\":\"Timestamp ordering\",\"expected_behavior\":\"The parsed start_time is less than or equal to the parsed end_time.\"},{\"id\":\"AC-5\",\"description\":\"Default parameters\",\"expected_behavior\":\"Calling task_func() with no arguments uses 'backup.sh' and '/home/user/backup_log.json'.\"}]}",
+      "usage": {
+        "prompt_tokens": 1283,
+        "completion_tokens": 2125,
+        "total_tokens": 3408,
+        "reasoning_tokens": 802,
+        "cost_usd": 0.001178892
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 28.937,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Define task_func(script_name, log_file) to run a backup shell script, record its start time, end time, ",
+      "response_text": "# PLAN.md: `task_func` Implementation Plan\n\nSource: `SPEC.json` (`task_id: task_spec`)\n\n## 1. Resolved Decisions\n\nThe spec leaves several behaviors unspecified. This plan fixes each one so implementation and tests can proceed. Each decision should be confirmed or overridden before coding.\n\n| ID | Unspecified behavior | Decision |\n|----|----------------------|----------|\n| D1 | Non-zero script exit | **Return** the dict with `exit_status` set to the code. Raise only for execution failures. Rationale: the postcondition says non-zero codes \"indicate an error\" in the returned value, and `RuntimeError` is reserved for execution failures. |\n| D2 | Log file write mode | **Append** a record to a JSON list. Create the file as `[]` if absent. |\n| D3 | Existing log is invalid JSON or not a list | **Fail fast with `RuntimeError` before running the script.** Do not overwrite, so the existing data is preserved and the backup never runs without a record. |\n| D4 | Logging on error paths | Log **completed runs only** (any exit code, including non-zero). Do not log on `FileNotFoundError`, or on `RuntimeError` from execution failure, because no exit status exists. |\n| D5 | Script resolution | Use `script_name` as given. Relative paths resolve against the CWD. Convert to an absolute path with `os.path.abspath` before execution. |\n| D6 | Execution mode | Execute directly (`[abs_path]`, no shell, `shell=False`), so the shebang and execute bit govern behavior. This matches the spec's \"bad shebang\" edge case. |\n| D7 | Timezone | **Local time** via `datetime.now()`, formatted `%Y-%m-%d %H:%M:%S`. |\n| D8 | Log record schema | `{\"start_time\": str, \"end_time\": str, \"exit_status\": int}`, the same keys as the return value. |\n| D9 | Timeout | None by default. Recorded as open item OI-1. |\n\n## 2. Module Structure\n\n```\ntask_module.py\n  DEFAULT_SCRIPT_NAME = 'backup.sh'\n  DEFAULT_LOG_FILE    = '/home/user/backup_log.json'\n  TS_FORMAT           = '%Y-%m-%d %H:%M:%S'\n\n  _validate_path_arg(value, name) -> str\n  _check_script(path) -> None\n  _load_log(log_file) -> list          # validates or creates\n  _check_log_writable(log_file) -> None\n  _run_script(abs_path) -> int\n  _append_log(log_file, record) -> None  # atomic write\n  task_func(script_name=DEFAULT_SCRIPT_NAME, log_file=DEFAULT_LOG_FILE) -> dict\n```\n\n## 3. Helper Logic\n\n**`_validate_path_arg(value, name)`**\n- If `value` is not `str` or `os.PathLike`, raise `TypeError`.\n- Convert `PathLike` with `os.fspath`.\n- If the string is empty or contains `'\\x00'`, raise `ValueError`.\n- Return the string.\n\n**`_check_script(path)`**\n- If `not os.path.isfile(path)`, raise `FileNotFoundError(path)`. This covers missing files, directories, and empty strings.\n- If `not os.access(path, os.X_OK)`, raise `RuntimeError(\"script not executable\")`. This is a pre-flight check that avoids running Popen for a known failure. It fulfills AC-3 for missing execute permission.\n\n**`_load_log(log_file)`**\n- If the file does not exist, return `[]`.\n- Open and `json.load` inside `try`. On `json.JSONDecodeError` or `UnicodeDecodeError`, raise `RuntimeError(\"log file is invalid JSON\")`.\n- If the result is not `list`, raise `RuntimeError(\"log file is not a JSON list\")`.\n- Catch `OSError` on read and raise `RuntimeError` with chaining (`from exc`).\n\n**`_check_log_writable(log_file)`**\n- If the file exists, `os.access(log_file, os.W_OK)` must be true. Otherwise, `os.access(os.path.dirname(abspath) or '.', os.W_OK)` must be true for a new file. Any failure raises `RuntimeError`.\n- This runs before the script executes, so a permission failure does not occur after the backup has already run.\n\n**`_run_script(abs_path)`**\n- `subprocess.run([abs_path], shell=False, stdout=PIPE, stderr=PIPE, check=False)`.\n- Wrap in `try`. Catch `OSError` (covers `PermissionError`, `ENOEXEC` for bad shebang, and `ENOENT` for a missing interpreter) and raise `RuntimeError(f\"cannot execute {abs_path}\") from exc`.\n- Read `returncode`. Assert `isinstance(rc, int) and not isinstance(rc, bool)`. Negative values mean the process was killed by a signal and are returned as-is (documented).\n- Include a truncated stderr tail (for example, the last 500 bytes decoded with `errors='replace'`) in the log message on non-zero exit only, if desired. This is optional and not required by the spec.\n\n**`_append_log(log_file, record)`**\n- Load the existing list (already validated by `_load_log`), append `record`.\n- Write atomically: `tempfile.NamedTemporaryFile(dir=dirname, delete=False)`, `json.dump(..., indent=2)`, `flush`, `os.fsync`, then `os.replace(tmp, log_file)`.\n- On any `OSError`, remove the temp file and raise `RuntimeError(\"backup ran with exit_status=N but log write failed\")`. The message includes the exit status so the result is not lost.\n\n**Timestamp helpers**\n- `now_str()` returns `datetime.now().strftime(TS_FORMAT)`.\n- Keep the `datetime` objects and format at the end so that ordering can be checked before formatting.\n\n## 4. `task_func` Control Flow\n\n```\n1. script = _validate_path_arg(script_name, 'script_name')\n2. log    = _validate_path_arg(log_file, 'log_file')\n3. abs_script = os.path.abspath(script)\n4. _check_script(abs_script)                 # FileNotFoundError / RuntimeError (AC-1, AC-3)\n5. existing = _load_log(log)                 # RuntimeError (D3)\n6. _check_log_writable(log)                  # RuntimeError before execution\n7. start_dt = datetime.now(); t0 = time.monotonic()\n8. rc = _run_script(abs_script)              # RuntimeError (AC-3)\n9. end_dt = datetime.now()\n10. if end_dt < start_dt: end_dt = start_dt  # clock-step guard (see §5)\n11. start_s, end_s = fmt(start_dt), fmt(end_dt)\n12. result = {'start_time': start_s, 'end_time': end_s, 'exit_status': rc}\n13. _append_log(log, dict(result))            # log only completed runs (D4)\n14. return result\n```\n\nSteps 4 through 6 are pre-flight checks. All failures that can be detected without running the script occur there, so a backup never runs without a valid record path.\n\n## 5. Invariants and Numerical Guards\n\n| Invariant | Enforcement |\n|-----------|-------------|\n| `start_time <= end_time` (INV-1, AC-4) | Capture `start_dt` before execution and `end_dt` after. If wall clock stepped backward (NTP), clamp `end_dt = start_dt` (step 10). Comparison uses `datetime` objects, not strings. Optional: compute `elapsed = time.monotonic() - t0` for logging only. Never derive end from start plus elapsed, because that changes the displayed clock. |\n| Default args are exactly `'backup.sh'` and `'/home/user/backup_log.json'` (INV-2, AC-5) | Module constants are the only source of defaults. Signature uses the constants. Tests assert `inspect.signature` defaults. |\n| Return dict has exactly three keys (INV-3) | Built as a single dict literal in step 12. Tests assert `set(result) == {'start_time','end_time','exit_status'}`. |\n| `exit_status` is `int` | Type guard on `returncode` in `_run_script`. The `bool` exclusion prevents `True` from passing. |\n| Timestamp format | Formatting is the only string-producing path. Tests parse each value with `datetime.strptime(v, TS_FORMAT)`, which also rejects extra characters. |\n| Second resolution | Sub-second precision is discarded by `strftime`. Equal start and end values are valid under AC-4 (`<=`). |\n\n## 6. Edge Cases and Error Conditions\n\n| Condition | Source | Handling | Raised / Returned |\n|-----------|--------|----------|-------------------|\n| Script missing | AC-1, error_handling | `_check_script` `isfile` | `FileNotFoundError` |\n| Script is a directory | Derived | `isfile` is false | `FileNotFoundError` |\n| Empty `script_name` | Derived | `_validate_path_arg` | `ValueError` |\n| Non-string argument | Derived | `_validate_path_arg` | `TypeError` |\n| Null byte in path | Derived | `_validate_path_arg` | `ValueError` |\n| No execute permission | AC-3 | `os.access` pre-check and `PermissionError` from Popen | `RuntimeError` |\n| Bad shebang or missing interpreter | AC-3 | `OSError` from Popen (`ENOEXEC` / `ENOENT`) | `RuntimeError` |\n| Script exits non-zero | Edge case, D1 | Return code | Dict with `exit_status != 0`, logged |\n| Script killed by signal | Derived | Negative `returncode` | Dict with negative `exit_status`, logged |\n| Log is invalid JSON | Edge case, D3 | `_load_log` | `RuntimeError`, no script run |\n| Log is not a list | Edge case, D3 | `_load_log` | `RuntimeError`, no script run |\n| Log not readable or writable | Derived | `_load_log`, `_check_log_writable` | `RuntimeError`, no script run |\n| Log missing | Derived, D2 | Created as `[]` on write | Success |\n| Log write fails after run | Derived | `_append_log` `OSError` | `RuntimeError` including exit status |\n| Wall clock moves backward | INV-1 | Step 10 clamp | Ordering preserved |\n| Log directory missing | Derived | `_check_log_writable` on dirname | `RuntimeError` before run |\n\n## 7. Test Plan\n\n| Test | Covers |\n|------|--------|\n| `test_missing_script` | AC-1, `FileNotFoundError`, no log file created |\n| `test_success_returns_and_logs` | AC-2: keys, formats, `exit_status == 0`, one log entry appended |\n| `test_nonzero_exit_returns_dict` | D1: script `exit 3` returns `exit_status == 3`, logged |\n| `test_not_executable` | AC-3: `chmod -x` yields `RuntimeError` |\n| `test_bad_shebang` | AC-3: `#!/nonexistent` yields `RuntimeError` |\n| `test_timestamp_order` | AC-4: `strptime` on both values, `start <= end` |\n| `test_clock_backward_clamped` | INV-1: mock `datetime.now` to return earlier value on second call, end equals start |\n| `test_defaults` | AC-5: `inspect.signature` defaults; with fixture files at default paths, call with no args |\n| `test_keys_exact` | INV-3: `set(result) == expected` |\n| `test_invalid_json_log_no_run` | D3: marker script not executed (check side-effect file absent) |\n| `test_nonlist_log_no_run` | D3: JSON object in log raises `RuntimeError` |\n| `test_log_created_when_absent` | D2: new file contains one-element list |\n| `test_append_preserves_entries` | D2: two calls yield two entries |\n| `test_log_unwritable_no_run` | Pre-flight: read-only log, script not executed |\n| `test_type_guards` | `TypeError` for `None`, `int`; `ValueError` for `''` and null byte |\n| `test_pathlike_accepted` | `os.PathLike` inputs work |\n| `test_write_failure_after_run` | Error message includes exit status |\n| `test_atomic_write` | Simulated `os.replace` failure leaves original log intact |\n\nTests should use `tmp_path` fixtures and a marker-file script (`echo ran >> marker`) to verify execution order.\n\n## 8. Open Items\n\n- **OI-1:** Script timeout. None is specified. If added, use `subprocess.TimeoutExpired`, map to `RuntimeError`, and decide whether to log.\n- **OI-2:** Whether `RuntimeError` for non-zero exit (the alternative to D1) is required by the product owner. If so, only steps 12 and 13 change.\n- **OI-3:** Whether stdout and stderr should be persisted in the log. Currently excluded.\n- **OI-4:** Whether `/home/user/` is guaranteed to exist in deployment. The default path assumes it.\n- **OI-5:** Whether local time (D7) is acceptable for multi-timezone deployments. UTC is a one-line change.",
+      "usage": {
+        "prompt_tokens": 1609,
+        "completion_tokens": 6434,
+        "total_tokens": 8043,
+        "reasoning_tokens": 1836,
+        "cost_usd": 0.003344121
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.533,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport subprocess\nimport os\nimport json\nfrom datetime import datetime\ndef task_func(script_name='backup.sh', log_file='/home/user/backup_log.json'):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requireme",
+      "response_text": "```python\nimport subprocess\nimport os\nimport json\nimport tempfile\nfrom datetime import datetime\n\nTS_FORMAT = '%Y-%m-%d %H:%M:%S'\n\n\ndef _validate_path_arg(value, name):\n    if not isinstance(value, (str, os.PathLike)):\n        raise TypeError(f\"{name} must be a str or os.PathLike, not {type(value).__name__}\")\n    value = os.fspath(value)\n    if not isinstance(value, str):\n        raise TypeError(f\"{name} must resolve to a str\")\n    if value == '' or '\\x00' in value:\n        raise ValueError(f\"{name} is empty or contains a null byte\")\n    return value\n\n\ndef _check_script(path):\n    if not os.path.isfile(path):\n        raise FileNotFoundError(path)\n    if not os.access(path, os.X_OK):\n        raise RuntimeError(\"script not executable\")\n\n\ndef _load_log(log_file):\n    if not os.path.exists(log_file):\n        return []\n    try:\n        with open(log_file, 'r', encoding='utf-8') as fh:\n            data = json.load(fh)\n    except (json.JSONDecodeError, UnicodeDecodeError) as exc:\n        raise RuntimeError(\"log file is invalid JSON\") from exc\n    except OSError as exc:\n        raise RuntimeError(f\"cannot read log file: {log_file}\") from exc\n    if not isinstance(data, list):\n        raise RuntimeError(\"log file is not a JSON list\")\n    return data\n\n\ndef _check_log_writable(log_file):\n    abs_log = os.path.abspath(log_file)\n    if os.path.exists(abs_log):\n        if not os.access(abs_log, os.W_OK):\n            raise RuntimeError(f\"log file not writable: {log_file}\")\n    else:\n        log_dir = os.path.dirname(abs_log) or '.'\n        if not os.access(log_dir, os.W_OK):\n            raise RuntimeError(f\"log directory not writable: {log_dir}\")\n\n\ndef _run_script(abs_path):\n    try:\n        proc = subprocess.run(\n            [abs_path],\n            shell=False,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            check=False,\n        )\n    except OSError as exc:\n        raise RuntimeError(f\"cannot execute {abs_path}\") from exc\n    rc = proc.returncode\n    if not (isinstance(rc, int) and not isinstance(rc, bool)):\n        raise RuntimeError(\"unexpected exit status type\")\n    # Negative values indicate termination by a signal and are returned as-is.\n    return rc\n\n\ndef _append_log(log_file, existing, record):\n    abs_log = os.path.abspath(log_file)\n    log_dir = os.path.dirname(abs_log) or '.'\n    entries = list(existing)\n    entries.append(record)\n    tmp_path = None\n    try:\n        fd, tmp_path = tempfile.mkstemp(dir=log_dir, prefix='.backup_log_', suffix='.tmp')\n        with os.fdopen(fd, 'w', encoding='utf-8') as fh:\n            json.dump(entries, fh, indent=2)\n            fh.flush()\n            os.fsync(fh.fileno())\n        os.replace(tmp_path, abs_log)\n        tmp_path = None\n    except OSError as exc:\n        raise RuntimeError(\n            f\"backup ran with exit_status={record['exit_status']} but log write failed\"\n        ) from exc\n    finally:\n        if tmp_path is not None:\n            try:\n                os.remove(tmp_path)\n            except OSError:\n                pass\n\n\ndef task_func(script_name='backup.sh', log_file='/home/user/backup_log.json'):\n    script = _validate_path_arg(script_name, 'script_name')\n    log = _validate_path_arg(log_file, 'log_file')\n\n    abs_script = os.path.abspath(script)\n    _check_script(abs_script)\n    existing = _load_log(log)\n    _check_log_writable(log)\n\n    start_dt = datetime.now()\n    rc = _run_script(abs_script)\n    end_dt = datetime.now()\n    if end_dt < start_dt:\n        end_dt = start_dt\n\n    start_s = start_dt.strftime(TS_FORMAT)\n    end_s = end_dt.strftime(TS_FORMAT)\n\n    result = {'start_time': start_s, 'end_time': end_s, 'exit_status': rc}\n    _append_log(log, existing, dict(result))\n    return result\n```",
+      "usage": {
+        "prompt_tokens": 7205,
+        "completion_tokens": 2562,
+        "total_tokens": 9767,
+        "reasoning_tokens": 1042,
+        "cost_usd": 0.001981485
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 10.717,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport inspect\nimport os\nimport stat\nimport tempfile\nimport unittest\nfrom datetime import datetime\n\nTS_FMT = \"%Y-%m-%d %H:%M:%S\"\n\n\nclass TestTaskFuncSpec(unittest.TestCase):\n\n    def setUp(self):\n        self._tmp = tempfile.TemporaryDirectory()\n        self.dir = self._tmp.name\n        self.log = os.path.join(self.dir, \"backup_log.json\")\n\n    def tearDown(self):\n        self._tmp.cleanup()\n\n    def _write_script(self, name, body, mode=0o755):\n        path = os.path.join(self.dir, name)\n        with open(path, \"w\") as f:\n            f.write(body)\n        os.chmod(path, mode)\n        return path\n\n    # AC-1 / error_handling: FileNotFoundError for missing script\n    def test_missing_script_raises_file_not_found(self):\n        missing = os.path.join(self.dir, \"does_not_exist.sh\")\n        self.assertFalse(os.path.exists(missing))\n        with self.assertRaises(FileNotFoundError):\n            task_func(missing, self.log)\n\n    # AC-2 / postconditions: successful run returns exact keys, formats, exit 0\n    def test_successful_run_returns_contract(self):\n        script = self._write_script(\"ok.sh\", \"#!/bin/sh\\nexit 0\\n\")\n        result = task_func(script, self.log)\n\n        self.assertIsInstance(result, dict)\n        self.assertEqual(set(result.keys()), {\"start_time\", \"end_time\", \"exit_status\"})\n        self.assertIsInstance(result[\"start_time\"], str)\n        self.assertIsInstance(result[\"end_time\"], str)\n        self.assertIs(type(result[\"exit_status\"]), int)\n        self.assertEqual(result[\"exit_status\"], 0)\n\n        start = datetime.strptime(result[\"start_time\"], TS_FMT)\n        end = datetime.strptime(result[\"end_time\"], TS_FMT)\n        # AC-4 / invariant: start not later than end\n        self.assertLessEqual(start, end)\n\n    # AC-2 / postconditions: run details are logged to log_file\n    def test_successful_run_writes_log_file(self):\n        script = self._write_script(\"ok2.sh\", \"#!/bin/sh\\nexit 0\\n\")\n        result = task_func(script, self.log)\n\n        self.assertTrue(os.path.isfile(self.log))\n        with open(self.log, \"r\") as f:\n            content = f.read()\n        self.assertGreater(len(content.strip()), 0)\n        self.assertIn(result[\"start_time\"], content)\n        self.assertIn(result[\"end_time\"], content)\n\n    # AC-3 / error_handling: RuntimeError when script cannot be executed\n    def test_unexecutable_script_raises_runtime_error(self):\n        # Exists but lacks execute permission for everyone (root still cannot exec\n        # a file with no execute bits).\n        script = self._write_script(\"noexec.sh\", \"#!/bin/sh\\nexit 0\\n\", mode=0o644)\n        self.assertTrue(os.path.exists(script))\n        self.assertFalse(os.stat(script).st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))\n        with self.assertRaises(RuntimeError):\n            task_func(script, self.log)\n\n    # AC-5: default parameter values are exactly as specified\n    def test_default_parameters(self):\n        sig = inspect.signature(task_func)\n        params = sig.parameters\n        self.assertIn(\"script_name\", params)\n        self.assertIn(\"log_file\", params)\n        self.assertEqual(params[\"script_name\"].default, \"backup.sh\")\n        self.assertEqual(params[\"log_file\"].default, \"/home/user/backup_log.json\")\n\n\nif __name__ == \"__main__\":\n    unittest.main(verbosity=2, exit=True)\n```",
+      "usage": {
+        "prompt_tokens": 1694,
+        "completion_tokens": 2398,
+        "total_tokens": 4092,
+        "reasoning_tokens": 1083,
+        "cost_usd": 0.001354716
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 12253,
+    "completion_tokens": 14295,
+    "total_tokens": 26548,
+    "reasoning_tokens": 5223,
+    "cost_usd": 0.00828907
+  },
+  "oracle_usage": {
+    "prompt_tokens": 868,
+    "completion_tokens": 1129,
+    "total_tokens": 1997,
+    "reasoning_tokens": 500,
+    "cost_usd": 0.00064479
+  },
+  "total_usage": {
+    "prompt_tokens": 13121,
+    "completion_tokens": 15424,
+    "total_tokens": 28545,
+    "reasoning_tokens": 5723,
+    "cost_usd": 0.00893386
+  },
+  "wall_clock_sec": 78.587,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 2,
+    "total_tests": 6,
+    "pass_rate": 0.3333,
+    "failure_category": "RuntimeError:Other",
+    "failed_test_details": [
+      "ERR tests_official.TestCases.test_custom_values_successful_script: RuntimeError: script not executable",
+      "ERR tests_official.TestCases.test_default_values_successful_script: RuntimeError: script not executable",
+      "ERR tests_official.TestCases.test_log_data_format: RuntimeError: script not executable",
+      "ERR tests_official.TestCases.test_non_zero_exit_status: RuntimeError: script not executable"
+    ],
+    "wall_clock_sec": 0.153,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_custom_values_successful_script",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_default_values_successful_script",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_log_data_format",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_non_zero_exit_status",
+        "passed": false
+      },
+      {
+        "id": "tests_official.TestCases.test_script_does_not_exist",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_script_execution_failure",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,374 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_138_abc394_f",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_138 (abc394_f)",
+  "ambiguity_type": "Terminology,Output Format,Collection Semantics",
+  "arm": "spec_driven",
+  "model": "claude-haiku-5.5",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 0,
+    "key_questions_hit": 0,
+    "hit_sequence": [],
+    "tkqr": 0.0,
+    "ora": 0.062777
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Read an undirected tree T (N vertices, N-1 edges) from stdin. Print the maximum number of vertices of a subgraph of T that is an alkane (a tree in which every vertex has degree 1 or 4), or -1 if no such subgraph exists.",
+    "interface_contract": "Entry point: solution.py, CLI via stdin/stdout. Input: N, then N-1 lines 'A_i B_i'. Output: one integer, the maximum alkane vertex count, or -1.",
+    "clarified_decisions": [
+      "No additional clarifications; the initial requirement is authoritative.",
+      "An alkane subgraph must be connected, so it is a subtree of T with every vertex of degree 1 or 4 in the subgraph.",
+      "Derived rule: if K is the set of degree-4 vertices in the alkane with k=|K|, then leaves=2k+2 and total vertices=3k+2. Optimal answer = 3k+2, where k is the size of the largest connected component of T-vertices with T-degree >= 4; -1 if no such vertex exists."
+    ],
+    "responsibilities": [
+      "Build adjacency lists and compute each vertex's degree in T.",
+      "Find connected components of the subgraph induced by vertices with degree >= 4 (e.g., BFS/DFS or union-find, iterative for N up to 2e5).",
+      "Output 3k+2 for the largest component size k, or -1 if no vertex has degree >= 4."
+    ],
+    "preconditions": [
+      "1 <= N <= 2*10^5.",
+      "Input forms a valid tree: N-1 edges, 1 <= A_i, B_i <= N, connected and acyclic.",
+      "All input values are integers."
+    ],
+    "postconditions": [
+      "Output is a single integer printed to stdout followed by a newline.",
+      "Output equals 3k+2 for the largest connected set k of vertices with T-degree >= 4, or -1 if that set is empty.",
+      "The result never exceeds N."
+    ],
+    "invariants": [
+      "Every alkane's degree-4 vertices form a connected subtree whose vertices all have T-degree >= 4.",
+      "Feasibility holds for any connected set K of degree->=4 vertices: available leaf edges = sum(deg_T) - 2(k-1) >= 2k+2.",
+      "A single vertex (degree 0) or any path-only tree is not an alkane."
+    ],
+    "edge_cases": [
+      "N=1: no edges, no degree-4 vertex, output -1.",
+      "Tree with max degree <= 3 (e.g., a path): output -1.",
+      "Star with center degree 4 (N=5): output 5.",
+      "Two adjacent degree-4 vertices (N=8): k=2, output 8.",
+      "Degree-4 vertices in several separate components: use the largest component only."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Star graph with 5 vertices (center 1 connected to 2,3,4,5).",
+        "expected_behavior": "Prints 5."
+      },
+      {
+        "id": "AC2",
+        "description": "Single vertex, N=1.",
+        "expected_behavior": "Prints -1."
+      },
+      {
+        "id": "AC3",
+        "description": "Path of 5 vertices (1-2-3-4-5).",
+        "expected_behavior": "Prints -1, since no vertex has degree >= 4."
+      },
+      {
+        "id": "AC4",
+        "description": "Two adjacent vertices, each with 3 additional leaves (N=8, edge 1-2, leaves 3,4,5 on 1 and 6,7,8 on 2).",
+        "expected_behavior": "Prints 8."
+      },
+      {
+        "id": "AC5",
+        "description": "Large input N=2*10^5 with a degree-4 component of size k.",
+        "expected_behavior": "Runs within time limits and prints 3k+2 for the largest such component."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md: Maximum Alkane Subgraph of a Tree\n\n## 1. Goal and Entry Point\n\n- **Deliverable:** `solution.py`, run as `python solution.py`, reading stdin and writing one integer to stdout followed by a newline.\n- **Output:** `3k+2`, where `k` is the size of the largest connected component of vertices with T-degree ≥ 4, or `-1` if no such vertex exists.\n\n## 2. Math Verification (gates the implementation)\n\nBefore coding, the formula is checked against the invariants.\n\n| Claim | Derivation | Status |\n|---|---|---|\n| Alkane with `k` degree-4 vertices has `2k+2` leaves | Handshake on alkane `V=k+L` vertices, `E=V-1` edges: `4k + L = 2(k+L-1)` ⇒ `L = 2k+2` | Verified |\n| Total vertices `= 3k+2` | `V = k + L = 3k+2` | Verified |\n| Feasibility for a connected set `K` of deg≥4 vertices | Internal K-edges: `k-1`. Leaf-edge slots available: `sum(deg_T(K)) - 2(k-1)`. Needed: `2k+2`. Since every `deg_T ≥ 4`, `sum ≥ 4k`, so slots `≥ 4k - 2k + 2 = 2k+2`. | Always feasible |\n| Leaves are distinct across K-vertices | T is a tree, so an outside vertex adjacent to two K-vertices would create a cycle. | Holds |\n| Optimal K is the largest component | `K` must be connected and within the deg≥4 set; `3k+2` is increasing in `k`. | Holds |\n| `3k+2 ≤ N` | Follows from the disjoint-leaf argument above. | Holds; guarded by assertion |\n\n**Ambiguity resolved: `k = 0`.** Taken literally, \"every vertex has degree 1 or 4\" would accept a 2-vertex path (`K2`), which would make AC3 print `2`, not `-1`. The spec's acceptance criteria and invariant (\"any path-only tree is not an alkane\") require at least one degree-4 vertex. **Decision:** an alkane must have `k ≥ 1`. If no deg≥4 vertex exists, print `-1`.\n\n## 3. Invariant → Implementation Mapping\n\n| Invariant / Rule | Implementation Step | Guard / Check |\n|---|---|---|\n| I1: Alkane's degree-4 vertices form a connected subtree of deg≥4 vertices | Restrict union-find to edges where both endpoints have deg≥4 | Components are computed only over the heavy set |\n| I2: Feasibility `sum(deg_T) - 2(k-1) ≥ 2k+2` | Not computed at runtime (always true given deg≥4). Verified in tests. | Debug-mode `assert sum_deg_K - 2*(k-1) >= 2*k+2` for each component |\n| I3: Path-only trees and single vertices are not alkanes | Require `k ≥ 1` before printing `3k+2` | Empty heavy set → print `-1` |\n\n## 4. Edge Cases → Implementation and Tests\n\n| Edge case | Expected | Handling |\n|---|---|---|\n| N=1 (no edge lines) | `-1` | Read tokens only up to `N`. Degree array has no heavy vertices. |\n| Max degree ≤ 3 (path) | `-1` | Heavy set is empty. |\n| Star, center deg 4, N=5 (AC1) | `5` | Single heavy vertex, `k=1`, `3·1+2=5`. |\n| Two adjacent deg-4 vertices, N=8 (AC4) | `8` | Heavy component `{1,2}`, `k=2`, `3·2+2=8`. |\n| Multiple heavy components | Largest only | Union-find size tracking, take max. |\n| Heavy vertex with heavy neighbors only (no leaves) | Still valid by the sum argument | Covered by feasibility proof; test with a heavy-only cluster. |\n| Degree exactly 4 vs. 5+ | Both are heavy | Test `deg ≥ 4`, not `== 4`. |\n| Large N=2·10⁵ (AC5) | `3k+2` within time limit | Linear-time algorithm; no recursion. |\n\n## 5. Numerical and Type Boundaries\n\n- **Input parsing:** Read all of stdin as bytes, split on whitespace, convert to `int`. This handles trailing spaces, CRLF, and missing final newline. Use only the first `1 + 2(N-1)` tokens.\n- **Integer ranges:** `N ≤ 2·10⁵`, degrees `≤ N-1`, output `≤ N`. Python `int` is arbitrary-precision, so there is no overflow risk. Array indices are 1-based, so allocate size `N+1`.\n- **Degree counting:** Increment `deg[a]` and `deg[b]` for each edge. Degrees fit in a list of ints.\n- **Output bound:** Assert `result ≤ N` before printing (debug mode only). This catches logic regressions.\n- **No floating point** is used anywhere.\n\n## 6. Algorithm\n\n```\nread N\ndeg = [0] * (N+1)\nedges = []\nfor i in 1..N-1:\n    a, b = read two ints\n    deg[a] += 1; deg[b] += 1\n    edges.append((a, b))\n\nheavy(v) = deg[v] >= 4\n\nparent = list(range(N+1)); size = [1] * (N+1)   # union-find over heavy vertices\nfor (a, b) in edges:\n    if heavy(a) and heavy(b):\n        union(a, b)   # iterative find with path halving, union by size\n\nbest = 0\nfor v in 1..N:\n    if heavy(v):\n        best = max(best, size[find(v)])   # only roots carry correct sizes\n\nprint(-1 if best == 0 else 3*best + 2)\n```\n\n**Complexity:** O(N α(N)) time, O(N) memory.\n\n**Why union-find, not recursive DFS:** It avoids recursion limits at N = 2·10⁵ and is simpler to make iterative. (Iterative BFS over the heavy-induced subgraph is an equally valid alternative.)\n\n**Component sizes:** Size is only counted for heavy vertices. Each heavy vertex starts as its own component of size 1, and only heavy-heavy edges merge. The count of heavy vertices per root is therefore the component's `k`.\n\n## 7. File Layout\n\n```\nsolution.py        # main(): parse, compute, print\ntests/\n  test_examples.py # AC1–AC4 and the edge-case table\n  test_large.py    # AC5: N=2e5 timing and correctness\n  test_bruteforce.py  # small random trees vs. exhaustive alkane search\n```\n\n## 8. Implementation Steps\n\n1. Write `solution.py` with `main()` guarded by `if __name__ == \"__main__\":`. Expose `solve(n, edges) -> int` for testing.\n2. Implement token-based parsing from `sys.stdin.buffer`.\n3. Implement degree counting and heavy-vertex union-find.\n4. Implement the max-component scan and the `-1` / `3k+2` output.\n5. Add debug assertions for feasibility (I2) and `result ≤ N`, gated by an env var or `__debug__`.\n6. Write tests for AC1–AC4 and the edge-case table.\n7. Write a brute-force checker for N ≤ 9. It enumerates connected subtrees, keeps those where every vertex has subtree-degree 1 or 4 and at least one vertex has degree 4, and takes the max size. Compare against `solve` on random trees.\n8. Write the AC5 test: generate N=2·10⁵ with a known heavy component of size `k` (e.g., a caterpillar of heavy vertices with leaves). Assert the output is `3k+2` and the runtime is under the limit.\n9. Run all tests. Confirm no recursion, and that memory is O(N).\n\n## 9. Open Items\n\n- **k = 0 interpretation:** Adopted as `-1` (see Section 2). Confirm with the spec author if a 2-vertex alkane should count.\n- **Invalid input:** The spec declares no error handling and preconditions guarantee a valid tree, so no validation beyond token count is added. If malformed input must be rejected, add a separate spec item first.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": "All acceptance tests passed."
+    }
+  ],
+  "final_code": "import sys\n\n\ndef solve(n, edges):\n    deg = [0] * (n + 1)\n    for a, b in edges:\n        deg[a] += 1\n        deg[b] += 1\n\n    parent = list(range(n + 1))\n    size = [1] * (n + 1)\n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n\n    for a, b in edges:\n        if deg[a] >= 4 and deg[b] >= 4:\n            ra = find(a)\n            rb = find(b)\n            if ra != rb:\n                if size[ra] < size[rb]:\n                    ra, rb = rb, ra\n                parent[rb] = ra\n                size[ra] += size[rb]\n\n    best = 0\n    for v in range(1, n + 1):\n        if deg[v] >= 4:\n            r = find(v)\n            if size[r] > best:\n                best = size[r]\n\n    if best == 0:\n        return -1\n    result = 3 * best + 2\n    if __debug__:\n        assert result <= n\n    return result\n\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    n = int(data[0])\n    edges = []\n    idx = 1\n    for _ in range(n - 1):\n        a = int(data[idx])\n        b = int(data[idx + 1])\n        idx += 2\n        edges.append((a, b))\n    sys.stdout.write(str(solve(n, edges)) + \"\\n\")\n\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.806,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\": \"ready\", \"reason\": \"The problem is a standard subgraph question on a tree. A subgraph is a subset of vertices and edges, with degrees measured within that subgraph, and an alkane is a connected acyclic subgraph in which every vertex has degree 1 or 4. The output is the maximum vertex count over such subgraphs, or -1 if none exists. Vertices are 1-indexed, N=1 gives no valid subgraph, and there are no modulo or tie-breaking issues, so the requirement is fully specified.\"}",
+      "usage": {
+        "prompt_tokens": 592,
+        "completion_tokens": 701,
+        "total_tokens": 1293,
+        "reasoning_tokens": 523,
+        "cost_usd": 0.000405603
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 13.522,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge connecting vertices A_i and B_i.\nA graph is defined to be an alkane if and only if it satisfies ",
+      "response_text": "{\"task_id\":\"task_spec\",\"summary\":\"Read an undirected tree T (N vertices, N-1 edges) from stdin. Print the maximum number of vertices of a subgraph of T that is an alkane (a tree in which every vertex has degree 1 or 4), or -1 if no such subgraph exists.\",\"interface_contract\":\"Entry point: solution.py, CLI via stdin/stdout. Input: N, then N-1 lines 'A_i B_i'. Output: one integer, the maximum alkane vertex count, or -1.\",\"clarified_decisions\":[\"No additional clarifications; the initial requirement is authoritative.\",\"An alkane subgraph must be connected, so it is a subtree of T with every vertex of degree 1 or 4 in the subgraph.\",\"Derived rule: if K is the set of degree-4 vertices in the alkane with k=|K|, then leaves=2k+2 and total vertices=3k+2. Optimal answer = 3k+2, where k is the size of the largest connected component of T-vertices with T-degree >= 4; -1 if no such vertex exists.\"],\"responsibilities\":[\"Build adjacency lists and compute each vertex's degree in T.\",\"Find connected components of the subgraph induced by vertices with degree >= 4 (e.g., BFS/DFS or union-find, iterative for N up to 2e5).\",\"Output 3k+2 for the largest component size k, or -1 if no vertex has degree >= 4.\"],\"preconditions\":[\"1 <= N <= 2*10^5.\",\"Input forms a valid tree: N-1 edges, 1 <= A_i, B_i <= N, connected and acyclic.\",\"All input values are integers.\"],\"postconditions\":[\"Output is a single integer printed to stdout followed by a newline.\",\"Output equals 3k+2 for the largest connected set k of vertices with T-degree >= 4, or -1 if that set is empty.\",\"The result never exceeds N.\"],\"invariants\":[\"Every alkane's degree-4 vertices form a connected subtree whose vertices all have T-degree >= 4.\",\"Feasibility holds for any connected set K of degree->=4 vertices: available leaf edges = sum(deg_T) - 2(k-1) >= 2k+2.\",\"A single vertex (degree 0) or any path-only tree is not an alkane.\"],\"edge_cases\":[\"N=1: no edges, no degree-4 vertex, output -1.\",\"Tree with max degree <= 3 (e.g., a path): output -1.\",\"Star with center degree 4 (N=5): output 5.\",\"Two adjacent degree-4 vertices (N=8): k=2, output 8.\",\"Degree-4 vertices in several separate components: use the largest component only.\"],\"error_handling\":[],\"acceptance_criteria\":[{\"id\":\"AC1\",\"description\":\"Star graph with 5 vertices (center 1 connected to 2,3,4,5).\",\"expected_behavior\":\"Prints 5.\"},{\"id\":\"AC2\",\"description\":\"Single vertex, N=1.\",\"expected_behavior\":\"Prints -1.\"},{\"id\":\"AC3\",\"description\":\"Path of 5 vertices (1-2-3-4-5).\",\"expected_behavior\":\"Prints -1, since no vertex has degree >= 4.\"},{\"id\":\"AC4\",\"description\":\"Two adjacent vertices, each with 3 additional leaves (N=8, edge 1-2, leaves 3,4,5 on 1 and 6,7,8 on 2).\",\"expected_behavior\":\"Prints 8.\"},{\"id\":\"AC5\",\"description\":\"Large input N=2*10^5 with a degree-4 component of size k.\",\"expected_behavior\":\"Runs within time limits and prints 3k+2 for the largest such component.\"}]}",
+      "usage": {
+        "prompt_tokens": 695,
+        "completion_tokens": 2895,
+        "total_tokens": 3590,
+        "reasoning_tokens": 1678,
+        "cost_usd": 0.00150183
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 23.997,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Read an undirected tree T (N vertices, N-1 edges) from stdin. Print the maximum number of vertices of a",
+      "response_text": "# PLAN.md: Maximum Alkane Subgraph of a Tree\n\n## 1. Goal and Entry Point\n\n- **Deliverable:** `solution.py`, run as `python solution.py`, reading stdin and writing one integer to stdout followed by a newline.\n- **Output:** `3k+2`, where `k` is the size of the largest connected component of vertices with T-degree ≥ 4, or `-1` if no such vertex exists.\n\n## 2. Math Verification (gates the implementation)\n\nBefore coding, the formula is checked against the invariants.\n\n| Claim | Derivation | Status |\n|---|---|---|\n| Alkane with `k` degree-4 vertices has `2k+2` leaves | Handshake on alkane `V=k+L` vertices, `E=V-1` edges: `4k + L = 2(k+L-1)` ⇒ `L = 2k+2` | Verified |\n| Total vertices `= 3k+2` | `V = k + L = 3k+2` | Verified |\n| Feasibility for a connected set `K` of deg≥4 vertices | Internal K-edges: `k-1`. Leaf-edge slots available: `sum(deg_T(K)) - 2(k-1)`. Needed: `2k+2`. Since every `deg_T ≥ 4`, `sum ≥ 4k`, so slots `≥ 4k - 2k + 2 = 2k+2`. | Always feasible |\n| Leaves are distinct across K-vertices | T is a tree, so an outside vertex adjacent to two K-vertices would create a cycle. | Holds |\n| Optimal K is the largest component | `K` must be connected and within the deg≥4 set; `3k+2` is increasing in `k`. | Holds |\n| `3k+2 ≤ N` | Follows from the disjoint-leaf argument above. | Holds; guarded by assertion |\n\n**Ambiguity resolved: `k = 0`.** Taken literally, \"every vertex has degree 1 or 4\" would accept a 2-vertex path (`K2`), which would make AC3 print `2`, not `-1`. The spec's acceptance criteria and invariant (\"any path-only tree is not an alkane\") require at least one degree-4 vertex. **Decision:** an alkane must have `k ≥ 1`. If no deg≥4 vertex exists, print `-1`.\n\n## 3. Invariant → Implementation Mapping\n\n| Invariant / Rule | Implementation Step | Guard / Check |\n|---|---|---|\n| I1: Alkane's degree-4 vertices form a connected subtree of deg≥4 vertices | Restrict union-find to edges where both endpoints have deg≥4 | Components are computed only over the heavy set |\n| I2: Feasibility `sum(deg_T) - 2(k-1) ≥ 2k+2` | Not computed at runtime (always true given deg≥4). Verified in tests. | Debug-mode `assert sum_deg_K - 2*(k-1) >= 2*k+2` for each component |\n| I3: Path-only trees and single vertices are not alkanes | Require `k ≥ 1` before printing `3k+2` | Empty heavy set → print `-1` |\n\n## 4. Edge Cases → Implementation and Tests\n\n| Edge case | Expected | Handling |\n|---|---|---|\n| N=1 (no edge lines) | `-1` | Read tokens only up to `N`. Degree array has no heavy vertices. |\n| Max degree ≤ 3 (path) | `-1` | Heavy set is empty. |\n| Star, center deg 4, N=5 (AC1) | `5` | Single heavy vertex, `k=1`, `3·1+2=5`. |\n| Two adjacent deg-4 vertices, N=8 (AC4) | `8` | Heavy component `{1,2}`, `k=2`, `3·2+2=8`. |\n| Multiple heavy components | Largest only | Union-find size tracking, take max. |\n| Heavy vertex with heavy neighbors only (no leaves) | Still valid by the sum argument | Covered by feasibility proof; test with a heavy-only cluster. |\n| Degree exactly 4 vs. 5+ | Both are heavy | Test `deg ≥ 4`, not `== 4`. |\n| Large N=2·10⁵ (AC5) | `3k+2` within time limit | Linear-time algorithm; no recursion. |\n\n## 5. Numerical and Type Boundaries\n\n- **Input parsing:** Read all of stdin as bytes, split on whitespace, convert to `int`. This handles trailing spaces, CRLF, and missing final newline. Use only the first `1 + 2(N-1)` tokens.\n- **Integer ranges:** `N ≤ 2·10⁵`, degrees `≤ N-1`, output `≤ N`. Python `int` is arbitrary-precision, so there is no overflow risk. Array indices are 1-based, so allocate size `N+1`.\n- **Degree counting:** Increment `deg[a]` and `deg[b]` for each edge. Degrees fit in a list of ints.\n- **Output bound:** Assert `result ≤ N` before printing (debug mode only). This catches logic regressions.\n- **No floating point** is used anywhere.\n\n## 6. Algorithm\n\n```\nread N\ndeg = [0] * (N+1)\nedges = []\nfor i in 1..N-1:\n    a, b = read two ints\n    deg[a] += 1; deg[b] += 1\n    edges.append((a, b))\n\nheavy(v) = deg[v] >= 4\n\nparent = list(range(N+1)); size = [1] * (N+1)   # union-find over heavy vertices\nfor (a, b) in edges:\n    if heavy(a) and heavy(b):\n        union(a, b)   # iterative find with path halving, union by size\n\nbest = 0\nfor v in 1..N:\n    if heavy(v):\n        best = max(best, size[find(v)])   # only roots carry correct sizes\n\nprint(-1 if best == 0 else 3*best + 2)\n```\n\n**Complexity:** O(N α(N)) time, O(N) memory.\n\n**Why union-find, not recursive DFS:** It avoids recursion limits at N = 2·10⁵ and is simpler to make iterative. (Iterative BFS over the heavy-induced subgraph is an equally valid alternative.)\n\n**Component sizes:** Size is only counted for heavy vertices. Each heavy vertex starts as its own component of size 1, and only heavy-heavy edges merge. The count of heavy vertices per root is therefore the component's `k`.\n\n## 7. File Layout\n\n```\nsolution.py        # main(): parse, compute, print\ntests/\n  test_examples.py # AC1–AC4 and the edge-case table\n  test_large.py    # AC5: N=2e5 timing and correctness\n  test_bruteforce.py  # small random trees vs. exhaustive alkane search\n```\n\n## 8. Implementation Steps\n\n1. Write `solution.py` with `main()` guarded by `if __name__ == \"__main__\":`. Expose `solve(n, edges) -> int` for testing.\n2. Implement token-based parsing from `sys.stdin.buffer`.\n3. Implement degree counting and heavy-vertex union-find.\n4. Implement the max-component scan and the `-1` / `3k+2` output.\n5. Add debug assertions for feasibility (I2) and `result ≤ N`, gated by an env var or `__debug__`.\n6. Write tests for AC1–AC4 and the edge-case table.\n7. Write a brute-force checker for N ≤ 9. It enumerates connected subtrees, keeps those where every vertex has subtree-degree 1 or 4 and at least one vertex has degree 4, and takes the max size. Compare against `solve` on random trees.\n8. Write the AC5 test: generate N=2·10⁵ with a known heavy component of size `k` (e.g., a caterpillar of heavy vertices with leaves). Assert the output is `3k+2` and the runtime is under the limit.\n9. Run all tests. Confirm no recursion, and that memory is O(N).\n\n## 9. Open Items\n\n- **k = 0 interpretation:** Adopted as `-1` (see Section 2). Confirm with the spec author if a 2-vertex alkane should count.\n- **Invalid input:** The spec declares no error handling and preconditions guarantee a valid tree, so no validation beyond token count is added. If malformed input must be rejected, add a separate spec item first.",
+      "usage": {
+        "prompt_tokens": 1491,
+        "completion_tokens": 5112,
+        "total_tokens": 6603,
+        "reasoning_tokens": 2251,
+        "cost_usd": 0.002678049
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.89,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge conn",
+      "response_text": "```python\nimport sys\n\n\ndef solve(n, edges):\n    deg = [0] * (n + 1)\n    for a, b in edges:\n        deg[a] += 1\n        deg[b] += 1\n\n    parent = list(range(n + 1))\n    size = [1] * (n + 1)\n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n\n    for a, b in edges:\n        if deg[a] >= 4 and deg[b] >= 4:\n            ra = find(a)\n            rb = find(b)\n            if ra != rb:\n                if size[ra] < size[rb]:\n                    ra, rb = rb, ra\n                parent[rb] = ra\n                size[ra] += size[rb]\n\n    best = 0\n    for v in range(1, n + 1):\n        if deg[v] >= 4:\n            r = find(v)\n            if size[r] > best:\n                best = size[r]\n\n    if best == 0:\n        return -1\n    result = 3 * best + 2\n    if __debug__:\n        assert result <= n\n    return result\n\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    n = int(data[0])\n    edges = []\n    idx = 1\n    for _ in range(n - 1):\n        a = int(data[idx])\n        b = int(data[idx + 1])\n        idx += 2\n        edges.append((a, b))\n    sys.stdout.write(str(solve(n, edges)) + \"\\n\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 4715,
+        "completion_tokens": 1839,
+        "total_tokens": 6554,
+        "reasoning_tokens": 1335,
+        "cost_usd": 0.00137709
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 19.28,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport subprocess\nimport sys\n\n\ndef run(inp, timeout=60):\n    r = subprocess.run(\n        [sys.executable, 'solution.py'],\n        input=inp,\n        text=True,\n        capture_output=True,\n        timeout=timeout,\n    )\n    if r.returncode != 0:\n        raise AssertionError(f\"non-zero exit {r.returncode}: {r.stderr}\")\n    return r.stdout\n\n\ndef check(name, inp, expected, timeout=60):\n    out = run(inp, timeout=timeout)\n    assert out.endswith(\"\\n\"), f\"{name}: output must end with newline, got {out!r}\"\n    got = out.strip()\n    assert got == str(expected), f\"{name}: expected {expected}, got {got!r}\"\n\n\ndef build_large(k, N):\n    \"\"\"Tree with a path of k degree-4 vertices (largest component), a separate\n    degree-4 star center of size 1, and a padding path to reach N vertices.\"\"\"\n    edges = []\n    core = list(range(1, k + 1))\n    nid = k + 1\n    for i in range(k - 1):\n        edges.append((core[i], core[i + 1]))\n    first_leaf = None\n    for i, v in enumerate(core):\n        need = 3 if i in (0, k - 1) else 2  # path degree is 1 at ends, 2 inside\n        for _ in range(need):\n            edges.append((v, nid))\n            if first_leaf is None:\n                first_leaf = nid\n            nid += 1\n    # core has 3k+2 vertices\n    P = N - (3 * k + 2) - 4\n    assert P >= 0\n    prev = first_leaf\n    for _ in range(P):\n        edges.append((prev, nid))\n        prev = nid\n        nid += 1\n    c = nid\n    nid += 1\n    edges.append((prev, c))\n    for _ in range(3):\n        edges.append((c, nid))\n        nid += 1\n    assert nid - 1 == N, (nid - 1, N)\n    return edges\n\n\ndef main():\n    # AC1: star with 5 vertices\n    check(\"AC1 star\", \"5\\n1 2\\n1 3\\n1 4\\n1 5\\n\", 5)\n\n    # AC2: single vertex\n    check(\"AC2 single\", \"1\\n\", -1)\n\n    # AC3: path of 5 vertices\n    check(\"AC3 path\", \"5\\n1 2\\n2 3\\n3 4\\n4 5\\n\", -1)\n\n    # AC4: two adjacent degree-4 vertices, N=8\n    check(\n        \"AC4 double star\",\n        \"8\\n1 2\\n1 3\\n1 4\\n1 5\\n2 6\\n2 7\\n2 8\\n\",\n        8,\n    )\n\n    # Edge: two separate degree-4 components of size 1 and 1 -> largest k=1 -> 5\n    check(\n        \"edge separate components\",\n        \"9\\n1 2\\n1 3\\n1 4\\n1 5\\n5 6\\n6 7\\n6 8\\n6 9\\n\",\n        5,\n    )\n\n    # AC5: large input N=2*10^5 with degree-4 component of size k=10000 -> 3k+2 = 30002\n    k = 10000\n    N = 200000\n    edges = build_large(k, N)\n    lines = [str(N)] + [f\"{a} {b}\" for a, b in edges]\n    inp = \"\\n\".join(lines) + \"\\n\"\n    check(\"AC5 large\", inp, 3 * k + 2, timeout=60)\n\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1581,
+        "completion_tokens": 4255,
+        "total_tokens": 5836,
+        "reasoning_tokens": 3085,
+        "cost_usd": 0.002262744
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 9074,
+    "completion_tokens": 14802,
+    "total_tokens": 23876,
+    "reasoning_tokens": 8872,
+    "cost_usd": 0.00822531
+  },
+  "oracle_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "total_usage": {
+    "prompt_tokens": 9074,
+    "completion_tokens": 14802,
+    "total_tokens": 23876,
+    "reasoning_tokens": 8872,
+    "cost_usd": 0.00822531
+  },
+  "wall_clock_sec": 71.023,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 33,
+    "total_tests": 35,
+    "pass_rate": 0.9429,
+    "failure_category": "WrongAnswer",
+    "failed_test_details": [
+      "Case 22 WA: expected='26', got='32'",
+      "Case 28 WA: expected='50', got='53'"
+    ],
+    "wall_clock_sec": 0.363,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": false
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": false
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

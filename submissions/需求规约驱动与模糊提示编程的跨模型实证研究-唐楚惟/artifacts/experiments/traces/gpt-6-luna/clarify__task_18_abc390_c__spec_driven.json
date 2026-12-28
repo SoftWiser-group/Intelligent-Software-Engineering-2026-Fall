@@ -1,0 +1,462 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_18_abc390_c",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_18 (abc390_c)",
+  "ambiguity_type": "Terminology,Edge Cases,Indices & Ranges",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "Must the black cells form a nonempty, axis-aligned rectangle of cells, or is an empty set of black cells also considered valid?",
+      "answer": "Yes. There must exist integers (a,b,c,d) such that for all i,j, if a≤i≤b and c≤j≤d, then the cell is black, and otherwise white.",
+      "matched_key_idx": 1,
+      "hit": 1
+    },
+    {
+      "turn": 2,
+      "question": "Do `#` and `.` denote already-painted black and white cells, respectively, while `?` denotes an unpainted cell that may be assigned either color?",
+      "answer": "# represents a black cell, . represents a white cell, and ? represents a cell that has not yet been painted.",
+      "matched_key_idx": 0,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 2,
+    "key_questions_hit": 2,
+    "hit_sequence": [
+      1,
+      1
+    ],
+    "tkqr": 0.765361,
+    "ora": 0.735228
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Determine whether all `?` cells can be assigned black or white so that the black cells form a nonempty, axis-aligned rectangle.",
+    "interface_contract": "Read `H W` and then `H` grid strings from standard input; write exactly `Yes` if a valid assignment exists, otherwise `No`, to standard output.",
+    "clarified_decisions": [
+      "The black cells must form a nonempty rectangle aligned with the grid rows and columns.",
+      "`#` is fixed black, `.` is fixed white, and each `?` may be assigned either color."
+    ],
+    "responsibilities": [
+      "Determine whether there is a nonempty rectangular set of cells containing every `#` and no `.`.",
+      "Treat every `?` inside that rectangle as black and every `?` outside it as white.",
+      "Emit `Yes` exactly when such a rectangle exists."
+    ],
+    "preconditions": [
+      "`H` and `W` are integers with `1 ≤ H, W ≤ 1000`.",
+      "The input contains exactly `H` grid strings, each of length `W`.",
+      "Each grid character is one of `#`, `.`, or `?`."
+    ],
+    "postconditions": [
+      "If the output is `Yes`, an assignment of all `?` cells exists whose black cells form a nonempty rectangle.",
+      "If the output is `No`, no assignment of all `?` cells yields a nonempty rectangular set of black cells.",
+      "All pre-painted `#` and `.` cells retain their specified colors."
+    ],
+    "invariants": [
+      "Every `#` cell must be inside the chosen rectangle.",
+      "Every `.` cell must be outside the chosen rectangle.",
+      "Every cell inside the chosen rectangle is black, and every cell outside it is white."
+    ],
+    "edge_cases": [
+      "A grid with no `#` is valid only if some nonempty rectangle consists entirely of `?` cells.",
+      "A grid containing only `.` has no valid nonempty black rectangle.",
+      "A single-cell grid is valid exactly when its cell is `#` or `?`."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "valid-fixed-rectangle",
+        "description": "All fixed black cells fit within a nonempty rectangle containing no fixed white cells.",
+        "expected_behavior": "Output `Yes`."
+      },
+      {
+        "id": "conflicting-fixed-cells",
+        "description": "No nonempty rectangle can contain every `#` while excluding every `.`.",
+        "expected_behavior": "Output `No`."
+      },
+      {
+        "id": "question-mark-assignment",
+        "description": "A valid rectangle exists using `?` cells as needed, including when there are no fixed black cells.",
+        "expected_behavior": "Output `Yes` if such a nonempty rectangle exists; otherwise output `No`."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Approach\n\nRead `H`, `W`, and the `H` grid rows. Scan the grid once, tracking:\n\n- The bounding box of all `#` cells, if any.\n- Whether the grid contains any `?`.\n- Whether the bounding box contains a `.` (checked during the scan once the box is known, or in a second scan).\n\nThen decide:\n\n1. **At least one `#`:** every valid rectangle must contain the bounding box of the `#` cells. If that box contains a `.`, no rectangle can work; otherwise, the box itself is a valid rectangle.\n2. **No `#`:** a valid nonempty rectangle exists exactly when at least one `?` exists. Choose that cell alone as the rectangle.\n\nPrint `Yes` or `No` accordingly.\n\n## Invariants and implementation steps\n\n- **Every `#` must be inside the rectangle:** Track minimum and maximum row and column for all `#` cells. Any valid rectangle must contain this bounding box.\n- **Every `.` must be outside the rectangle:** Test whether any `.` lies within the `#` bounding box. If so, reject; otherwise, the bounding box contains no fixed white cell.\n- **Inside cells are black; outside cells are white:** For a valid bounding box, assign all `?` cells inside it black and all `?` cells outside it white. With no `#`, assign one `?` black and all others white.\n- **Rectangle is nonempty:** A bounding box containing at least one `#` is nonempty. In the no-`#` case, require at least one `?` and use its single cell.\n- **Fixed colors are preserved:** Never alter `#` or `.`; only the described `?` assignment is used.\n\n## Edge cases\n\n- **No `#`:** Return `Yes` iff at least one `?` exists.\n- **Only `.` cells:** Return `No`.\n- **Single cell:** `#` is valid; `?` is valid by choosing it black; `.` is invalid.\n- **Conflicting fixed cells:** Any `.` inside the bounding box of the `#` cells makes the answer `No`.\n- **Valid fixed rectangle:** If the bounding box contains no `.`, return `Yes`, regardless of `?` cells outside it.\n\n## Input, type, and numerical guards\n\n- Parse dimensions as integers and rely on the stated bounds `1 ≤ H, W ≤ 1000`; use an integer type that safely represents these values and row/column indices.\n- Check or assume, according to the runtime’s input conventions, that exactly `H` rows are read, each has length `W`, and each character is one of `#`, `.`, `?`. These are preconditions; the specification defines no error-output behavior for violations.\n- Initialize bounding-box minima to `H` and `W`, maxima to `-1`; use the presence of a `#` (or `max_row == -1`) rather than treating an uninitialized box as valid.\n- Coordinate comparisons use inclusive bounds: `min_row ≤ r ≤ max_row` and `min_col ≤ c ≤ max_col`. The maximum scanned indices are `H-1` and `W-1`, so no arithmetic beyond the stated dimension bounds is needed.\n\n## Complexity and output\n\n- Time: `O(HW)`. A second grid scan, if used to test dots in the bounding box, remains `O(HW)`.\n- Space: `O(HW)` to store the grid, or `O(W)` beyond input storage if rows are processed while retaining the bounding box and checking the box afterward is not required.\n- Write exactly `Yes` or `No` to standard output; do not print diagnostics or other text.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import sys\n\ndata = sys.stdin.buffer.read().split()\nH, W = map(int, data[:2])\ngrid = data[2:2 + H]\n\nmin_r, min_c = H, W\nmax_r, max_c = -1, -1\nhas_question = False\n\nfor r, row in enumerate(grid):\n    if b'?' in row:\n        has_question = True\n    start = 0\n    while True:\n        c = row.find(b'#', start)\n        if c == -1:\n            break\n        min_r = min(min_r, r)\n        max_r = max(max_r, r)\n        min_c = min(min_c, c)\n        max_c = max(max_c, c)\n        start = c + 1\n\nif max_r == -1:\n    answer = \"Yes\" if has_question else \"No\"\nelse:\n    answer = \"Yes\"\n    for r in range(min_r, max_r + 1):\n        if b'.' in grid[r][min_c:max_c + 1]:\n            answer = \"No\"\n            break\n\nprint(answer)",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 4.047,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\":\"ask\",\"question\":\"Must the black cells form a nonempty, axis-aligned rectangle of cells, or is an empty set of black cells also considered valid?\"}",
+      "usage": {
+        "prompt_tokens": 380,
+        "completion_tokens": 262,
+        "total_tokens": 642,
+        "reasoning_tokens": 220,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "Must the black cells form a nonempty, axis-aligned rectangle of cells, or is an empty set of black cells also considered valid?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 8.398,
+      "prompt_excerpt": "Must the black cells form a nonempty, axis-aligned rectangle of cells, or is an empty set of black cells also considered valid?",
+      "response_text": "Yes. There must exist integers (a,b,c,d) such that for all i,j, if a≤i≤b and c≤j≤d, then the cell is black, and otherwise white.",
+      "usage": {
+        "prompt_tokens": 1196,
+        "completion_tokens": 676,
+        "total_tokens": 1872,
+        "reasoning_tokens": 662,
+        "cost_usd": 0.00045302
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 2.917,
+      "prompt_excerpt": "Turn 2 question",
+      "response_text": "{\"action\":\"ask\",\"question\":\"Do `#` and `.` denote already-painted black and white cells, respectively, while `?` denotes an unpainted cell that may be assigned either color?\"}",
+      "usage": {
+        "prompt_tokens": 484,
+        "completion_tokens": 195,
+        "total_tokens": 679,
+        "reasoning_tokens": 147,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "Do `#` and `.` denote already-painted black and white cells, respectively, while `?` denotes an unpainted cell that may be assigned either color?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 2,
+      "wall_clock_sec": 3.204,
+      "prompt_excerpt": "Do `#` and `.` denote already-painted black and white cells, respectively, while `?` denotes an unpainted cell that may be assigned either color?",
+      "response_text": "# represents a black cell, . represents a white cell, and ? represents a cell that has not yet been painted.",
+      "usage": {
+        "prompt_tokens": 572,
+        "completion_tokens": 147,
+        "total_tokens": 719,
+        "reasoning_tokens": 139,
+        "cost_usd": 0.00012939
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 0
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 3,
+      "wall_clock_sec": 2.537,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\":\"ready\",\"reason\":\"The cell symbols and their fixed or assignable colors are defined, and the black cells must form a nonempty axis-aligned rectangle. The input bounds and output condition are clear.\"}",
+      "usage": {
+        "prompt_tokens": 576,
+        "completion_tokens": 116,
+        "total_tokens": 692,
+        "reasoning_tokens": 66,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.009,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nYou are given a grid of H rows and W columns.\nLet (i,j) denote the cell at row i (1 \\leq i \\leq H) from the top and column j (1 \\leq j \\leq W) from the left.\nThe state of the grid is represented by H strings S_",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Determine whether all `?` cells can be assigned black or white so that the black cells form a nonempty, axis-aligned rectangle.\",\n  \"interface_contract\": \"Read `H W` and then `H` grid strings from standard input; write exactly `Yes` if a valid assignment exists, otherwise `No`, to standard output.\",\n  \"clarified_decisions\": [\n    \"The black cells must form a nonempty rectangle aligned with the grid rows and columns.\",\n    \"`#` is fixed black, `.` is fixed white, and each `?` may be assigned either color.\"\n  ],\n  \"responsibilities\": [\n    \"Determine whether there is a nonempty rectangular set of cells containing every `#` and no `.`.\",\n    \"Treat every `?` inside that rectangle as black and every `?` outside it as white.\",\n    \"Emit `Yes` exactly when such a rectangle exists.\"\n  ],\n  \"preconditions\": [\n    \"`H` and `W` are integers with `1 ≤ H, W ≤ 1000`.\",\n    \"The input contains exactly `H` grid strings, each of length `W`.\",\n    \"Each grid character is one of `#`, `.`, or `?`.\"\n  ],\n  \"postconditions\": [\n    \"If the output is `Yes`, an assignment of all `?` cells exists whose black cells form a nonempty rectangle.\",\n    \"If the output is `No`, no assignment of all `?` cells yields a nonempty rectangular set of black cells.\",\n    \"All pre-painted `#` and `.` cells retain their specified colors.\"\n  ],\n  \"invariants\": [\n    \"Every `#` cell must be inside the chosen rectangle.\",\n    \"Every `.` cell must be outside the chosen rectangle.\",\n    \"Every cell inside the chosen rectangle is black, and every cell outside it is white.\"\n  ],\n  \"edge_cases\": [\n    \"A grid with no `#` is valid only if some nonempty rectangle consists entirely of `?` cells.\",\n    \"A grid containing only `.` has no valid nonempty black rectangle.\",\n    \"A single-cell grid is valid exactly when its cell is `#` or `?`.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"valid-fixed-rectangle\",\n      \"description\": \"All fixed black cells fit within a nonempty rectangle containing no fixed white cells.\",\n      \"expected_behavior\": \"Output `Yes`.\"\n    },\n    {\n      \"id\": \"conflicting-fixed-cells\",\n      \"description\": \"No nonempty rectangle can contain every `#` while excluding every `.`.\",\n      \"expected_behavior\": \"Output `No`.\"\n    },\n    {\n      \"id\": \"question-mark-assignment\",\n      \"description\": \"A valid rectangle exists using `?` cells as needed, including when there are no fixed black cells.\",\n      \"expected_behavior\": \"Output `Yes` if such a nonempty rectangle exists; otherwise output `No`.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 573,
+        "completion_tokens": 983,
+        "total_tokens": 1556,
+        "reasoning_tokens": 327,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.172,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Determine whether all `?` cells can be assigned black or white so that the black cells form a nonempty,",
+      "response_text": "# PLAN.md\n\n## Approach\n\nRead `H`, `W`, and the `H` grid rows. Scan the grid once, tracking:\n\n- The bounding box of all `#` cells, if any.\n- Whether the grid contains any `?`.\n- Whether the bounding box contains a `.` (checked during the scan once the box is known, or in a second scan).\n\nThen decide:\n\n1. **At least one `#`:** every valid rectangle must contain the bounding box of the `#` cells. If that box contains a `.`, no rectangle can work; otherwise, the box itself is a valid rectangle.\n2. **No `#`:** a valid nonempty rectangle exists exactly when at least one `?` exists. Choose that cell alone as the rectangle.\n\nPrint `Yes` or `No` accordingly.\n\n## Invariants and implementation steps\n\n- **Every `#` must be inside the rectangle:** Track minimum and maximum row and column for all `#` cells. Any valid rectangle must contain this bounding box.\n- **Every `.` must be outside the rectangle:** Test whether any `.` lies within the `#` bounding box. If so, reject; otherwise, the bounding box contains no fixed white cell.\n- **Inside cells are black; outside cells are white:** For a valid bounding box, assign all `?` cells inside it black and all `?` cells outside it white. With no `#`, assign one `?` black and all others white.\n- **Rectangle is nonempty:** A bounding box containing at least one `#` is nonempty. In the no-`#` case, require at least one `?` and use its single cell.\n- **Fixed colors are preserved:** Never alter `#` or `.`; only the described `?` assignment is used.\n\n## Edge cases\n\n- **No `#`:** Return `Yes` iff at least one `?` exists.\n- **Only `.` cells:** Return `No`.\n- **Single cell:** `#` is valid; `?` is valid by choosing it black; `.` is invalid.\n- **Conflicting fixed cells:** Any `.` inside the bounding box of the `#` cells makes the answer `No`.\n- **Valid fixed rectangle:** If the bounding box contains no `.`, return `Yes`, regardless of `?` cells outside it.\n\n## Input, type, and numerical guards\n\n- Parse dimensions as integers and rely on the stated bounds `1 ≤ H, W ≤ 1000`; use an integer type that safely represents these values and row/column indices.\n- Check or assume, according to the runtime’s input conventions, that exactly `H` rows are read, each has length `W`, and each character is one of `#`, `.`, `?`. These are preconditions; the specification defines no error-output behavior for violations.\n- Initialize bounding-box minima to `H` and `W`, maxima to `-1`; use the presence of a `#` (or `max_row == -1`) rather than treating an uninitialized box as valid.\n- Coordinate comparisons use inclusive bounds: `min_row ≤ r ≤ max_row` and `min_col ≤ c ≤ max_col`. The maximum scanned indices are `H-1` and `W-1`, so no arithmetic beyond the stated dimension bounds is needed.\n\n## Complexity and output\n\n- Time: `O(HW)`. A second grid scan, if used to test dots in the bounding box, remains `O(HW)`.\n- Space: `O(HW)` to store the grid, or `O(W)` beyond input storage if rows are processed while retaining the bounding box and checking the box afterward is not required.\n- Write exactly `Yes` or `No` to standard output; do not print diagnostics or other text.",
+      "usage": {
+        "prompt_tokens": 706,
+        "completion_tokens": 1038,
+        "total_tokens": 1744,
+        "reasoning_tokens": 244,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 3.671,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nYou are given a grid of H rows and W columns.\nLet (i,j) denote the cell at row i (1 \\leq i \\leq H) from the top and co",
+      "response_text": "```python\nimport sys\n\ndata = sys.stdin.buffer.read().split()\nH, W = map(int, data[:2])\ngrid = data[2:2 + H]\n\nmin_r, min_c = H, W\nmax_r, max_c = -1, -1\nhas_question = False\n\nfor r, row in enumerate(grid):\n    if b'?' in row:\n        has_question = True\n    start = 0\n    while True:\n        c = row.find(b'#', start)\n        if c == -1:\n            break\n        min_r = min(min_r, r)\n        max_r = max(max_r, r)\n        min_c = min(min_c, c)\n        max_c = max(max_c, c)\n        start = c + 1\n\nif max_r == -1:\n    answer = \"Yes\" if has_question else \"No\"\nelse:\n    answer = \"Yes\"\n    for r in range(min_r, max_r + 1):\n        if b'.' in grid[r][min_c:max_c + 1]:\n            answer = \"No\"\n            break\n\nprint(answer)\n```",
+      "usage": {
+        "prompt_tokens": 1875,
+        "completion_tokens": 317,
+        "total_tokens": 2192,
+        "reasoning_tokens": 76,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 6.818,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\nimport subprocess\nimport sys\n\ncases = [\n    (\"3 4\\n....\\n.##.\\n....\\n\", \"Yes\"),  # fixed rectangle\n    (\"2 2\\n#.\\n.#\\n\", \"No\"),              # dot inside the required bounds\n    (\"2 3\\n#??\\n???\\n\", \"Yes\"),            # ? cells can fill the rectangle\n    (\"2 2\\n??\\n??\\n\", \"Yes\"),              # no fixed black cells\n    (\"2 2\\n..\\n..\\n\", \"No\"),               # no possible black cell\n    (\"1 1\\n#\\n\", \"Yes\"),\n    (\"1 1\\n?\\n\", \"Yes\"),\n    (\"1 1\\n.\\n\", \"No\"),\n    (\"1 1000\\n\" + \".\" * 999 + \"#\\n\", \"Yes\"),\n    (\"1000 1\\n\" + \".\\n\" * 999 + \"#\\n\", \"Yes\"),\n]\n\nfor data, expected in cases:\n    result = subprocess.run(\n        [sys.executable, \"solution.py\"],\n        input=data,\n        text=True,\n        capture_output=True,\n    )\n    assert result.returncode == 0, (\n        f\"Non-zero exit code {result.returncode} for input:\\n{data}\"\n        f\"\\nstderr:\\n{result.stderr}\"\n    )\n    assert result.stdout.strip() == expected, (\n        f\"Expected {expected!r}, got {result.stdout.strip()!r} for input:\\n{data}\"\n    )\n```",
+      "usage": {
+        "prompt_tokens": 762,
+        "completion_tokens": 784,
+        "total_tokens": 1546,
+        "reasoning_tokens": 446,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 5356,
+    "completion_tokens": 3695,
+    "total_tokens": 9051,
+    "reasoning_tokens": 1526,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1768,
+    "completion_tokens": 823,
+    "total_tokens": 2591,
+    "reasoning_tokens": 801,
+    "cost_usd": 0.00058241
+  },
+  "total_usage": {
+    "prompt_tokens": 7124,
+    "completion_tokens": 4518,
+    "total_tokens": 11642,
+    "reasoning_tokens": 2327,
+    "cost_usd": 0.00058241
+  },
+  "wall_clock_sec": 49.31,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.393,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

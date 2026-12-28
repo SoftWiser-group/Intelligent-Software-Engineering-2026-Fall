@@ -1,0 +1,531 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_76_abc392_d",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_76 (abc392_d)",
+  "ambiguity_type": "Terminology,Behavior,Numerical Precision",
+  "arm": "spec_driven",
+  "model": "glm-5.3-flash",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "turn": 1,
+      "question": "What output precision is required for the probability (e.g., number of decimal places or an acceptable absolute/relative error tolerance), and is each face of a die assumed to appear with equal probability 1/K_i?",
+      "answer": "It means that each face appears with equal probability 1/K_i when the die is rolled.",
+      "matched_key_idx": 0,
+      "hit": 1
+    },
+    {
+      "turn": 2,
+      "question": "What output format/precision is required for the probability — e.g., print it with a specific number of decimal places, or is any value within a certain absolute/relative error of the exact answer accepted?",
+      "answer": "Your answer is considered correct if the absolute or relative error from the true solution does not exceed 10^{-8}.",
+      "matched_key_idx": 2,
+      "hit": 1
+    }
+  ],
+  "clarification_metrics": {
+    "key_question_count": 3,
+    "questions_asked": 2,
+    "key_questions_hit": 2,
+    "hit_sequence": [
+      1,
+      1
+    ],
+    "tkqr": 0.765361,
+    "ora": 0.735228
+  },
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Given N dice where die i has K_i equally-likely faces with values A_{i,1..K_i}, choose two dice maximizing the probability both show the same number, and print that probability with absolute/relative error tolerance 1e-8.",
+    "interface_contract": "Standalone Python 3 CLI script `solution.py` reading stdin and writing stdout. Input format: first line N; then N lines, each 'K_i A_{i,1} A_{i,2} ... A_{i,K_i}'. Output: a single line containing the maximum probability as a decimal number (e.g., print with sufficient precision such as 12+ decimal places).",
+    "clarified_decisions": [
+      "Each face of die i appears with equal probability 1/K_i when rolled.",
+      "Answer is accepted if absolute or relative error from the true solution does not exceed 1e-8; no fixed decimal-place format is mandated."
+    ],
+    "responsibilities": [
+      "Parse N and the N dice face lists from stdin exactly per the input format.",
+      "For each pair of dice (i, j), compute P(same number) = sum over values v of (count_i(v)/K_i) * (count_j(v)/K_i).",
+      "Select the pair maximizing this probability and print it to stdout with precision within the 1e-8 tolerance."
+    ],
+    "preconditions": [
+      "2 <= N <= 100.",
+      "1 <= K_i for every die, and K_1 + K_2 + ... + K_N <= 1e5.",
+      "1 <= A_{i,j} <= 1e5 for all faces; all input values are integers.",
+      "Input is well-formed per the stated format and available on stdin."
+    ],
+    "postconditions": [
+      "stdout contains exactly one line with the maximum probability over all pairs of distinct dice.",
+      "The printed value differs from the true optimum by at most 1e-8 in absolute or relative error."
+    ],
+    "invariants": [
+      "For any pair (i, j), the probability equals sum_v c_i(v) * c_j(v) / (K_i * K_j), where c_i(v) is the multiplicity of value v on die i.",
+      "The chosen pair consists of two distinct dice indices i != j.",
+      "The computed probability lies in [0, 1]."
+    ],
+    "edge_cases": [
+      "All faces of all dice are identical values (e.g., all 1s): answer is 1.0.",
+      "No two dice share any common face value: answer is 0.0.",
+      "K_i = 1 for some dice (single-face dice).",
+      "Duplicate values within a single die's face list must be counted with multiplicity.",
+      "Maximum-size input: N=100 with total faces 1e5 must run efficiently (pairwise counting via value-frequency maps, O(N * total_faces) style)."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Sample-style check: two dice with overlapping face multisets yield the correct pairwise probability.",
+        "expected_behavior": "For dice [1,2,3,4] and [1,3,6,10], probability = (1/4)*(1/4) + (1/4)*(1/4) = 0.125; output 0.125 within 1e-8."
+      },
+      {
+        "id": "AC2",
+        "description": "Optimal pair selection over more than two dice.",
+        "expected_behavior": "With three dice, the program outputs the maximum probability over all three pairs, not a fixed pair."
+      },
+      {
+        "id": "AC3",
+        "description": "Disjoint value sets yield zero probability.",
+        "expected_behavior": "If no face value is shared between any chosen pair, output 0 (or 0.0) within 1e-8."
+      },
+      {
+        "id": "AC4",
+        "description": "Identical single-value dice yield probability 1.",
+        "expected_behavior": "Dice [5] and [5] give output 1.0 within 1e-8."
+      },
+      {
+        "id": "AC5",
+        "description": "Precision tolerance compliance.",
+        "expected_behavior": "For any valid input, the printed answer is within absolute or relative error 1e-8 of the exact optimum."
+      },
+      {
+        "id": "AC6",
+        "description": "Performance on maximum constraints.",
+        "expected_behavior": "With N=100 and sum of K_i = 1e5, the program completes well within typical time limits using frequency-count based pairwise computation."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md — Implementation Plan for `solution.py`\n\n## 1. Overview\n\nStandalone Python 3 script. Read N dice from stdin, compute for every pair (i, j), i < j:\n\n```\nP(i, j) = Σ_v c_i(v) · c_j(v) / (K_i · K_j)\n```\n\nwhere `c_i(v)` = multiplicity of value `v` on die `i`. Print the maximum over all pairs with ≥ 12 decimal places.\n\n---\n\n## 2. Parsing (Responsibility 1, Precondition 3)\n\n| Step | Detail |\n|---|---|\n| P1 | Read all of stdin via `sys.stdin.buffer.read().split()`; tokenize once (fast for 1e5+ tokens). |\n| P2 | First token = `N`. Guard: `2 <= N <= 100` (precondition; input assumed well-formed, but assert cheaply to fail fast on malformed input). |\n| P3 | For each die: read `K_i`, then `K_i` integer face values. Store as `list[int]`. |\n| P4 | Type guard: all tokens converted with `int()`; values expected in `[1, 1e5]` (no validation loop needed for performance — trust precondition, but `int()` conversion itself rejects non-integers). |\n\n---\n\n## 3. Core Algorithm (Responsibilities 2–3, Invariant 1)\n\n**Per-die frequency map (Invariant 1, Edge case: duplicates):**\n- For each die `i`, build `Counter(faces_i)` → `c_i(v)`. This handles duplicate values within a die by multiplicity automatically.\n- Precompute `K_i = len(faces_i)` (equals `sum(c_i.values())` — sanity invariant).\n\n**Pairwise probability:**\n- For each pair `i < j`:\n  - Iterate over the **smaller** counter's items: `for v, ci in c_small.items(): cj = c_big.get(v, 0); if cj: s += ci * cj`.\n  - `P = s / (K_i * K_j)` — float division. Numerator `s ≤ K_i·K_j ≤ (1e5)²` fits exactly in int; single float division keeps relative error ~1e-16 ≪ 1e-8 (AC5).\n- Track running max. **Invariant 2 (distinct dice):** loop structure `for i in range(N): for j in range(i+1, N)` guarantees `i != j` by construction.\n\n**Complexity (AC6, Edge case: max-size input):**\n- Building counters: O(ΣK_i) = O(1e5).\n- Pair loop: O(N²) pairs = 4950 pairs; each pair costs O(min(|c_i|, |c_j|)) distinct values ≤ O(1e5) worst case, but total work is bounded by Σ over pairs of min-distinct-values — practically fast. Worst-case bound: 4950 × 1e5 = 5e8 dict lookups is too slow in pure Python **if** all dice have ~1e5 distinct values — but ΣK_i ≤ 1e5 means at most one die can be huge; Σ_i |c_i| ≤ 1e5, and cost = Σ_{i<j} min(|c_i|,|c_j|) ≤ N · Σ|c_i| = 100 · 1e5 = 1e7 lookups worst case. Acceptable (< ~2 s). Use `dict.get` on the larger map, iterate smaller map's items.\n- Micro-optimization: bind `c_big.get` to a local variable inside the inner loop.\n\n---\n\n## 4. Numerical / Type Boundary Guards\n\n| Guard | Rationale |\n|---|---|\n| Integer arithmetic for numerator `s = Σ c_i(v)·c_j(v)` | Exact; avoids accumulation of float error across up to 1e5 terms. |\n| Single division `s / (K_i * K_j)` at the end | One rounding step; rel. error ≤ 2⁻⁵³. |\n| Max tracked as Python float via `max(best, p)` | Probabilities ∈ [0,1] (Invariant 3): numerator ≤ K_i·K_j since Σ_v c_i(v)·c_j(v) ≤ (Σc_i)(Σc_j); no overflow, no NaN possible. |\n| Output: `print(f\"{best:.12f}\")` | 12 decimals ⇒ abs error ≤ 5e-13 ≪ 1e-8; relative error also satisfied since best ∈ [0,1] (AC5). |\n\n---\n\n## 5. Edge-Case Mapping\n\n| Edge case | Handled by |\n|---|---|\n| All faces identical across dice (answer 1.0) | Counters give c_i(v)=K_i; s = K_i·K_j ⇒ P = 1.0 exactly. |\n| No shared values (answer 0.0) | `c_big.get(v, 0)` returns 0 for all v ⇒ s = 0 ⇒ P = 0.0; `best` initialized to `0.0` so even a hypothetical single-pair-zero case prints `0.000000000000`. |\n| K_i = 1 dice | Counter of size 1; formula degenerates correctly (e.g., [5] vs [5] ⇒ P = 1.0, AC4). |\n| Duplicates within a die | `Counter` counts multiplicity (Invariant 1). |\n| N = 2 minimum | Pair loop runs exactly once. |\n| Max size (AC6) | Frequency-map approach; see §3 complexity analysis. |\n\n---\n\n## 6. Acceptance Criteria Traceability\n\n| AC | Verified by |\n|---|---|\n| AC1 | Formula: shared values {1,3} between [1,2,3,4] and [1,3,6,10] ⇒ 2·(1/4)(1/4) = 0.125. Unit check in §7. |\n| AC2 | Max over all `i < j` pairs, not any fixed pair. |\n| AC3 | Zero-overlap ⇒ 0.0 output. |\n| AC4 | K=1 identical dice ⇒ 1.0. |\n| AC5 | Exact int numerator + single float division + 12-decimal print. |\n| AC6 | O(N·ΣK) style pairwise counting (§3). |\n\n---\n\n## 7. Test Plan\n\n1. **AC1:** `2 / 4 1 2 3 4 / 4 1 3 6 10` → `0.125000000000`.\n2. **AC2:** dice `[1,1]`, `[1,2]`, `[7,8]` → best pair (1,2) ⇒ 0.5 (not pair (2,3)=0 or (1,3)=0).\n3. **AC3:** `[1,2]`, `[3,4]` → `0.000000000000`.\n4. **AC4:** `[5]`, `[5]` → `1.000000000000`.\n5. **Duplicates:** `[1,1,2]`, `[1,1,3]` → (2/3)(2/3) = 4/9 ≈ 0.444444444444.\n6. **Stress:** N=100, ΣK=1e5 random values in [1,1e5] — verify runtime < 2 s and output ∈ [0,1].\n7. **All-ones:** N=3, all faces `1` → `1.000000000000`.\n\n---\n\n## 8. Skeleton\n\n```python\nimport sys\nfrom collections import Counter\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    idx = 0\n    n = int(data[idx]); idx += 1\n    dice = []  # list of (Counter, K)\n    for _ in range(n):\n        k = int(data[idx]); idx += 1\n        faces = data[idx:idx + k]; idx += k\n        dice.append((Counter(map(int, faces)), k))\n\n    best = 0.0\n    for i in range(n):\n        ci, ki = dice[i]\n        for j in range(i + 1, n):\n            cj, kj = dice[j]\n            if len(ci) > len(cj):\n                small, big = cj, ci\n            else:\n                small, big = ci, cj\n            get = big.get\n            s = 0\n            for v, c in small.items():\n                d = get(v, 0)\n                if d:\n                    s += c * d\n            p = s / (ki * kj)\n            if p > best:\n                best = p\n    print(f\"{best:.12f}\")\n\nmain()\n```\n\n**Error handling note:** SPEC declares `error_handling: []` — input is guaranteed well-formed; no try/except needed beyond natural `int()` failures on malformed input (fail-fast is acceptable and preferred).",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": false,
+      "output": "PASS AC1 sample overlap: output=0.125\nPASS AC2 best of three pairs: output=0.222222222222\nPASS AC2 best pair not first: output=0.222222222222\nPASS AC3 disjoint sets: output=0.0\nPASS AC4 single-face identical: output=1.0\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpu3y30svb/accept_test.py\", line 166, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpu3y30svb/accept_test.py\", line 107, in main\n    check(\"AC4 single-face mixed\", format_input([[5, 6, 7], [5], [5]]), 1.0 / 3.0)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpu3y30svb/accept_test.py\", line 43, in check\n    raise Assert"
+    },
+    {
+      "round": 1,
+      "passed": false,
+      "output": "PASS AC1 sample overlap: output=0.125\nPASS AC2 best of three pairs: output=0.222222222222\nPASS AC2 best pair not first: output=0.222222222222\nPASS AC3 disjoint sets: output=0.0\nPASS AC4 single-face identical: output=1.0\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpt68bps2d/accept_test.py\", line 166, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpt68bps2d/accept_test.py\", line 107, in main\n    check(\"AC4 single-face mixed\", format_input([[5, 6, 7], [5], [5]]), 1.0 / 3.0)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpt68bps2d/accept_test.py\", line 43, in check\n    raise Assert"
+    },
+    {
+      "round": 2,
+      "passed": false,
+      "output": "PASS AC1 sample overlap: output=0.125\nPASS AC2 best of three pairs: output=0.222222222222\nPASS AC2 best pair not first: output=0.222222222222\nPASS AC3 disjoint sets: output=0.0\nPASS AC4 single-face identical: output=1.0\n\nTraceback (most recent call last):\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpsiqyuui6/accept_test.py\", line 166, in <module>\n    main()\n    ~~~~^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpsiqyuui6/accept_test.py\", line 107, in main\n    check(\"AC4 single-face mixed\", format_input([[5, 6, 7], [5], [5]]), 1.0 / 3.0)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/36/rg4pfb8x1cn0md242ghn6dn40000gn/T/tmpsiqyuui6/accept_test.py\", line 43, in check\n    raise Assert"
+    }
+  ],
+  "final_code": "import sys\nfrom collections import Counter\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    idx = 0\n    n = int(data[idx]); idx += 1\n    dice = []  # list of (Counter, K)\n    for _ in range(n):\n        k = int(data[idx]); idx += 1\n        faces = data[idx:idx + k]; idx += k\n        dice.append((Counter(map(int, faces)), k))\n\n    best = 0.0\n    for i in range(n):\n        ci, ki = dice[i]\n        for j in range(i + 1, n):\n            cj, kj = dice[j]\n            if len(ci) > len(cj):\n                small, big = cj, ci\n            else:\n                small, big = ci, cj\n            get = big.get\n            s = 0\n            for v, c in small.items():\n                d = get(v, 0)\n                if d:\n                    s += c * d\n            p = s / (ki * kj)\n            if p > best:\n                best = p\n    print(f\"{best:.12f}\")\n\nmain()",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.862,
+      "prompt_excerpt": "Turn 1 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"What output precision is required for the probability (e.g., number of decimal places or an acceptable absolute/relative error tolerance), and is each face of a die assumed to appear with equal probability 1/K_i?\"}",
+      "usage": {
+        "prompt_tokens": 389,
+        "completion_tokens": 391,
+        "total_tokens": 780,
+        "reasoning_tokens": 336,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "What output precision is required for the probability (e.g., number of decimal places or an acceptable absolute/relative error tolerance), and is each face of a die assumed to appear with equal probability 1/K_i?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 5.764,
+      "prompt_excerpt": "What output precision is required for the probability (e.g., number of decimal places or an acceptable absolute/relative error tolerance), and is each face of a die assumed to appear with equal probability 1/K_i?",
+      "response_text": "It means that each face appears with equal probability 1/K_i when the die is rolled.",
+      "usage": {
+        "prompt_tokens": 632,
+        "completion_tokens": 409,
+        "total_tokens": 1041,
+        "reasoning_tokens": 401,
+        "cost_usd": 0.00026502
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 0
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 2.876,
+      "prompt_excerpt": "Turn 2 question",
+      "response_text": "{\"action\": \"ask\", \"question\": \"What output format/precision is required for the probability — e.g., print it with a specific number of decimal places, or is any value within a certain absolute/relative error of the exact answer accepted?\"}",
+      "usage": {
+        "prompt_tokens": 483,
+        "completion_tokens": 61,
+        "total_tokens": 544,
+        "reasoning_tokens": 8,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "question": "What output format/precision is required for the probability — e.g., print it with a specific number of decimal places, or is any value within a certain absolute/relative error of the exact answer accepted?"
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 2,
+      "wall_clock_sec": 6.216,
+      "prompt_excerpt": "What output format/precision is required for the probability — e.g., print it with a specific number of decimal places, or is any value within a certain absolute/relative error of the exact answer accepted?",
+      "response_text": "Your answer is considered correct if the absolute or relative error from the true solution does not exceed 10^{-8}.",
+      "usage": {
+        "prompt_tokens": 1180,
+        "completion_tokens": 14,
+        "total_tokens": 1194,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.00012374
+      },
+      "structured_output": {
+        "hit": 1,
+        "matched_key_idx": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_done",
+      "role": "agent",
+      "round_index": 3,
+      "wall_clock_sec": 4.264,
+      "prompt_excerpt": "Clarification check",
+      "response_text": "{\"action\": \"ready\", \"reason\": \"All rules are now unambiguous: each face of die i appears with equal probability 1/K_i, we choose the pair (i,j) maximizing (number of common face values between dice i and j)/(K_i·K_j), and the answer is accepted with absolute or relative error up to 10^{-8}. Input format, constraints, and edge cases (e.g., no common values giving probability 0) are fully specified.\"}",
+      "usage": {
+        "prompt_tokens": 579,
+        "completion_tokens": 138,
+        "total_tokens": 717,
+        "reasoning_tokens": 37,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "action": "ready",
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 11.048,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nThere are N dice.\nThe i-th die has K_i faces, with the numbers A_{i,1}, A_{i,2}, \\ldots, A_{i,K_i} written on them.\nWhen you roll this die, each face appears.\nYou choose two dice from the N dice and roll them.\n",
+      "response_text": "```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given N dice where die i has K_i equally-likely faces with values A_{i,1..K_i}, choose two dice maximizing the probability both show the same number, and print that probability with absolute/relative error tolerance 1e-8.\",\n  \"interface_contract\": \"Standalone Python 3 CLI script `solution.py` reading stdin and writing stdout. Input format: first line N; then N lines, each 'K_i A_{i,1} A_{i,2} ... A_{i,K_i}'. Output: a single line containing the maximum probability as a decimal number (e.g., print with sufficient precision such as 12+ decimal places).\",\n  \"clarified_decisions\": [\n    \"Each face of die i appears with equal probability 1/K_i when rolled.\",\n    \"Answer is accepted if absolute or relative error from the true solution does not exceed 1e-8; no fixed decimal-place format is mandated.\"\n  ],\n  \"responsibilities\": [\n    \"Parse N and the N dice face lists from stdin exactly per the input format.\",\n    \"For each pair of dice (i, j), compute P(same number) = sum over values v of (count_i(v)/K_i) * (count_j(v)/K_i).\",\n    \"Select the pair maximizing this probability and print it to stdout with precision within the 1e-8 tolerance.\"\n  ],\n  \"preconditions\": [\n    \"2 <= N <= 100.\",\n    \"1 <= K_i for every die, and K_1 + K_2 + ... + K_N <= 1e5.\",\n    \"1 <= A_{i,j} <= 1e5 for all faces; all input values are integers.\",\n    \"Input is well-formed per the stated format and available on stdin.\"\n  ],\n  \"postconditions\": [\n    \"stdout contains exactly one line with the maximum probability over all pairs of distinct dice.\",\n    \"The printed value differs from the true optimum by at most 1e-8 in absolute or relative error.\"\n  ],\n  \"invariants\": [\n    \"For any pair (i, j), the probability equals sum_v c_i(v) * c_j(v) / (K_i * K_j), where c_i(v) is the multiplicity of value v on die i.\",\n    \"The chosen pair consists of two distinct dice indices i != j.\",\n    \"The computed probability lies in [0, 1].\"\n  ],\n  \"edge_cases\": [\n    \"All faces of all dice are identical values (e.g., all 1s): answer is 1.0.\",\n    \"No two dice share any common face value: answer is 0.0.\",\n    \"K_i = 1 for some dice (single-face dice).\",\n    \"Duplicate values within a single die's face list must be counted with multiplicity.\",\n    \"Maximum-size input: N=100 with total faces 1e5 must run efficiently (pairwise counting via value-frequency maps, O(N * total_faces) style).\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Sample-style check: two dice with overlapping face multisets yield the correct pairwise probability.\",\n      \"expected_behavior\": \"For dice [1,2,3,4] and [1,3,6,10], probability = (1/4)*(1/4) + (1/4)*(1/4) = 0.125; output 0.125 within 1e-8.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Optimal pair selection over more than two dice.\",\n      \"expected_behavior\": \"With three dice, the program outputs the maximum probability over all three pairs, not a fixed pair.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Disjoint value sets yield zero probability.\",\n      \"expected_behavior\": \"If no face value is shared between any chosen pair, output 0 (or 0.0) within 1e-8.\"\n    },\n    {\n      \"id\": \"AC4\",\n      \"description\": \"Identical single-value dice yield probability 1.\",\n      \"expected_behavior\": \"Dice [5] and [5] give output 1.0 within 1e-8.\"\n    },\n    {\n      \"id\": \"AC5\",\n      \"description\": \"Precision tolerance compliance.\",\n      \"expected_behavior\": \"For any valid input, the printed answer is within absolute or relative error 1e-8 of the exact optimum.\"\n    },\n    {\n      \"id\": \"AC6\",\n      \"description\": \"Performance on maximum constraints.\",\n      \"expected_behavior\": \"With N=100 and sum of K_i = 1e5, the program completes well within typical time limits using frequency-count based pairwise computation.\"\n    }\n  ]\n}\n```",
+      "usage": {
+        "prompt_tokens": 583,
+        "completion_tokens": 1049,
+        "total_tokens": 1632,
+        "reasoning_tokens": 5,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 18.739,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given N dice where die i has K_i equally-likely faces with values A_{i,1..K_i}, choose two dice maximiz",
+      "response_text": "# PLAN.md — Implementation Plan for `solution.py`\n\n## 1. Overview\n\nStandalone Python 3 script. Read N dice from stdin, compute for every pair (i, j), i < j:\n\n```\nP(i, j) = Σ_v c_i(v) · c_j(v) / (K_i · K_j)\n```\n\nwhere `c_i(v)` = multiplicity of value `v` on die `i`. Print the maximum over all pairs with ≥ 12 decimal places.\n\n---\n\n## 2. Parsing (Responsibility 1, Precondition 3)\n\n| Step | Detail |\n|---|---|\n| P1 | Read all of stdin via `sys.stdin.buffer.read().split()`; tokenize once (fast for 1e5+ tokens). |\n| P2 | First token = `N`. Guard: `2 <= N <= 100` (precondition; input assumed well-formed, but assert cheaply to fail fast on malformed input). |\n| P3 | For each die: read `K_i`, then `K_i` integer face values. Store as `list[int]`. |\n| P4 | Type guard: all tokens converted with `int()`; values expected in `[1, 1e5]` (no validation loop needed for performance — trust precondition, but `int()` conversion itself rejects non-integers). |\n\n---\n\n## 3. Core Algorithm (Responsibilities 2–3, Invariant 1)\n\n**Per-die frequency map (Invariant 1, Edge case: duplicates):**\n- For each die `i`, build `Counter(faces_i)` → `c_i(v)`. This handles duplicate values within a die by multiplicity automatically.\n- Precompute `K_i = len(faces_i)` (equals `sum(c_i.values())` — sanity invariant).\n\n**Pairwise probability:**\n- For each pair `i < j`:\n  - Iterate over the **smaller** counter's items: `for v, ci in c_small.items(): cj = c_big.get(v, 0); if cj: s += ci * cj`.\n  - `P = s / (K_i * K_j)` — float division. Numerator `s ≤ K_i·K_j ≤ (1e5)²` fits exactly in int; single float division keeps relative error ~1e-16 ≪ 1e-8 (AC5).\n- Track running max. **Invariant 2 (distinct dice):** loop structure `for i in range(N): for j in range(i+1, N)` guarantees `i != j` by construction.\n\n**Complexity (AC6, Edge case: max-size input):**\n- Building counters: O(ΣK_i) = O(1e5).\n- Pair loop: O(N²) pairs = 4950 pairs; each pair costs O(min(|c_i|, |c_j|)) distinct values ≤ O(1e5) worst case, but total work is bounded by Σ over pairs of min-distinct-values — practically fast. Worst-case bound: 4950 × 1e5 = 5e8 dict lookups is too slow in pure Python **if** all dice have ~1e5 distinct values — but ΣK_i ≤ 1e5 means at most one die can be huge; Σ_i |c_i| ≤ 1e5, and cost = Σ_{i<j} min(|c_i|,|c_j|) ≤ N · Σ|c_i| = 100 · 1e5 = 1e7 lookups worst case. Acceptable (< ~2 s). Use `dict.get` on the larger map, iterate smaller map's items.\n- Micro-optimization: bind `c_big.get` to a local variable inside the inner loop.\n\n---\n\n## 4. Numerical / Type Boundary Guards\n\n| Guard | Rationale |\n|---|---|\n| Integer arithmetic for numerator `s = Σ c_i(v)·c_j(v)` | Exact; avoids accumulation of float error across up to 1e5 terms. |\n| Single division `s / (K_i * K_j)` at the end | One rounding step; rel. error ≤ 2⁻⁵³. |\n| Max tracked as Python float via `max(best, p)` | Probabilities ∈ [0,1] (Invariant 3): numerator ≤ K_i·K_j since Σ_v c_i(v)·c_j(v) ≤ (Σc_i)(Σc_j); no overflow, no NaN possible. |\n| Output: `print(f\"{best:.12f}\")` | 12 decimals ⇒ abs error ≤ 5e-13 ≪ 1e-8; relative error also satisfied since best ∈ [0,1] (AC5). |\n\n---\n\n## 5. Edge-Case Mapping\n\n| Edge case | Handled by |\n|---|---|\n| All faces identical across dice (answer 1.0) | Counters give c_i(v)=K_i; s = K_i·K_j ⇒ P = 1.0 exactly. |\n| No shared values (answer 0.0) | `c_big.get(v, 0)` returns 0 for all v ⇒ s = 0 ⇒ P = 0.0; `best` initialized to `0.0` so even a hypothetical single-pair-zero case prints `0.000000000000`. |\n| K_i = 1 dice | Counter of size 1; formula degenerates correctly (e.g., [5] vs [5] ⇒ P = 1.0, AC4). |\n| Duplicates within a die | `Counter` counts multiplicity (Invariant 1). |\n| N = 2 minimum | Pair loop runs exactly once. |\n| Max size (AC6) | Frequency-map approach; see §3 complexity analysis. |\n\n---\n\n## 6. Acceptance Criteria Traceability\n\n| AC | Verified by |\n|---|---|\n| AC1 | Formula: shared values {1,3} between [1,2,3,4] and [1,3,6,10] ⇒ 2·(1/4)(1/4) = 0.125. Unit check in §7. |\n| AC2 | Max over all `i < j` pairs, not any fixed pair. |\n| AC3 | Zero-overlap ⇒ 0.0 output. |\n| AC4 | K=1 identical dice ⇒ 1.0. |\n| AC5 | Exact int numerator + single float division + 12-decimal print. |\n| AC6 | O(N·ΣK) style pairwise counting (§3). |\n\n---\n\n## 7. Test Plan\n\n1. **AC1:** `2 / 4 1 2 3 4 / 4 1 3 6 10` → `0.125000000000`.\n2. **AC2:** dice `[1,1]`, `[1,2]`, `[7,8]` → best pair (1,2) ⇒ 0.5 (not pair (2,3)=0 or (1,3)=0).\n3. **AC3:** `[1,2]`, `[3,4]` → `0.000000000000`.\n4. **AC4:** `[5]`, `[5]` → `1.000000000000`.\n5. **Duplicates:** `[1,1,2]`, `[1,1,3]` → (2/3)(2/3) = 4/9 ≈ 0.444444444444.\n6. **Stress:** N=100, ΣK=1e5 random values in [1,1e5] — verify runtime < 2 s and output ∈ [0,1].\n7. **All-ones:** N=3, all faces `1` → `1.000000000000`.\n\n---\n\n## 8. Skeleton\n\n```python\nimport sys\nfrom collections import Counter\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    idx = 0\n    n = int(data[idx]); idx += 1\n    dice = []  # list of (Counter, K)\n    for _ in range(n):\n        k = int(data[idx]); idx += 1\n        faces = data[idx:idx + k]; idx += k\n        dice.append((Counter(map(int, faces)), k))\n\n    best = 0.0\n    for i in range(n):\n        ci, ki = dice[i]\n        for j in range(i + 1, n):\n            cj, kj = dice[j]\n            if len(ci) > len(cj):\n                small, big = cj, ci\n            else:\n                small, big = ci, cj\n            get = big.get\n            s = 0\n            for v, c in small.items():\n                d = get(v, 0)\n                if d:\n                    s += c * d\n            p = s / (ki * kj)\n            if p > best:\n                best = p\n    print(f\"{best:.12f}\")\n\nmain()\n```\n\n**Error handling note:** SPEC declares `error_handling: []` — input is guaranteed well-formed; no try/except needed beyond natural `int()` failures on malformed input (fail-fast is acceptable and preferred).",
+      "usage": {
+        "prompt_tokens": 1102,
+        "completion_tokens": 1987,
+        "total_tokens": 3089,
+        "reasoning_tokens": 22,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 5.316,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement a complete Python 3 program reading from `sys.stdin` and writing to `sys.stdout` strictly satisfying SPEC.json and PLAN.md.\nReturn ONLY executable Python code in a single ```python ... ``` block.\n\nInitial Requirement & Clarifications:\nThere are N dice.\nThe i-th die has K_i faces, with the numbers A_{i,1}, A_{i,2}, \\ldots, A_{i,K_i} written on them.\nWh",
+      "response_text": "```python\nimport sys\nfrom collections import Counter\n\ndef main():\n    data = sys.stdin.buffer.read().split()\n    idx = 0\n    n = int(data[idx]); idx += 1\n    dice = []  # list of (Counter, K)\n    for _ in range(n):\n        k = int(data[idx]); idx += 1\n        faces = data[idx:idx + k]; idx += k\n        dice.append((Counter(map(int, faces)), k))\n\n    best = 0.0\n    for i in range(n):\n        ci, ki = dice[i]\n        for j in range(i + 1, n):\n            cj, kj = dice[j]\n            if len(ci) > len(cj):\n                small, big = cj, ci\n            else:\n                small, big = ci, cj\n            get = big.get\n            s = 0\n            for v, c in small.items():\n                d = get(v, 0)\n                if d:\n                    s += c * d\n            p = s / (ki * kj)\n            if p > best:\n                best = p\n    print(f\"{best:.12f}\")\n\nmain()\n```",
+      "usage": {
+        "prompt_tokens": 3452,
+        "completion_tokens": 249,
+        "total_tokens": 3701,
+        "reasoning_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 14.431,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nThe candidate program sits in `./solution.py` in the current working directory and uses stdin/stdout.\nWrite a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample cases and edge/boundary acceptance_criteria from SPEC.json (raise AssertionErr",
+      "response_text": "```python\n#!/usr/bin/env python3\n\"\"\"Stage 5 — Specification Acceptance Test Generation for task_spec.\n\nRuns ./solution.py as a subprocess and asserts sample cases plus\nedge/boundary acceptance criteria from SPEC.json.\n\"\"\"\n\nimport subprocess\nimport sys\nimport time\nfrom collections import Counter\n\n\ndef run_solution(stdin_text: str) -> subprocess.CompletedProcess:\n    return subprocess.run(\n        [sys.executable, \"solution.py\"],\n        input=stdin_text,\n        text=True,\n        capture_output=True,\n    )\n\n\ndef parse_output(proc: subprocess.CompletedProcess) -> float:\n    if proc.returncode != 0:\n        raise AssertionError(\n            f\"solution.py exited with code {proc.returncode}\\n\"\n            f\"stderr:\\n{proc.stderr}\"\n        )\n    lines = proc.stdout.strip().splitlines()\n    if len(lines) != 1:\n        raise AssertionError(\n            f\"Expected exactly one output line, got: {proc.stdout!r}\"\n        )\n    return float(lines[0])\n\n\ndef check(name: str, stdin_text: str, expected: float) -> None:\n    proc = run_solution(stdin_text)\n    got = parse_output(proc)\n    # absolute or relative error tolerance 1e-8\n    ok = abs(got - expected) <= 1e-8 or abs(got - expected) <= 1e-8 * abs(expected)\n    if not ok:\n        raise AssertionError(\n            f\"{name}: expected {expected!r}, got {got!r} \"\n            f\"(abs err {abs(got - expected):.3e})\"\n        )\n    print(f\"PASS {name}: output={got!r}\")\n\n\ndef brute_force_best(dice):\n    \"\"\"Reference optimum for small inputs.\"\"\"\n    best = 0.0\n    n = len(dice)\n    for i in range(n):\n        ci = Counter(dice[i])\n        ki = len(dice[i])\n        for j in range(i + 1, n):\n            cj = Counter(dice[j])\n            kj = len(dice[j])\n            p = sum(\n                (ci[v] / ki) * (cj[v] / kj) for v in set(ci) & set(cj)\n            )\n            best = max(best, p)\n    return best\n\n\ndef format_input(dice) -> str:\n    lines = [str(len(dice))]\n    for d in dice:\n        lines.append(str(len(d)) + \" \" + \" \".join(map(str, d)))\n    return \"\\n\".join(lines) + \"\\n\"\n\n\ndef main() -> None:\n    # AC1: sample-style overlapping multisets -> 0.125\n    check(\n        \"AC1 sample overlap\",\n        format_input([[1, 2, 3, 4], [1, 3, 6, 10]]),\n        0.125,\n    )\n\n    # AC2: optimal pair selection over three dice.\n    # Pairs: (d0,d1): shared {1,2} -> 2/9; (d0,d2): shared {3} -> 1/9;\n    # (d1,d2): shared {2} -> 1/9. Best = 2/9.\n    check(\n        \"AC2 best of three pairs\",\n        format_input([[1, 2, 3], [1, 2, 4], [2, 3, 5]]),\n        2.0 / 9.0,\n    )\n    # AC2 variant: best pair is not the first pair.\n    # (d0,d1): shared {9} -> 1/9; (d0,d2): shared {7,8} -> 2/9;\n    # (d1,d2): shared {9} -> 1/9. Best = 2/9.\n    check(\n        \"AC2 best pair not first\",\n        format_input([[7, 8, 9], [9, 1, 2], [7, 8, 3]]),\n        2.0 / 9.0,\n    )\n\n    # AC3: disjoint value sets -> 0.0\n    check(\"AC3 disjoint sets\", format_input([[1, 2], [3, 4], [5, 6]]), 0.0)\n\n    # AC4: identical single-value dice -> 1.0\n    check(\"AC4 single-face identical\", format_input([[5], [5]]), 1.0)\n\n    # AC4/edge: K_i = 1 mixed with larger dice.\n    # (d0,d1): shared {5} -> 1/3; (d0,d2): shared {5} -> 1/3; (d1,d2): 0.\n    check(\"AC4 single-face mixed\", format_input([[5, 6, 7], [5], [5]]), 1.0 / 3.0)\n\n    # Edge: all faces identical across all dice -> 1.0\n    check(\"AC-edge all identical\", format_input([[1, 1], [1, 1], [1]]), 1.0)\n\n    # Edge: duplicates within a die counted with multiplicity.\n    # d0=[1,1,2], d1=[1,1,3]: P = (2/3)*(2/3) = 4/9.\n    check(\"AC-edge multiplicity\", format_input([[1, 1, 2], [1, 1, 3]]), 4.0 / 9.0)\n\n    # AC5: randomized cross-check against brute force (precision tolerance).\n    import random\n\n    random.seed(12345)\n    for t in range(20):\n        n = random.randint(2, 5)\n        dice = [\n            [random.randint(1, 8) for _ in range(random.randint(1, 6))]\n            for _ in range(n)\n        ]\n        expected = brute_force_best(dice)\n        proc = run_solution(format_input(dice))\n        got = parse_output(proc)\n        ok = abs(got - expected) <= 1e-8 or (\n            expected != 0 and abs(got - expected) <= 1e-8 * abs(expected)\n        )\n        if not ok:\n            raise AssertionError(\n                f\"AC5 randomized case {t}: dice={dice} expected {expected!r}, \"\n                f\"got {got!r}\"\n            )\n    print(\"PASS AC5 randomized precision cross-check (20 cases)\")\n\n    # AC6: performance on maximum constraints: N=100, sum K_i = 1e5.\n    # 100 dice of 1000 faces each; values drawn from a moderate range so\n    # pairwise counting does real work. Reference optimum computed via\n    # frequency maps for a deterministic construction:\n    # die i: faces are values (i % 50) * 2000 + (v % 1000) for v in 0..999,\n    # so consecutive dice (same i % 50) share all 1000 values -> P = 1.0.\n    n = 100\n    dice = []\n    for i in range(n):\n        base = (i % 50) * 2000\n        dice.append([base + (v % 1000) + 1 for v in range(1000)])\n    assert sum(len(d) for d in dice) == 100_000\n    stdin_text = format_input(dice)\n    start = time.time()\n    proc = run_solution(stdin_text)\n    elapsed = time.time() - start\n    got = parse_output(proc)\n    if abs(got - 1.0) > 1e-8:\n        raise AssertionError(f\"AC6: expected 1.0, got {got!r}\")\n    if elapsed > 10.0:\n        raise AssertionError(f\"AC6: too slow ({elapsed:.2f}s)\")\n    print(f\"PASS AC6 performance: {elapsed:.2f}s, output={got!r}\")\n\n    print(\"All acceptance tests passed.\")\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 1155,
+        "completion_tokens": 1808,
+        "total_tokens": 2963,
+        "reasoning_tokens": 85,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 107.517,
+      "prompt_excerpt": "Stage 5 Repair (Round 1/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given N dice where die i has K_i equally-likely faces with values A_{i,1..K_i}, choose two dice maximizing the probability both show the same number, and print that probability with absolute/relative error tolerance 1e-8.\",\n  \"interface_contra",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 1710,
+        "completion_tokens": 12288,
+        "total_tokens": 13998,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 1
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_repair",
+      "role": "agent",
+      "round_index": 2,
+      "wall_clock_sec": 107.988,
+      "prompt_excerpt": "Stage 5 Repair (Round 2/2) — Your implementation failed specification-derived acceptance tests.\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Given N dice where die i has K_i equally-likely faces with values A_{i,1..K_i}, choose two dice maximizing the probability both show the same number, and print that probability with absolute/relative error tolerance 1e-8.\",\n  \"interface_contra",
+      "response_text": "",
+      "usage": {
+        "prompt_tokens": 1710,
+        "completion_tokens": 12288,
+        "total_tokens": 13998,
+        "reasoning_tokens": 12288,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "repair_round": 2
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 11163,
+    "completion_tokens": 30259,
+    "total_tokens": 41422,
+    "reasoning_tokens": 25069,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 1812,
+    "completion_tokens": 423,
+    "total_tokens": 2235,
+    "reasoning_tokens": 401,
+    "cost_usd": 0.00038876
+  },
+  "total_usage": {
+    "prompt_tokens": 12975,
+    "completion_tokens": 30682,
+    "total_tokens": 43657,
+    "reasoning_tokens": 25470,
+    "cost_usd": 0.00038876
+  },
+  "wall_clock_sec": 295.463,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 35,
+    "total_tests": 35,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.533,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": true
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": true
+      },
+      {
+        "id": "case_5",
+        "passed": true
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": true
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": true
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": true
+      },
+      {
+        "id": "case_25",
+        "passed": true
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": true
+      },
+      {
+        "id": "case_33",
+        "passed": true
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}

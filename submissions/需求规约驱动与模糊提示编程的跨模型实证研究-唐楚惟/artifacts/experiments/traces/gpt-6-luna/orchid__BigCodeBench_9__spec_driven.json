@@ -1,0 +1,293 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "orchid__BigCodeBench_9",
+  "benchmark": "Orchid-BCB",
+  "benchmark_task_id": "BigCodeBench/9",
+  "ambiguity_type": "semantic",
+  "arm": "spec_driven",
+  "model": "gpt-6-luna",
+  "oracle_model": "claude-haiku-5.5",
+  "clarification_qa": [
+    {
+      "question": "When multiple pairs have the same category, how should their values be aggregated for plotting (for example, sum, mean, or count)?",
+      "answer": "The specification does not define any aggregation method. It only requires a bar chart of categories versus values, with the title set to 'Category vs Value'."
+    },
+    {
+      "question": "Should the returned DataFrame contain the original pairs or the category-aggregated values used for plotting?",
+      "answer": "The specification says the DataFrame is created from the list of pairs and must have the columns 'Category' and 'Value'. It does not say whether the rows are the original pairs or aggregated values."
+    },
+    {
+      "question": "What should the function do for an empty list or pairs that do not contain exactly two items?",
+      "answer": "The specification does not address empty lists or pairs that do not contain exactly two items."
+    }
+  ],
+  "clarification_metrics": null,
+  "spec_contract": {
+    "task_id": "task_spec",
+    "summary": "Specify a function that creates a Category/Value DataFrame from pairs and returns it with a titled matplotlib Axes showing a category-versus-value bar chart.",
+    "interface_contract": "Use the supplied imports and signature exactly: def task_func(list_of_pairs). Return a tuple of (pandas DataFrame, matplotlib Axes). The DataFrame columns must be 'Category' and 'Value'; the chart title must be 'Category vs Value'.",
+    "clarified_decisions": [
+      "No aggregation method for repeated categories is specified.",
+      "Whether the DataFrame contains original pairs or aggregated rows is unspecified.",
+      "Behavior for an empty list or pairs not containing exactly two items is unspecified."
+    ],
+    "responsibilities": [
+      "Create a DataFrame from the supplied list of pairs.",
+      "Provide the DataFrame with columns 'Category' and 'Value'.",
+      "Create and return an Axes displaying a bar chart of categories versus values.",
+      "Set the chart title to 'Category vs Value'."
+    ],
+    "preconditions": [
+      "The intended input is a list of pairs.",
+      "The specification does not define constraints on pair contents or types."
+    ],
+    "postconditions": [
+      "The result is a tuple containing a pandas DataFrame and a matplotlib Axes.",
+      "The DataFrame has columns named 'Category' and 'Value'.",
+      "The returned Axes displays the requested bar chart and has the specified title."
+    ],
+    "invariants": [
+      "The DataFrame column names are exactly 'Category' and 'Value'.",
+      "The chart title is exactly 'Category vs Value'.",
+      "No particular aggregation rule or DataFrame row representation is established."
+    ],
+    "edge_cases": [
+      "Repeated categories require grouping, but the aggregation method is unspecified.",
+      "The DataFrame representation of repeated categories is unspecified.",
+      "Empty input and malformed pairs have unspecified behavior."
+    ],
+    "error_handling": [],
+    "acceptance_criteria": [
+      {
+        "id": "AC1",
+        "description": "Return the required output structure.",
+        "expected_behavior": "The function returns a tuple whose first item is a pandas DataFrame and whose second item is a matplotlib Axes."
+      },
+      {
+        "id": "AC2",
+        "description": "Provide the required DataFrame columns.",
+        "expected_behavior": "The returned DataFrame has columns named 'Category' and 'Value'; row representation is not prescribed."
+      },
+      {
+        "id": "AC3",
+        "description": "Provide the requested category-versus-value bar chart.",
+        "expected_behavior": "The returned Axes displays a bar chart of categories versus values with title 'Category vs Value'; aggregation behavior remains unspecified."
+      }
+    ]
+  },
+  "spec_valid": true,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Implementation policy for unspecified behavior\n\nThe specification leaves repeated-category handling, empty input, malformed pairs, and value types undefined. Use the following consistent policy without treating it as an additional acceptance criterion: preserve every input pair in order (no aggregation), accept empty input, and reject malformed input or values that cannot be plotted as finite real numbers.\n\n## Implementation steps\n\n1. **Keep the required interface.** Use the supplied imports and the exact signature `def task_func(list_of_pairs).` Do not change the return contract.\n2. **Validate the input shape.**\n   - Require `list_of_pairs` to be a list; otherwise raise `TypeError`.\n   - Require each entry to contain exactly two items `(category, value)`; otherwise raise `ValueError`. Do not silently drop or pad entries.\n3. **Validate plottable values.**\n   - Require each value to be a real numeric scalar, excluding booleans, and convertible to a finite plotting number. Raise `ValueError` for nonnumeric, NaN, infinite, or unconvertible values.\n   - Do not impose an arbitrary magnitude limit. Let conversion/plotting failures surface rather than silently clipping or substituting values.\n   - Retain the original category in the DataFrame; use its string form for tick labels so categories can be displayed consistently.\n4. **Build the DataFrame.** Construct it from the pairs with columns exactly `Category` and `Value`. Preserve input order and duplicate categories as separate rows. For empty input, construct an empty DataFrame with those same columns.\n5. **Build the chart.** Create an Axes and draw one bar per DataFrame row, using positional x-coordinates and category tick labels. This preserves duplicate-category rows without implying an aggregation rule. Set the title exactly to `Category vs Value`. Empty input should still return a titled Axes with no bars.\n6. **Return the required structure.** Return `(dataframe, axes)`.\n\n## Traceability\n\n| Requirement / condition | Implementation check |\n|---|---|\n| AC1: tuple containing a pandas DataFrame and matplotlib Axes | Return the constructed DataFrame and created Axes in that order. |\n| AC2: columns exactly `Category`, `Value` | Supply these names explicitly during construction, including for empty input. |\n| AC3: category-versus-value bar chart and exact title | Plot one value per row against its category tick label; set the exact title. |\n| Invariant: no aggregation rule is specified | Keep duplicate categories as separate rows and bars; do not group or aggregate. |\n| Edge case: repeated categories | Preserve all occurrences and their original order. |\n| Edge case: empty input behavior is unspecified | Support it with an empty, correctly shaped DataFrame and titled, bar-capable Axes. |\n| Edge case: malformed pairs are unspecified | Require exactly two items per entry; raise `ValueError` otherwise. |\n| Pair contents/types are unconstrained by the spec | Apply only the category display conversion and numeric plotting validation described above; do not mutate category values in the DataFrame. |\n| Error conditions | The spec lists none. Use `TypeError` for a non-list outer input and `ValueError` for malformed pairs or invalid plotted values; do not suppress unexpected pandas/matplotlib errors.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import math\nimport numbers\n\nimport pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\n\ndef task_func(list_of_pairs):\n    if not isinstance(list_of_pairs, list):\n        raise TypeError(\"list_of_pairs must be a list\")\n\n    pairs = []\n    plot_values = []\n\n    for pair in list_of_pairs:\n        try:\n            items = tuple(pair)\n        except TypeError as exc:\n            raise ValueError(\"Each pair must contain exactly two items\") from exc\n\n        if len(items) != 2:\n            raise ValueError(\"Each pair must contain exactly two items\")\n\n        category, value = items\n        if isinstance(value, bool) or not isinstance(value, numbers.Real):\n            raise ValueError(\"Values must be real numeric scalars\")\n\n        plot_value = float(value)\n        if not math.isfinite(plot_value):\n            raise ValueError(\"Values must be finite\")\n\n        pairs.append((category, value))\n        plot_values.append(plot_value)\n\n    dataframe = pd.DataFrame(pairs, columns=[\"Category\", \"Value\"])\n\n    fig, ax = plt.subplots()\n    positions = list(range(len(pairs)))\n    ax.bar(positions, plot_values)\n    ax.set_xticks(positions)\n    ax.set_xticklabels([str(category) for category, _ in pairs])\n    ax.set_title(\"Category vs Value\")\n\n    return dataframe, ax",
+  "turns": [
+    {
+      "stage": "clarify_ask",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 3.824,
+      "prompt_excerpt": "You are a senior software engineer reviewing an initial requirement BEFORE writing any code.\nIdentify any genuine lexical, syntactic, semantic ambiguity, vague verb, or missing boundary contract.\nRequirement:\nCreate a Pandas DataFrame from a list of pairs and visualize the data using a bar chart, grouping values by their category before plotting. - The title of the barplot should be set to 'Catego",
+      "response_text": "{\"action\":\"ask\",\"questions\":[\"When multiple pairs have the same category, how should their values be aggregated for plotting (for example, sum, mean, or count)?\",\"Should the returned DataFrame contain the original pairs or the category-aggregated values used for plotting?\",\"What should the function do for an empty list or pairs that do not contain exactly two items?\"]}",
+      "usage": {
+        "prompt_tokens": 228,
+        "completion_tokens": 333,
+        "total_tokens": 561,
+        "reasoning_tokens": 250,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "questions": [
+          "When multiple pairs have the same category, how should their values be aggregated for plotting (for example, sum, mean, or count)?",
+          "Should the returned DataFrame contain the original pairs or the category-aggregated values used for plotting?",
+          "What should the function do for an empty list or pairs that do not contain exactly two items?"
+        ],
+        "parse_error": null
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "clarify_oracle",
+      "role": "oracle",
+      "round_index": 1,
+      "wall_clock_sec": 3.693,
+      "prompt_excerpt": "Orchid Oracle answering 3 question(s)",
+      "response_text": "[{\"question\": \"When multiple pairs have the same category, how should their values be aggregated for plotting (for example, sum, mean, or count)?\", \"answer\": \"The specification does not define any aggregation method. It only requires a bar chart of categories versus values, with the title set to 'Category vs Value'.\"}, {\"question\": \"Should the returned DataFrame contain the original pairs or the category-aggregated values used for plotting?\", \"answer\": \"The specification says the DataFrame is created from the list of pairs and must have the columns 'Category' and 'Value'. It does not say whether the rows are the original pairs or aggregated values.\"}, {\"question\": \"What should the function do for an empty list or pairs that do not contain exactly two items?\", \"answer\": \"The specification does not address empty lists or pairs that do not contain exactly two items.\"}]",
+      "usage": {
+        "prompt_tokens": 591,
+        "completion_tokens": 578,
+        "total_tokens": 1169,
+        "reasoning_tokens": 301,
+        "cost_usd": 0.000344619
+      },
+      "structured_output": [
+        {
+          "question": "When multiple pairs have the same category, how should their values be aggregated for plotting (for example, sum, mean, or count)?",
+          "answer": "The specification does not define any aggregation method. It only requires a bar chart of categories versus values, with the title set to 'Category vs Value'."
+        },
+        {
+          "question": "Should the returned DataFrame contain the original pairs or the category-aggregated values used for plotting?",
+          "answer": "The specification says the DataFrame is created from the list of pairs and must have the columns 'Category' and 'Value'. It does not say whether the rows are the original pairs or aggregated values."
+        },
+        {
+          "question": "What should the function do for an empty list or pairs that do not contain exactly two items?",
+          "answer": "The specification does not address empty lists or pairs that do not contain exactly two items."
+        }
+      ],
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "specify",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.628,
+      "prompt_excerpt": "Stage 2 — Formal Executable Specification.\nConvert the initial requirement AND verified stakeholder clarifications into a concise, rigorous JSON specification contract.\nInitial Requirement:\nCreate a Pandas DataFrame from a list of pairs and visualize the data using a bar chart, grouping values by their category before plotting. - The title of the barplot should be set to 'Category vs Value'`.\nThe ",
+      "response_text": "{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Specify a function that creates a Category/Value DataFrame from pairs and returns it with a titled matplotlib Axes showing a category-versus-value bar chart.\",\n  \"interface_contract\": \"Use the supplied imports and signature exactly: def task_func(list_of_pairs). Return a tuple of (pandas DataFrame, matplotlib Axes). The DataFrame columns must be 'Category' and 'Value'; the chart title must be 'Category vs Value'.\",\n  \"clarified_decisions\": [\n    \"No aggregation method for repeated categories is specified.\",\n    \"Whether the DataFrame contains original pairs or aggregated rows is unspecified.\",\n    \"Behavior for an empty list or pairs not containing exactly two items is unspecified.\"\n  ],\n  \"responsibilities\": [\n    \"Create a DataFrame from the supplied list of pairs.\",\n    \"Provide the DataFrame with columns 'Category' and 'Value'.\",\n    \"Create and return an Axes displaying a bar chart of categories versus values.\",\n    \"Set the chart title to 'Category vs Value'.\"\n  ],\n  \"preconditions\": [\n    \"The intended input is a list of pairs.\",\n    \"The specification does not define constraints on pair contents or types.\"\n  ],\n  \"postconditions\": [\n    \"The result is a tuple containing a pandas DataFrame and a matplotlib Axes.\",\n    \"The DataFrame has columns named 'Category' and 'Value'.\",\n    \"The returned Axes displays the requested bar chart and has the specified title.\"\n  ],\n  \"invariants\": [\n    \"The DataFrame column names are exactly 'Category' and 'Value'.\",\n    \"The chart title is exactly 'Category vs Value'.\",\n    \"No particular aggregation rule or DataFrame row representation is established.\"\n  ],\n  \"edge_cases\": [\n    \"Repeated categories require grouping, but the aggregation method is unspecified.\",\n    \"The DataFrame representation of repeated categories is unspecified.\",\n    \"Empty input and malformed pairs have unspecified behavior.\"\n  ],\n  \"error_handling\": [],\n  \"acceptance_criteria\": [\n    {\n      \"id\": \"AC1\",\n      \"description\": \"Return the required output structure.\",\n      \"expected_behavior\": \"The function returns a tuple whose first item is a pandas DataFrame and whose second item is a matplotlib Axes.\"\n    },\n    {\n      \"id\": \"AC2\",\n      \"description\": \"Provide the required DataFrame columns.\",\n      \"expected_behavior\": \"The returned DataFrame has columns named 'Category' and 'Value'; row representation is not prescribed.\"\n    },\n    {\n      \"id\": \"AC3\",\n      \"description\": \"Provide the requested category-versus-value bar chart.\",\n      \"expected_behavior\": \"The returned Axes displays a bar chart of categories versus values with title 'Category vs Value'; aggregation behavior remains unspecified.\"\n    }\n  ]\n}",
+      "usage": {
+        "prompt_tokens": 522,
+        "completion_tokens": 929,
+        "total_tokens": 1451,
+        "reasoning_tokens": 332,
+        "cost_usd": 0.0
+      },
+      "structured_output": {
+        "spec_valid": true,
+        "errors": []
+      },
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 16.562,
+      "prompt_excerpt": "Stage 3 — Implementation Planning.\nProduce a concise engineering plan (`PLAN.md`) mapping every invariant, edge case, and error condition in SPEC.json to concrete implementation steps, helper logic, and numerical/type boundary guards.\n\nSPEC.json:\n```json\n{\n  \"task_id\": \"task_spec\",\n  \"summary\": \"Specify a function that creates a Category/Value DataFrame from pairs and returns it with a titled matp",
+      "response_text": "# PLAN.md\n\n## Implementation policy for unspecified behavior\n\nThe specification leaves repeated-category handling, empty input, malformed pairs, and value types undefined. Use the following consistent policy without treating it as an additional acceptance criterion: preserve every input pair in order (no aggregation), accept empty input, and reject malformed input or values that cannot be plotted as finite real numbers.\n\n## Implementation steps\n\n1. **Keep the required interface.** Use the supplied imports and the exact signature `def task_func(list_of_pairs).` Do not change the return contract.\n2. **Validate the input shape.**\n   - Require `list_of_pairs` to be a list; otherwise raise `TypeError`.\n   - Require each entry to contain exactly two items `(category, value)`; otherwise raise `ValueError`. Do not silently drop or pad entries.\n3. **Validate plottable values.**\n   - Require each value to be a real numeric scalar, excluding booleans, and convertible to a finite plotting number. Raise `ValueError` for nonnumeric, NaN, infinite, or unconvertible values.\n   - Do not impose an arbitrary magnitude limit. Let conversion/plotting failures surface rather than silently clipping or substituting values.\n   - Retain the original category in the DataFrame; use its string form for tick labels so categories can be displayed consistently.\n4. **Build the DataFrame.** Construct it from the pairs with columns exactly `Category` and `Value`. Preserve input order and duplicate categories as separate rows. For empty input, construct an empty DataFrame with those same columns.\n5. **Build the chart.** Create an Axes and draw one bar per DataFrame row, using positional x-coordinates and category tick labels. This preserves duplicate-category rows without implying an aggregation rule. Set the title exactly to `Category vs Value`. Empty input should still return a titled Axes with no bars.\n6. **Return the required structure.** Return `(dataframe, axes)`.\n\n## Traceability\n\n| Requirement / condition | Implementation check |\n|---|---|\n| AC1: tuple containing a pandas DataFrame and matplotlib Axes | Return the constructed DataFrame and created Axes in that order. |\n| AC2: columns exactly `Category`, `Value` | Supply these names explicitly during construction, including for empty input. |\n| AC3: category-versus-value bar chart and exact title | Plot one value per row against its category tick label; set the exact title. |\n| Invariant: no aggregation rule is specified | Keep duplicate categories as separate rows and bars; do not group or aggregate. |\n| Edge case: repeated categories | Preserve all occurrences and their original order. |\n| Edge case: empty input behavior is unspecified | Support it with an empty, correctly shaped DataFrame and titled, bar-capable Axes. |\n| Edge case: malformed pairs are unspecified | Require exactly two items per entry; raise `ValueError` otherwise. |\n| Pair contents/types are unconstrained by the spec | Apply only the category display conversion and numeric plotting validation described above; do not mutate category values in the DataFrame. |\n| Error conditions | The spec lists none. Use `TypeError` for a non-list outer input and `ValueError` for malformed pairs or invalid plotted values; do not suppress unexpected pandas/matplotlib errors.",
+      "usage": {
+        "prompt_tokens": 647,
+        "completion_tokens": 1969,
+        "total_tokens": 2616,
+        "reasoning_tokens": 1282,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 7.928,
+      "prompt_excerpt": "Stage 4 — Spec-Bound Implementation.\nImplement the exact Python function required by:\n```python\nimport pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\ndef task_func(list_of_pairs):\n\n```\nCRITICAL: Keep the starter function name, parameters, and starter default argument expression verbatim.\nSatisfy all invariants and clarified requirements in SPEC.json and PLAN.md.\nReturn ONLY exe",
+      "response_text": "```python\nimport math\nimport numbers\n\nimport pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\n\ndef task_func(list_of_pairs):\n    if not isinstance(list_of_pairs, list):\n        raise TypeError(\"list_of_pairs must be a list\")\n\n    pairs = []\n    plot_values = []\n\n    for pair in list_of_pairs:\n        try:\n            items = tuple(pair)\n        except TypeError as exc:\n            raise ValueError(\"Each pair must contain exactly two items\") from exc\n\n        if len(items) != 2:\n            raise ValueError(\"Each pair must contain exactly two items\")\n\n        category, value = items\n        if isinstance(value, bool) or not isinstance(value, numbers.Real):\n            raise ValueError(\"Values must be real numeric scalars\")\n\n        plot_value = float(value)\n        if not math.isfinite(plot_value):\n            raise ValueError(\"Values must be finite\")\n\n        pairs.append((category, value))\n        plot_values.append(plot_value)\n\n    dataframe = pd.DataFrame(pairs, columns=[\"Category\", \"Value\"])\n\n    fig, ax = plt.subplots()\n    positions = list(range(len(pairs)))\n    ax.bar(positions, plot_values)\n    ax.set_xticks(positions)\n    ax.set_xticklabels([str(category) for category, _ in pairs])\n    ax.set_title(\"Category vs Value\")\n\n    return dataframe, ax\n```",
+      "usage": {
+        "prompt_tokens": 1687,
+        "completion_tokens": 909,
+        "total_tokens": 2596,
+        "reasoning_tokens": 618,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.618,
+      "prompt_excerpt": "Stage 5 — Specification Acceptance Test Generation.\nAssume the candidate implementation is ALREADY loaded in global scope above your script.\nWrite a concise, fast (<3s total) self-contained unittest/assert script verifying key acceptance_criteria, edge_cases, and error_handling in SPEC.json for `task_func`.\nUse `assert` or `unittest.main()` so any contract violation exits non-zero. Do not mock the",
+      "response_text": "```python\nimport math\nimport pandas as pd\nimport matplotlib.pyplot as plt\nfrom matplotlib.axes import Axes\n\nresult = task_func([(\"alpha\", 3), (\"beta\", 7)])\n\nassert isinstance(result, tuple) and len(result) == 2\ndf, ax = result\nassert isinstance(df, pd.DataFrame)\nassert isinstance(ax, Axes)\nassert list(df.columns) == [\"Category\", \"Value\"]\nassert ax.get_title() == \"Category vs Value\"\n\n# Confirm the Axes contains bars representing the categories and values.\nassert len(ax.patches) >= 2\ntick_labels = {\n    label.get_text()\n    for label in ax.get_xticklabels() + ax.get_yticklabels()\n}\nassert {\"alpha\", \"beta\"}.issubset(tick_labels)\n\nbar_dimensions = [\n    dimension\n    for patch in ax.patches\n    for dimension in (patch.get_height(), patch.get_width())\n]\nassert all(\n    any(math.isclose(float(dimension), value, rel_tol=1e-7, abs_tol=1e-7)\n        for dimension in bar_dimensions)\n    for value in (3, 7)\n)\n\nplt.close(ax.figure)\n```",
+      "usage": {
+        "prompt_tokens": 702,
+        "completion_tokens": 1148,
+        "total_tokens": 1850,
+        "reasoning_tokens": 896,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 3786,
+    "completion_tokens": 5288,
+    "total_tokens": 9074,
+    "reasoning_tokens": 3378,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 591,
+    "completion_tokens": 578,
+    "total_tokens": 1169,
+    "reasoning_tokens": 301,
+    "cost_usd": 0.00034462
+  },
+  "total_usage": {
+    "prompt_tokens": 4377,
+    "completion_tokens": 5866,
+    "total_tokens": 10243,
+    "reasoning_tokens": 3679,
+    "cost_usd": 0.00034462
+  },
+  "wall_clock_sec": 51.411,
+  "evaluation": {
+    "task_passed": true,
+    "passed_tests": 8,
+    "total_tests": 8,
+    "pass_rate": 1.0,
+    "failure_category": "Passed",
+    "failed_test_details": [],
+    "wall_clock_sec": 0.505,
+    "case_results": [
+      {
+        "id": "tests_official.TestCases.test_case_1",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_2",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_3",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_4",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_5",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_6",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_7",
+        "passed": true
+      },
+      {
+        "id": "tests_official.TestCases.test_case_8",
+        "passed": true
+      }
+    ]
+  }
+}

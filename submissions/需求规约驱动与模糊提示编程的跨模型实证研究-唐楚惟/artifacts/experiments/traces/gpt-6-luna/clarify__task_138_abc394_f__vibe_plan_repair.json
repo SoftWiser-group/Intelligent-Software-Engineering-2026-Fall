@@ -1,0 +1,261 @@
+{
+  "harness_version": "v0.3.0-phaseC",
+  "task_key": "clarify__task_138_abc394_f",
+  "benchmark": "ClarifyCodeBench+LiveCodeBench",
+  "benchmark_task_id": "task_138 (abc394_f)",
+  "ambiguity_type": "Terminology,Output Format,Collection Semantics",
+  "arm": "vibe_plan_repair",
+  "model": "gpt-6-luna",
+  "oracle_model": null,
+  "clarification_qa": [],
+  "clarification_metrics": null,
+  "spec_contract": null,
+  "spec_valid": null,
+  "spec_validation_errors": [],
+  "plan_markdown": "# PLAN.md\n\n## Approach\n\nRoot the input tree at any vertex and process it in postorder. A subgraph may omit any input edges, so each vertex can select only the child edges needed for its chosen subgraph.\n\nFor each vertex `u`, compute:\n\n- `dp[u][1]`: maximum size of a valid connected partial subgraph containing `u`, assuming the edge from `u` to its parent is selected.\n- `dp[u][0]`: maximum size of a valid connected subgraph rooted at `u`, assuming the parent edge is not selected. This value may be unavailable if no valid choice exists.\n\nLet `x` be the values `dp[v][1]` for the children `v` of `u`. Each child value is feasible: selecting the parent edge and no child edges makes that child a leaf. Let `best(k)` be the sum of the `k` largest values in `x`, available only if `u` has at least `k` children; `best(0) = 0`.\n\nThe degree constraints give these recurrences:\n\n- With the parent edge selected, `u` needs either 0 or 3 selected child edges:\n  `dp[u][1] = 1 + max(best(0), best(3))`, ignoring `best(3)` if unavailable.\n- With the parent edge omitted, `u` needs either 1 or 4 selected child edges:\n  `dp[u][0] = 1 + max(best(1), best(4))`, considering only available choices.\n\nThe answer is the maximum available `dp[u][0]` over all vertices. Any valid subgraph has a highest vertex in the chosen rooting, so it is represented by one of these states.\n\n## Implementation notes\n\n- Find the top four child values in one pass per vertex; no sorting is needed.\n- Use an iterative traversal and reverse traversal order for postorder, avoiding recursion-depth issues at `N = 2 × 10^5`.\n- Use a sentinel for unavailable states or choices.\n\n## Edge cases\n\n- `N = 1`: no vertex can have degree 1 or 4 in a valid subgraph; output `-1`.\n- A single edge (`N = 2`) is valid and yields `2`.\n- Vertices of degree 2 or 3 in the input are allowed; selected subgraphs may omit incident edges.\n- An isolated selected vertex is never valid.\n\n## I/O\n\nRead `N`, followed by the `N − 1` undirected edges `A_i B_i` from standard input. Print the maximum vertex count, or `-1` if no valid subgraph exists.\n\n**Complexity:** `O(N)` time and `O(N)` memory.",
+  "acceptance_rounds": [
+    {
+      "round": 0,
+      "passed": true,
+      "output": ""
+    }
+  ],
+  "final_code": "import sys\n\ndef main():\n    data = list(map(int, sys.stdin.buffer.read().split()))\n    if not data:\n        return\n\n    n = data[0]\n    graph = [[] for _ in range(n)]\n    idx = 1\n    for _ in range(n - 1):\n        a = data[idx] - 1\n        b = data[idx + 1] - 1\n        idx += 2\n        graph[a].append(b)\n        graph[b].append(a)\n\n    parent = [-2] * n\n    parent[0] = -1\n    order = [0]\n    for u in order:\n        for v in graph[u]:\n            if v != parent[u]:\n                parent[v] = u\n                order.append(v)\n\n    dp_parent_selected = [0] * n\n    answer = -1\n\n    for u in reversed(order):\n        top = [0, 0, 0, 0]\n        child_count = 0\n\n        for v in graph[u]:\n            if v == parent[u]:\n                continue\n            child_count += 1\n            value = dp_parent_selected[v]\n            for i in range(4):\n                if value > top[i]:\n                    top[i], value = value, top[i]\n\n        sum_three = top[0] + top[1] + top[2]\n        dp_parent_selected[u] = 1 + (sum_three if child_count >= 3 else 0)\n\n        if child_count >= 1:\n            best = top[0]\n            if child_count >= 4:\n                best = max(best, sum(top))\n            answer = max(answer, 1 + best)\n\n    print(answer)\n\nif __name__ == \"__main__\":\n    main()",
+  "turns": [
+    {
+      "stage": "plan",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 14.944,
+      "prompt_excerpt": "Planning — Produce a concise engineering plan (`PLAN.md`) for implementing the requirement below, covering algorithm, edge cases, and I/O format.\n\nRequirement:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge connecting vertices A_i and B_i.\nA graph is defined to be an alkane if and only if it satisfies the following conditions:\n- Th",
+      "response_text": "# PLAN.md\n\n## Approach\n\nRoot the input tree at any vertex and process it in postorder. A subgraph may omit any input edges, so each vertex can select only the child edges needed for its chosen subgraph.\n\nFor each vertex `u`, compute:\n\n- `dp[u][1]`: maximum size of a valid connected partial subgraph containing `u`, assuming the edge from `u` to its parent is selected.\n- `dp[u][0]`: maximum size of a valid connected subgraph rooted at `u`, assuming the parent edge is not selected. This value may be unavailable if no valid choice exists.\n\nLet `x` be the values `dp[v][1]` for the children `v` of `u`. Each child value is feasible: selecting the parent edge and no child edges makes that child a leaf. Let `best(k)` be the sum of the `k` largest values in `x`, available only if `u` has at least `k` children; `best(0) = 0`.\n\nThe degree constraints give these recurrences:\n\n- With the parent edge selected, `u` needs either 0 or 3 selected child edges:\n  `dp[u][1] = 1 + max(best(0), best(3))`, ignoring `best(3)` if unavailable.\n- With the parent edge omitted, `u` needs either 1 or 4 selected child edges:\n  `dp[u][0] = 1 + max(best(1), best(4))`, considering only available choices.\n\nThe answer is the maximum available `dp[u][0]` over all vertices. Any valid subgraph has a highest vertex in the chosen rooting, so it is represented by one of these states.\n\n## Implementation notes\n\n- Find the top four child values in one pass per vertex; no sorting is needed.\n- Use an iterative traversal and reverse traversal order for postorder, avoiding recursion-depth issues at `N = 2 × 10^5`.\n- Use a sentinel for unavailable states or choices.\n\n## Edge cases\n\n- `N = 1`: no vertex can have degree 1 or 4 in a valid subgraph; output `-1`.\n- A single edge (`N = 2`) is valid and yields `2`.\n- Vertices of degree 2 or 3 in the input are allowed; selected subgraphs may omit incident edges.\n- An isolated selected vertex is never valid.\n\n## I/O\n\nRead `N`, followed by the `N − 1` undirected edges `A_i B_i` from standard input. Print the maximum vertex count, or `-1` if no valid subgraph exists.\n\n**Complexity:** `O(N)` time and `O(N)` memory.",
+      "usage": {
+        "prompt_tokens": 267,
+        "completion_tokens": 1799,
+        "total_tokens": 2066,
+        "reasoning_tokens": 1226,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "code",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 8.055,
+      "prompt_excerpt": "Write a complete Python 3 program that reads from standard input (`sys.stdin`) and writes exact expected output to standard output.\nProblem Statement:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge connecting vertices A_i and B_i.\nA graph is defined to be an alkane if and only if it satisfies the following conditions:\n- The graph i",
+      "response_text": "```python\nimport sys\n\ndef main():\n    data = list(map(int, sys.stdin.buffer.read().split()))\n    if not data:\n        return\n\n    n = data[0]\n    graph = [[] for _ in range(n)]\n    idx = 1\n    for _ in range(n - 1):\n        a = data[idx] - 1\n        b = data[idx + 1] - 1\n        idx += 2\n        graph[a].append(b)\n        graph[b].append(a)\n\n    parent = [-2] * n\n    parent[0] = -1\n    order = [0]\n    for u in order:\n        for v in graph[u]:\n            if v != parent[u]:\n                parent[v] = u\n                order.append(v)\n\n    dp_parent_selected = [0] * n\n    answer = -1\n\n    for u in reversed(order):\n        top = [0, 0, 0, 0]\n        child_count = 0\n\n        for v in graph[u]:\n            if v == parent[u]:\n                continue\n            child_count += 1\n            value = dp_parent_selected[v]\n            for i in range(4):\n                if value > top[i]:\n                    top[i], value = value, top[i]\n\n        sum_three = top[0] + top[1] + top[2]\n        dp_parent_selected[u] = 1 + (sum_three if child_count >= 3 else 0)\n\n        if child_count >= 1:\n            best = top[0]\n            if child_count >= 4:\n                best = max(best, sum(top))\n            answer = max(answer, 1 + best)\n\n    print(answer)\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "usage": {
+        "prompt_tokens": 849,
+        "completion_tokens": 877,
+        "total_tokens": 1726,
+        "reasoning_tokens": 504,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    },
+    {
+      "stage": "accept_test_gen",
+      "role": "agent",
+      "round_index": 1,
+      "wall_clock_sec": 9.961,
+      "prompt_excerpt": "Write a concise standalone Python test script using `subprocess.run([sys.executable, 'solution.py'], input=..., text=True, capture_output=True)` to assert small sample and edge cases for the requirement below.\n\nRequirement:\nYou are given an undirected tree T with N vertices, numbered 1, 2, \\ldots, N. The i-th edge is an undirected edge connecting vertices A_i and B_i.\nA graph is defined to be an a",
+      "response_text": "```python\nimport subprocess\nimport sys\n\n\ndef check(data, expected):\n    result = subprocess.run(\n        [sys.executable, \"solution.py\"],\n        input=data,\n        text=True,\n        capture_output=True,\n        check=True,\n    )\n    assert result.stdout.strip() == str(expected), (\n        f\"Input:\\n{data}\\nExpected: {expected}\\nGot: {result.stdout!r}\"\n    )\n\n\n# A single vertex cannot form a tree with all degrees 1 or 4.\ncheck(\"1\\n\", -1)\n\n# A single edge is a valid alkane; longer paths still have a valid 2-vertex subgraph.\ncheck(\"2\\n1 2\\n\", 2)\ncheck(\"4\\n1 2\\n2 3\\n3 4\\n\", 2)\n\n# A degree-4 center with four leaves.\ncheck(\"5\\n1 2\\n1 3\\n1 4\\n1 5\\n\", 5)\n\n# Extra leaves cannot increase the size beyond the center and four selected leaves.\ncheck(\"6\\n1 2\\n1 3\\n1 4\\n1 5\\n1 6\\n\", 5)\n\n# Two degree-4 vertices joined together, each with three leaves.\ncheck(\"8\\n1 2\\n1 3\\n1 4\\n1 5\\n5 6\\n5 7\\n5 8\\n\", 8)\n```",
+      "usage": {
+        "prompt_tokens": 292,
+        "completion_tokens": 1119,
+        "total_tokens": 1411,
+        "reasoning_tokens": 818,
+        "cost_usd": 0.0
+      },
+      "structured_output": null,
+      "error": null,
+      "finish_reason": null,
+      "max_tokens": null
+    }
+  ],
+  "agent_usage": {
+    "prompt_tokens": 1408,
+    "completion_tokens": 3795,
+    "total_tokens": 5203,
+    "reasoning_tokens": 2548,
+    "cost_usd": 0.0
+  },
+  "oracle_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "total_usage": {
+    "prompt_tokens": 1408,
+    "completion_tokens": 3795,
+    "total_tokens": 5203,
+    "reasoning_tokens": 2548,
+    "cost_usd": 0.0
+  },
+  "wall_clock_sec": 33.455,
+  "evaluation": {
+    "task_passed": false,
+    "passed_tests": 26,
+    "total_tests": 35,
+    "pass_rate": 0.7429,
+    "failure_category": "WrongAnswer",
+    "failed_test_details": [
+      "Case 2 WA: expected='-1', got='2'",
+      "Case 4 WA: expected='-1', got='2'",
+      "Case 5 WA: expected='-1', got='2'",
+      "Case 12 WA: expected='-1', got='2'"
+    ],
+    "wall_clock_sec": 0.393,
+    "case_results": [
+      {
+        "id": "case_1",
+        "passed": true
+      },
+      {
+        "id": "case_2",
+        "passed": false
+      },
+      {
+        "id": "case_3",
+        "passed": true
+      },
+      {
+        "id": "case_4",
+        "passed": false
+      },
+      {
+        "id": "case_5",
+        "passed": false
+      },
+      {
+        "id": "case_6",
+        "passed": true
+      },
+      {
+        "id": "case_7",
+        "passed": true
+      },
+      {
+        "id": "case_8",
+        "passed": true
+      },
+      {
+        "id": "case_9",
+        "passed": true
+      },
+      {
+        "id": "case_10",
+        "passed": true
+      },
+      {
+        "id": "case_11",
+        "passed": true
+      },
+      {
+        "id": "case_12",
+        "passed": false
+      },
+      {
+        "id": "case_13",
+        "passed": true
+      },
+      {
+        "id": "case_14",
+        "passed": true
+      },
+      {
+        "id": "case_15",
+        "passed": true
+      },
+      {
+        "id": "case_16",
+        "passed": true
+      },
+      {
+        "id": "case_17",
+        "passed": true
+      },
+      {
+        "id": "case_18",
+        "passed": true
+      },
+      {
+        "id": "case_19",
+        "passed": false
+      },
+      {
+        "id": "case_20",
+        "passed": true
+      },
+      {
+        "id": "case_21",
+        "passed": true
+      },
+      {
+        "id": "case_22",
+        "passed": true
+      },
+      {
+        "id": "case_23",
+        "passed": true
+      },
+      {
+        "id": "case_24",
+        "passed": false
+      },
+      {
+        "id": "case_25",
+        "passed": false
+      },
+      {
+        "id": "case_26",
+        "passed": true
+      },
+      {
+        "id": "case_27",
+        "passed": true
+      },
+      {
+        "id": "case_28",
+        "passed": true
+      },
+      {
+        "id": "case_29",
+        "passed": true
+      },
+      {
+        "id": "case_30",
+        "passed": true
+      },
+      {
+        "id": "case_31",
+        "passed": true
+      },
+      {
+        "id": "case_32",
+        "passed": false
+      },
+      {
+        "id": "case_33",
+        "passed": false
+      },
+      {
+        "id": "case_34",
+        "passed": true
+      },
+      {
+        "id": "case_35",
+        "passed": true
+      }
+    ]
+  }
+}
