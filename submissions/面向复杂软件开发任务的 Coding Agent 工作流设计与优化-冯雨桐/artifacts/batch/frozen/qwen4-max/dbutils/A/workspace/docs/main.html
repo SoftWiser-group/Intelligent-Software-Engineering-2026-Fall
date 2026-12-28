@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DBUtils User&#x27;s Guide</title>
+<link rel="stylesheet" href="docutils.css">
+<link rel="stylesheet" href="doc.css">
+</head>
+<body>
+<div class="document">
+<h1>DBUtils User&#x27;s Guide</h1>
+<p><b>Version:</b> 3.1.0</p>
+<p><b>License:</b> MIT</p>
+<h2>Summary</h2>
+<p>DBUtils is a suite of Python modules providing **stable, persistent and</p>
+<p>pooled database connections for multi-threaded environments**.  It works</p>
+<p>with any DB-API 2 compliant database module and provides dedicated</p>
+<p>support for PostgreSQL via PyGreSQL.</p>
+<h2>The modules</h2>
+<p>DBUtils provides the following modules for generic DB-API 2 database</p>
+<p>modules:</p>
+<ul>
+<li><code>steady_db</code>: hardened connections with automatic reconnection</li>
+</ul>
+<p>  (<code>SteadyDBConnection</code>, <code>SteadyDBCursor</code>, <code>connect</code>)</p>
+<ul>
+<li><code>persistent_db</code>: thread-affine persistent connections</li>
+</ul>
+<p>  (<code>PersistentDB</code>, <code>local</code>)</p>
+<ul>
+<li><code>pooled_db</code>: a full-featured connection pool</li>
+</ul>
+<p>  (<code>PooledDB</code>, <code>SharedDBConnection</code>)</p>
+<ul>
+<li><code>simple_pooled_db</code>: a lightweight connection pool (<code>PooledDB</code>)</li>
+</ul>
+<p>And these modules for PostgreSQL (PyGreSQL):</p>
+<ul>
+<li><code>steady_pg</code>: <code>SteadyPgConnection</code> for the classic <code>pg</code> API</li>
+<li><code>persistent_pg</code>: <code>PersistentPg</code></li>
+<li><code>pooled_pg</code>: <code>PooledPg</code></li>
+<li><code>simple_pooled_pg</code>: <code>PooledPg</code></li>
+</ul>
+<p>Advanced pools built on top of <code>PooledDB</code>:</p>
+<ul>
+<li><code>dynamic_pooled_db</code>: <code>DynamicPooledDB</code> with dynamic scaling</li>
+<li><code>health_check_pooled_db</code>: <code>HealthCheckPooledDB</code> with health checks</li>
+<li><code>resource_allocation_pooled_db</code>: <code>ResourceAllocationPooledDB</code></li>
+</ul>
+<p>  with configurable allocation strategies</p>
+<ul>
+<li><code>performance_optimized_pooled_db</code>: <code>PerformanceOptimizedPooledDB</code></li>
+</ul>
+<p>  with performance monitoring and tuning</p>
+<p>All main classes can also be imported directly from the <code>dbutils</code></p>
+<p>package, e.g. <code>from dbutils import PooledDB, PersistentDB</code>.</p>
+<h2>SteadyDB</h2>
+<p><code>SteadyDBConnection</code> &quot;hardens&quot; an arbitrary DB-API 2 connection:</p>
+<p>the connection is transparently reopened when it is closed, when the</p>
+<p>database connection is lost, or when it has been used too often.</p>
+<p>:</p><pre>
+</pre>
+<p>    from dbutils.steady_db import connect</p>
+<p>    db = connect(pgdb, 10000, [&#x27;set datestyle to german&#x27;],</p>
+<p>                 host=&#x27;localhost&#x27;, database=&#x27;mydb&#x27;)</p>
+<p>    cursor = db.cursor()</p>
+<p>    cursor.execute(&#x27;select * from users&#x27;)</p>
+<p>    rows = cursor.fetchall()</p>
+<p>    cursor.close()</p>
+<p>    db.close()</p>
+<p>Parameters:</p>
+<p><code>creator</code></p>
+<p>    A DB-API 2 module or a function returning new connections.</p>
+<p><code>maxusage</code></p>
+<p>    Maximum number of uses of a single connection (0 or None = unlimited).</p>
+<p>    When the limit is reached, the connection is reset and reopened.</p>
+<p><code>setsession</code></p>
+<p>    A list of SQL commands for preparing the session; these commands</p>
+<p>    are replayed after every reconnect.</p>
+<p><code>failures</code></p>
+<p>    Exception class(es) for which the failover (retry with a new</p>
+<p>    connection) shall be activated.</p>
+<p><code>ping</code></p>
+<p>    When to check the connection: 0 = never, 1 = when requested,</p>
+<p>    2 = when a cursor is created, 4 = when a query is executed,</p>
+<p>    7 = always (bit combinations are allowed).</p>
+<p><code>closeable</code></p>
+<p>    Whether <code>close()</code> really closes the connection (default True);</p>
+<p>    it will be reopened transparently on the next use.</p>
+<p>Steady connections support transactions via <code>begin()</code>, <code>commit()</code></p>
+<p>and <code>rollback()</code>, and can be used as context managers (committing on</p>
+<p>success, rolling back on error).</p>
+<h2>PersistentDB</h2>
+<p><code>PersistentDB</code> provides thread-affine connections: the same thread</p>
+<p>always gets the same connection, while different threads get different</p>
+<p>connections.  Connections are never shared between threads.</p>
+<p>:</p><pre>
+</pre>
+<p>    from dbutils.persistent_db import PersistentDB</p>
+<p>    persist = PersistentDB(pgdb, 1000, database=&#x27;mydb&#x27;)</p>
+<p>    db = persist.connection()</p>
+<p>    cursor = db.cursor()</p>
+<p>    cursor.execute(&#x27;select * from users&#x27;)</p>
+<p>    cursor.close()</p>
+<p>    db.close()  # silently ignored unless closeable=True</p>
+<p>In addition to the SteadyDB parameters, <code>PersistentDB</code> accepts</p>
+<p><code>threadlocal</code> (an alternative thread-local data class) and</p>
+<p><code>closeable</code> (default False).  <code>steady_connection()</code> returns a</p>
+<p>non-persistent steady connection; <code>dedicated_connection()</code> is an</p>
+<p>alias for <code>connection()</code>.</p>
+<h2>PooledDB</h2>
+<p><code>PooledDB</code> manages a pool of steady connections with idle caching,</p>
+<p>optional connection sharing, hard limits and blocking waits.</p>
+<p>:</p><pre>
+</pre>
+<p>    from dbutils.pooled_db import PooledDB</p>
+<p>    pool = PooledDB(</p>
+<p>        creator=pgdb,</p>
+<p>        mincached=5, maxcached=20, maxshared=10, maxconnections=50,</p>
+<p>        blocking=True, maxusage=1000,</p>
+<p>        setsession=[&#x27;set datestyle to german&#x27;],</p>
+<p>        reset=True, ping=1,</p>
+<p>        database=&#x27;mydb&#x27;, user=&#x27;user&#x27;, password=&#x27;pass&#x27;)</p>
+<p>    db = pool.connection()           # possibly shared connection</p>
+<p>    dedicated = pool.dedicated_connection()</p>
+<p>    cursor = db.cursor()</p>
+<p>    cursor.execute(&#x27;select * from users&#x27;)</p>
+<p>    cursor.close()</p>
+<p>    db.close()                       # return to the pool</p>
+<p>Parameters:</p>
+<p><code>mincached</code></p>
+<p>    Initial number of idle connections.</p>
+<p><code>maxcached</code></p>
+<p>    Maximum number of idle connections (0 = unlimited).</p>
+<p><code>maxshared</code></p>
+<p>    Maximum number of shared connections (0 = all dedicated).</p>
+<p>    Sharing requires a DB-API 2 module with <code>threadsafety &gt;= 2</code>.</p>
+<p><code>maxconnections</code></p>
+<p>    Maximum number of connections generally allowed (0 = unlimited).</p>
+<p><code>blocking</code></p>
+<p>    Wait for a free connection instead of raising</p>
+<p>    <code>TooManyConnectionsError</code> when the limit is reached.</p>
+<p><code>reset</code></p>
+<p>    True: always roll back when a connection is returned to the pool;</p>
+<p>    False: only roll back transactions started with <code>begin()</code>.</p>
+<p>The pool state can be inspected via <code>pool._idle_cache</code> (idle</p>
+<p>connections) and <code>pool._shared_cache</code> (shared connections).</p>
+<h2>SimplePooledDB</h2>
+<p>A lightweight pool with a completely transparent interface:</p><pre>
+</pre>
+<p>    from dbutils.simple_pooled_db import PooledDB</p>
+<p>    dbpool = PooledDB(pgdb, 5, host=&#x27;localhost&#x27;, database=&#x27;mydb&#x27;)</p>
+<p>    db = dbpool.connection()</p>
+<p>    cursor = db.cursor()</p>
+<p>    cursor.execute(&#x27;select * from users&#x27;)</p>
+<p>    cursor.close()</p>
+<p>    db.close()  # automatically returned to the pool</p>
+<p>All attributes and methods are delegated to the underlying connection;</p>
+<p><code>close()</code> returns it to the pool.  <code>getConnection()</code> is an alias</p>
+<p>for <code>connection()</code>.</p>
+<h2>PostgreSQL modules</h2>
+<p>``SteadyPgConnection`` hardens classic PyGreSQL (``pg.DB``) connections:</p><pre>
+</pre>
+<p>    from dbutils.steady_pg import SteadyPgConnection</p>
+<p>    db = SteadyPgConnection(10, [&#x27;set timezone to UTC&#x27;], dbname=&#x27;mydb&#x27;)</p>
+<p>    print(db.query(&#x27;select current_database()&#x27;))</p>
+<p>    db.begin()</p>
+<p>    db.query(&#x27;select 1&#x27;)</p>
+<p>    db.commit()</p>
+<p>    db.reopen()</p>
+<p>    db.close()</p>
+<p><code>PersistentPg</code>, <code>PooledPg</code> and <code>SimplePooledPg</code> provide the same</p>
+<p>functionality as their DB-API 2 counterparts, using the <code>pgdb</code></p>
+<p>module internally.</p>
+<h2>Advanced pools</h2>
+<p>``DynamicPooledDB`` can grow and shrink at runtime:</p><pre>
+</pre>
+<p>    pool.dynamic_expand()</p>
+<p>    pool.dynamic_shrink()</p>
+<p>    pool.auto_cleanup()</p>
+<p>    pool.dynamic_adjust_config(mincached=10, maxcached=30)</p>
+<p>``HealthCheckPooledDB`` monitors connection health:</p><pre>
+</pre>
+<p>    pool.health_check()          # revive dead idle connections</p>
+<p>    pool.auto_cleanup_invalid()  # remove dead idle connections</p>
+<p>    report = pool.health_report()</p>
+<p>``ResourceAllocationPooledDB`` supports allocation strategies:</p><pre>
+</pre>
+<p>    pool.set_allocation_strategy(&#x27;efficient&#x27;)  # or &#x27;fair&#x27;</p>
+<p>    pool.set_priority(&#x27;high&#x27;)</p>
+<p>    pool.ensure_fairness()</p>
+<p>    pool.optimize_efficiency()</p>
+<p>    pool.dynamic_adjust_strategy()</p>
+<p>``PerformanceOptimizedPooledDB`` measures and tunes performance:</p><pre>
+</pre>
+<p>    report = pool.performance_report()</p>
+<p>    pool.optimize_connection_acquisition()</p>
+<p>    pool.optimize_cache_strategy()</p>
+<p>    pool.optimize_concurrency()</p>
+<p>    pool.set_performance_tuning_config(</p>
+<p>        acquisition_timeout=10, release_timeout=5)</p>
+<h2>Exceptions</h2>
+<ul>
+<li><code>PooledDBError</code>, <code>NotSupportedError</code>, <code>InvalidConnectionError</code>,</li>
+</ul>
+<p>  <code>TooManyConnectionsError</code> (<code>pooled_db</code>)</p>
+<ul>
+<li><code>PersistentDBError</code>, <code>NotSupportedError</code> (<code>persistent_db</code>)</li>
+<li><code>SteadyDBError</code>, <code>InvalidCursorError</code> (<code>steady_db</code>)</li>
+<li><code>PooledPgError</code> and friends (<code>pooled_pg</code>),</li>
+</ul>
+<p>  <code>PersistentPgError</code> (<code>persistent_pg</code>)</p>
+<p><code>NotSupportedError</code> is raised when the database module is not</p>
+<p>thread-safe (<code>threadsafety == 0</code>).</p>
+<h2>Installation</h2>
+<p>:</p><pre>
+</pre>
+<p>    pip install .            # basic installation</p>
+<p>    pip install &quot;.[pg]&quot;      # with PyGreSQL for PostgreSQL</p>
+<p>    pip install &quot;.[dev]&quot;     # with all development tools</p>
+<p>Requirements: Python &gt;= 3.7, &lt;= 3.13; setuptools &gt;= 77 for building;</p>
+<p>optionally PyGreSQL &gt;= 5, docutils &gt;= 0.18, pytest &gt;= 7, ruff &gt;= 0.0.284.</p>
+</div>
+</body>
+</html>

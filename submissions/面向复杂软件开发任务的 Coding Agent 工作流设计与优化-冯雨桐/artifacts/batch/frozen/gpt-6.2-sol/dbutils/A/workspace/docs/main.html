@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DBUtils user guide</title>
+  <link rel="stylesheet" href="doc.css">
+  <link rel="stylesheet" href="docutils.css">
+</head>
+<body>
+<main>
+<h1>DBUtils user guide</h1>
+<p>Install the package with <code>python -m pip install .</code>. Install the <code>postgresql</code> extra to use the classic PyGreSQL interface. DB-API connections use the driver supplied by the application.</p>
+<img src="dependencies_db.png" alt="PooledDB and PersistentDB use SteadyDB, which calls a DB-API driver">
+<img src="dependencies_pg.png" alt="PooledPg and PersistentPg use SteadyPg, which calls PyGreSQL">
+<h2>Connection lifetimes</h2>
+<p><code>PooledDB</code> lends out context-managed connections. The pool opens <code>mincached</code> connections at startup, keeps up to <code>maxcached</code> idle, and enforces the total limit <code>maxconnections</code>. A blocking pool accepts an optional <code>timeout</code> on <code>connection()</code>. Catch <code>TooManyConnectionsError</code> when a checkout times out or when a nonblocking pool is at capacity. Driver timeout options belong in the pool constructor and apply to the database call itself.</p>
+<img src="pooled.png" alt="Multiple workers borrow connections from a single pool">
+<p>Enable <code>maxshared</code> only for drivers that share connection objects safely. Borrow a dedicated connection for transactions. After explicitly committing successful writes, exit the lease context or call <code>close()</code>. The pool normally rolls back pending work before caching the physical connection.</p>
+<p><code>PersistentDB</code> gives each thread its own connection. Call <code>close()</code> on the manager from the owning thread to release it. <code>steady_connection()</code> opens an independent connection. A simple pool instead holds a bounded idle cache and opens extra connections on demand. Callers finish transactions and close cursors before returning a connection to a simple pool.</p>
+<img src="persistent.png" alt="Each worker thread retains a different persistent connection">
+<h2>Recovery and transactions</h2>
+<p>Steady connections replay <code>setsession</code> commands on physical connection creation. <code>maxusage</code> counts successful executions. Use <code>failures</code> to select driver exceptions that trigger a reconnect. <code>ping</code> is a bit mask with bits 1, 2 and 4 for checkout, cursor creation and execution respectively. The driver must expose a ping method for active ping checks.</p>
+<p>Use <code>begin()</code> or enter a steady connection context to protect transactions from automatic retries. On failure, the steady connection context rolls back. On success, it commits. The caller can retry the whole transaction when doing so is safe.</p>
+<h2>Pool tuning</h2>
+<p>Dynamic pools grow their idle cache under load and expose explicit resizing and cleanup methods. Health checks probe idle connections and remove failed connections. Resource allocation pools support priority scheduling and FIFO ordering within a priority level. Performance pools record checkout and return timings and can move dedicated connection preparation and reset work outside the pool lock.</p>
+<p>Run <code>python -m examples.pooled_sqlite</code> for a basic transaction, <code>python -m examples.persistent_and_simple</code> for thread-local and simple connections, or <code>python -m examples.pool_tuning</code> for concurrent checkouts. The example <code>python -m examples.postgresql</code> works with an accessible PostgreSQL database and PyGreSQL installed.</p>
+</main>
+</body>
+</html>
