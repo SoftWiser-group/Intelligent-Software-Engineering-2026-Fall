@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DBUtils Documentation</title>
+<link rel="stylesheet" href="doc.css" type="text/css">
+<link rel="stylesheet" href="docutils.css" type="text/css">
+</head>
+<body>
+<div class="document">
+<h1>DBUtils Documentation</h1>
+<p>DBUtils provides stable, persistent, and pooled database connections for
+multi-threaded Python applications. It works with DB-API 2 compatible
+drivers and includes dedicated helpers for the classic PyGreSQL interface.</p>
+<p>This HTML page is a compact companion to <code>main.rst</code> and the
+project <code>README.md</code>. Run <code>python make.py</code> with
+docutils installed to regenerate the full documentation.</p>
+
+<h2>Installation</h2>
+<pre><code>pip install .
+pip install ".[pg,docs,test]"</code></pre>
+
+<h2>Pooled connections</h2>
+<pre><code>import pgdb
+from dbutils.pooled_db import PooledDB
+
+pool = PooledDB(
+    creator=pgdb, mincached=5, maxcached=20, maxshared=10,
+    maxconnections=50, blocking=True, maxusage=1000,
+    setsession=["set datestyle to german"], ping=1,
+    database="mydb", user="user", password="secret")
+
+db = pool.connection()
+try:
+    cursor = db.cursor()
+    cursor.execute("SELECT * FROM users")
+    rows = cursor.fetchall()
+    cursor.close()
+finally:
+    db.close()</code></pre>
+
+<h2>Persistent connections</h2>
+<pre><code>import pgdb
+from dbutils.persistent_db import PersistentDB
+
+persist = PersistentDB(
+    creator=pgdb, maxusage=5000,
+    setsession=["set timezone to UTC"],
+    ping=2, closeable=False, database="mydb")
+db = persist.connection()</code></pre>
+
+<h2>Hardened connections</h2>
+<pre><code>import pgdb
+from dbutils.steady_db import connect
+
+db = connect(pgdb, maxusage=10000, database="mydb")
+with db:
+    db.cursor().execute("UPDATE counters SET value = value + 1")
+db.close()</code></pre>
+
+<h2>Simple pool</h2>
+<pre><code>import pgdb
+from dbutils.simple_pooled_db import PooledDB
+
+pool = PooledDB(pgdb, 5, database="mydb", user="user")
+db = pool.connection()
+cursor = db.cursor()
+cursor.execute("SELECT * FROM users")
+cursor.close()
+db.close()</code></pre>
+
+<h2>PostgreSQL helpers</h2>
+<pre><code>from dbutils.steady_pg import SteadyPgConnection
+
+db = SteadyPgConnection(maxusage=100, dbname="mydb")
+result = db.query("select version()")
+db.begin()
+db.query("update counters set value = value + 1")
+db.commit()
+db.close()</code></pre>
+
+<h2>Exception hierarchy</h2>
+<pre><code>PooledDBError
+  InvalidConnectionError
+  NotSupportedError
+  TooManyConnectionsError
+PersistentDBError
+SteadyDBError
+  InvalidConnectionError</code></pre>
+
+<h2>Pool parameters</h2>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Parameter</th><th>Meaning</th></tr>
+<tr><td>mincached</td><td>Initial number of idle connections.</td></tr>
+<tr><td>maxcached</td><td>Maximum idle connections; zero is unlimited.</td></tr>
+<tr><td>maxshared</td><td>Maximum shared connections; zero disables sharing.</td></tr>
+<tr><td>maxconnections</td><td>Maximum total connections; zero is unlimited.</td></tr>
+<tr><td>blocking</td><td>Wait instead of raising at the connection limit.</td></tr>
+<tr><td>maxusage</td><td>Uses before reopening a connection; zero is unlimited.</td></tr>
+<tr><td>setsession</td><td>SQL commands executed on connection creation.</td></tr>
+<tr><td>reset</td><td>Roll back returned connections.</td></tr>
+<tr><td>failures</td><td>Exception classes identifying failed connections.</td></tr>
+<tr><td>ping</td><td>Bit mask for connection checks: 1, 2, 4, or 7.</td></tr>
+</table>
+
+<h2>Additional pool variants</h2>
+<ul>
+<li><code>DynamicPooledDB</code> - runtime cache scaling and cleanup.</li>
+<li><code>HealthCheckPooledDB</code> - connection health checks and reports.</li>
+<li><code>ResourceAllocationPooledDB</code> - allocation and fairness controls.</li>
+<li><code>PerformanceOptimizedPooledDB</code> - timing and tuning controls.</li>
+</ul>
+<p>See the README and source modules for complete API documentation.</p>
+</div>
+</body>
+</html>
