@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+
+namespace SproutHarbor
+{
+    [Serializable]
+    public sealed class ShippingBox
+    {
+        [Serializable]
+        public struct Item
+        {
+            public string cropId;
+            public int unitPrice;
+        }
+
+        public List<Item> items = new List<Item>();
+        public int lastSettledDay;
+
+        public int Value
+        {
+            get
+            {
+                int total = 0;
+                if (items != null)
+                {
+                    foreach (Item item in items)
+                        total += item.unitPrice;
+                }
+                return total;
+            }
+        }
+
+        public bool Deposit(string cropId, int unitPrice, ref int inventory)
+        {
+            if (string.IsNullOrWhiteSpace(cropId) || unitPrice <= 0 || inventory < 1 || inventory > 99)
+                return false;
+
+            if (unitPrice > int.MaxValue - Value)
+                return false;
+
+            if (items == null)
+                items = new List<Item>();
+
+            items.Add(new Item { cropId = cropId, unitPrice = unitPrice });
+            inventory--;
+            return true;
+        }
+
+        public bool Withdraw(string cropId, ref int inventory)
+        {
+            if (string.IsNullOrWhiteSpace(cropId) || inventory < 0 || inventory >= 99 || items == null)
+                return false;
+
+            for (int i = items.Count - 1; i >= 0; i--)
+            {
+                if (!string.Equals(items[i].cropId, cropId, StringComparison.Ordinal))
+                    continue;
+
+                items.RemoveAt(i);
+                inventory++;
+                return true;
+            }
+            return false;
+        }
+
+        public int Count(string cropId)
+        {
+            if (string.IsNullOrWhiteSpace(cropId) || items == null)
+                return 0;
+
+            int count = 0;
+            foreach (Item item in items)
+            {
+                if (string.Equals(item.cropId, cropId, StringComparison.Ordinal))
+                    count++;
+            }
+            return count;
+        }
+
+        public int Settle(int day, ref int coins)
+        {
+            if (day < 1 || day <= lastSettledDay || coins < 0)
+                return 0;
+
+            int total = Value;
+            if (total > int.MaxValue - coins)
+                return 0;
+
+            coins += total;
+            items?.Clear();
+            lastSettledDay = day;
+            return total;
+        }
+    }
+}
