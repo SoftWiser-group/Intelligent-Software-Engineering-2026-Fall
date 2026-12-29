@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3DGS 编辑器</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: rgba(17, 22, 32, .92);
+    --line: #26303f;
+    --fg: #cfd9ea;
+    --dim: #7b8aa3;
+    --accent: #6ea8fe;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; color: var(--fg);
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #viewer { position: fixed; inset: 0; }
+  #viewer canvas { display: block; }
+
+  .hidden { display: none !important; }
+
+  /* 左侧面板 */
+  #app { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  #panel {
+    position: absolute; left: 16px; top: 16px; width: 236px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px; display: flex; flex-direction: column; gap: 8px;
+    backdrop-filter: blur(6px); pointer-events: auto;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  }
+  #panel h1 { margin: 2px 2px 4px; font-size: 13px; font-weight: 600; letter-spacing: .04em; color: #e7eefc; }
+  #panel h1 b { color: var(--accent); }
+  .grp { display: flex; flex-direction: column; gap: 6px; }
+  .grp > .lbl { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  button {
+    flex: 1 1 auto; min-width: 62px; padding: 6px 9px; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 7px; background: #151b26; color: var(--fg);
+    font: inherit; transition: background .12s, border-color .12s, opacity .12s;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  button:hover:not(:disabled) { background: #1d2634; border-color: #35435a; }
+  button:disabled { opacity: .38; cursor: default; }
+  button.active { background: #1c3355; border-color: var(--accent); color: #dce9ff; }
+  button.off { opacity: .45; }
+  button .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  button.off .dot { background: #3a4759; box-shadow: none; }
+  .sep { height: 1px; background: var(--line); margin: 2px 0; }
+  #hint { font-size: 11px; color: var(--dim); }
+
+  /* 底部状态 */
+  #status {
+    position: absolute; left: 16px; bottom: 14px; display: flex; gap: 14px; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+    padding: 6px 11px; pointer-events: auto; font-variant-numeric: tabular-nums;
+  }
+  #status b { color: #eaf1ff; font-weight: 600; }
+  #status span { color: var(--dim); }
+
+  /* 框选矩形 */
+  #rect {
+    position: fixed; display: none; z-index: 9; pointer-events: none;
+    border: 1px solid var(--accent); background: rgba(110, 168, 254, .12);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.5) inset;
+  }
+
+  /* 提示条 */
+  #toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: 58px; z-index: 30;
+    display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+  .toast { background: #1b2433ee; border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border-radius: 7px; padding: 6px 12px; color: #dfe8f8; transition: opacity .5s; max-width: 70vw; }
+  .toast.err { border-left-color: #ff6b6b; }
+  .toast.warn { border-left-color: #ffc861; }
+
+  /* 载入 */
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; z-index: 20;
+    background: radial-gradient(circle at 50% 40%, #131a26, #07090d 70%); }
+  #loading .box { width: 380px; display: flex; flex-direction: column; gap: 12px; }
+  #loading h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: .06em; color: #e7eefc; }
+  #loading p { margin: 0; color: var(--dim); font-size: 12px; }
+  #loadlist { display: flex; flex-direction: column; gap: 8px; }
+  .loadrow { display: grid; grid-template-columns: 62px 1fr 96px; align-items: center; gap: 9px;
+    font-variant-numeric: tabular-nums; }
+  .loadrow span { color: #b9c6db; }
+  .loadrow em { font-style: normal; color: var(--dim); font-size: 11px; text-align: right; }
+  .loadrow .bar { height: 5px; background: #1b2433; border-radius: 99px; overflow: hidden; }
+  .loadrow .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3f7ad6, #6ea8fe); transition: width .15s; }
+  .loadrow.done em { color: #7ee0a8; }
+  .loadrow.done .bar i { background: #3f9a6c; }
+  .loadrow.err em { color: #ff8a8a; }
+  .loadrow.err .bar i { background: #a13b3b; }
+
+  #fatal { position: fixed; inset: 0; display: none; place-items: center; z-index: 40;
+    background: #0b0d12ee; color: #ff9b9b; padding: 40px; text-align: center; font-size: 15px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@mkkellogg/gaussian-splats-3d": "/node_modules/@mkkellogg/gaussian-splats-3d/build/gaussian-splats-3d.module.js"
+  }
+}
+</script>
+</head>
+<body>
+  <div id="viewer"></div>
+  <div id="rect"></div>
+
+  <div id="app" class="hidden">
+    <div id="panel">
+      <h1>3DGS <b>编辑器</b></h1>
+
+      <div class="grp">
+        <div class="lbl">图层</div>
+        <div class="row">
+          <button data-layer="gallery"><i class="dot"></i>Gallery</button>
+          <button data-layer="rings"><i class="dot"></i>Rings</button>
+        </div>
+      </div>
+
+      <div class="sep"></div>
+
+      <div class="grp">
+        <div class="lbl">选择</div>
+        <div class="row">
+          <button data-tool="rect">矩形框选</button>
+        </div>
+      </div>
+
+      <div class="grp">
+        <div class="lbl">编辑</div>
+        <div class="row">
+          <button data-action="delete">删除选区</button>
+        </div>
+        <div class="row">
+          <button data-action="undo">撤销</button>
+          <button data-action="redo">重做</button>
+        </div>
+      </div>
+
+      <div class="sep"></div>
+
+      <div class="grp">
+        <div class="lbl">变换</div>
+        <div class="row">
+          <button data-transform="scale-down">缩小 0.5×</button>
+          <button data-transform="reset">重置</button>
+        </div>
+      </div>
+
+      <div id="hint">拖拽旋转 · 右键平移 · 滚轮缩放<br>R 框选 · Del 删除 · Ctrl+Z 撤销</div>
+    </div>
+
+    <div id="status"></div>
+  </div>
+
+  <div id="toasts"></div>
+
+  <div id="loading">
+    <div class="box">
+      <h2>载入高斯场景</h2>
+      <div id="loadlist"></div>
+      <p>解析 62 float/高斯，丢弃未使用的 SH 高阶系数</p>
+    </div>
+  </div>
+
+  <div id="fatal"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
