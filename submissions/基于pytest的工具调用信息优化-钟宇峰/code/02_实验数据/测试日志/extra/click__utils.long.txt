@@ -1,0 +1,112 @@
+F.........................................F.................F............................... [ 95%]
+....                                                                                         [100%]
+============================================= FAILURES =============================================
+____________________________________________ test_echo _____________________________________________
+
+runner = <click.testing.CliRunner object at 0x108741c10>
+
+    def test_echo(runner):
+        with runner.isolation() as outstreams:
+            click.echo("\N{SNOWMAN}")
+            click.echo(b"\x44\x44")
+            click.echo(42, nl=False)
+            click.echo(b"a", nl=False)
+            click.echo("\x1b[31mx\x1b[39m", nl=False)
+            bytes = outstreams[0].getvalue().replace(b"\r\n", b"\n")
+>           assert bytes == b"\xe2\x98\x83\nDD\n42ax"
+E           assert b"\xe2\x98\x8...'DD'\n42b'a'x" == b'\xe2\x98\x83\nDD\n42ax'
+E             
+E             At index 4 diff: b'b' != b'D'
+E             Use -v to get more diff
+
+tests/test_utils.py:22: AssertionError
+________________________________________ test_prompts_abort ________________________________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10863b4d0>
+capsys = <_pytest.capture.CaptureFixture object at 0x10863b3b0>
+
+    @pytest.mark.skipif(WIN, reason="Different behavior on windows.")
+    def test_prompts_abort(monkeypatch, capsys):
+        def f(_):
+            raise KeyboardInterrupt()
+    
+        monkeypatch.setattr("click.termui.hidden_prompt_func", f)
+    
+        try:
+            click.prompt("Password", hide_input=True)
+        except click.Abort:
+            click.echo("interrupted")
+    
+        out, err = capsys.readouterr()
+>       assert out == "Password:\ninterrupted\n"
+E       AssertionError: assert 'Password:None\ninterrupted\n' == 'Password:\ninterrupted\n'
+E         
+E         - Password:
+E         + Password:None
+E         ?          ++++
+E           interrupted
+
+tests/test_utils.py:174: AssertionError
+_______________________________ test_echo_writing_to_standard_error ________________________________
+
+capfd = <_pytest.capture.CaptureFixture object at 0x108746450>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x108745d30>
+
+    @pytest.mark.skipif(WIN, reason="Test too complex to make work windows.")
+    def test_echo_writing_to_standard_error(capfd, monkeypatch):
+        def emulate_input(text):
+            """Emulate keyboard input."""
+            monkeypatch.setattr(sys, "stdin", StringIO(text))
+    
+        click.echo("Echo to standard output")
+        out, err = capfd.readouterr()
+        assert out == "Echo to standard output\n"
+        assert err == ""
+    
+        click.echo("Echo to standard error", err=True)
+        out, err = capfd.readouterr()
+        assert out == ""
+        assert err == "Echo to standard error\n"
+    
+        emulate_input("asdlkj\n")
+        click.prompt("Prompt to stdin")
+        out, err = capfd.readouterr()
+        assert out == "Prompt to stdin: "
+        assert err == ""
+    
+        emulate_input("asdlkj\n")
+        click.prompt("Prompt to stderr", err=True)
+        out, err = capfd.readouterr()
+        assert out == " "
+        assert err == "Prompt to stderr:"
+    
+        emulate_input("y\n")
+        click.confirm("Prompt to stdin")
+        out, err = capfd.readouterr()
+        assert out == "Prompt to stdin [y/N]: "
+        assert err == ""
+    
+        emulate_input("y\n")
+        click.confirm("Prompt to stderr", err=True)
+        out, err = capfd.readouterr()
+        assert out == " "
+        assert err == "Prompt to stderr [y/N]:"
+    
+        monkeypatch.setattr(click.termui, "isatty", lambda x: True)
+        monkeypatch.setattr(click.termui, "getchar", lambda: " ")
+    
+        click.pause("Pause to stdout")
+        out, err = capfd.readouterr()
+>       assert out == "Pause to stdout\n"
+E       AssertionError: assert 'Pause to stdoutNone\n' == 'Pause to stdout\n'
+E         
+E         - Pause to stdout
+E         + Pause to stdoutNone
+E         ?                ++++
+
+tests/test_utils.py:292: AssertionError
+===================================== short test summary info ======================================
+FAILED tests/test_utils.py::test_echo - assert b"\xe2\x98\x8...'DD'\n42b'a'x" == b'\xe2\x98\x83\n...
+FAILED tests/test_utils.py::test_prompts_abort - AssertionError: assert 'Password:None\ninterrupt...
+FAILED tests/test_utils.py::test_echo_writing_to_standard_error - AssertionError: assert 'Pause t...
+3 failed, 93 passed in 0.14s

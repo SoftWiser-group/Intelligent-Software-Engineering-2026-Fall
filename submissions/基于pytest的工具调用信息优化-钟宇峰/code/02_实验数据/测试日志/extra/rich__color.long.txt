@@ -1,0 +1,142 @@
+.......F....F....                                                                            [100%]
+============================================= FAILURES =============================================
+________________________________________ test_parse_success ________________________________________
+
+    def test_parse_success() -> None:
+        assert Color.parse("default") == Color("default", ColorType.DEFAULT, None, None)
+        assert Color.parse("red") == Color("red", ColorType.STANDARD, 1, None)
+        assert Color.parse("bright_red") == Color("bright_red", ColorType.STANDARD, 9, None)
+        assert Color.parse("yellow4") == Color("yellow4", ColorType.EIGHT_BIT, 106, None)
+        assert Color.parse("color(100)") == Color(
+            "color(100)", ColorType.EIGHT_BIT, 100, None
+        )
+        assert Color.parse("#112233") == Color(
+            "#112233", ColorType.TRUECOLOR, None, ColorTriplet(0x11, 0x22, 0x33)
+        )
+>       assert Color.parse("rgb(90,100,110)") == Color(
+            "rgb(90,100,110)", ColorType.TRUECOLOR, None, ColorTriplet(90, 100, 110)
+        )
+
+tests/test_color.py:73: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cls = <class 'rich.color.Color'>, color = 'rgb(90,100,110)'
+
+    @classmethod
+    @lru_cache(maxsize=1024)
+    def parse(cls, color: str) -> "Color":
+        """Parse a color definition."""
+        original_color = color
+        color = color.lower().strip()
+    
+        if color == "default":
+            return cls(color, type=ColorType.DEFAULT)
+    
+        color_number = ANSI_COLOR_NAMES.get(color)
+        if color_number is not None:
+            return cls(
+                color,
+                type=(ColorType.STANDARD if color_number < 16 else ColorType.EIGHT_BIT),
+                number=color_number,
+            )
+    
+        color_match = RE_COLOR.match(color)
+        if color_match is None:
+            raise ColorParseError(f"{original_color!r} is not a valid color")
+    
+        color_24, color_8, color_rgb = color_match.groups()
+        if color_24:
+            triplet = ColorTriplet(
+                int(color_24[0:2], 16), int(color_24[2:4], 16), int(color_24[4:6], 16)
+            )
+            return cls(color, ColorType.TRUECOLOR, triplet=triplet)
+    
+        elif color_8:
+            number = int(color_8)
+            if number > 255:
+                raise ColorParseError(f"color number must be <= 255 in {color!r}")
+            return cls(
+                color,
+                type=(ColorType.STANDARD if number < 16 else ColorType.EIGHT_BIT),
+                number=number,
+            )
+    
+        else:  #  color_rgb:
+            components = color_rgb.split(",")
+            if len(components) == 3:
+>               raise ColorParseError(
+                    f"expected three components in {original_color!r}"
+                )
+E               rich.color.ColorParseError: expected three components in 'rgb(90,100,110)'
+
+rich/color.py:473: ColorParseError
+_________________________________________ test_parse_error _________________________________________
+
+    def test_parse_error() -> None:
+        with pytest.raises(ColorParseError):
+            Color.parse("256")
+        with pytest.raises(ColorParseError):
+            Color.parse("color(256)")
+        with pytest.raises(ColorParseError):
+            Color.parse("rgb(999,0,0)")
+        with pytest.raises(ColorParseError):
+>           Color.parse("rgb(0,0)")
+
+tests/test_color.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cls = <class 'rich.color.Color'>, color = 'rgb(0,0)'
+
+    @classmethod
+    @lru_cache(maxsize=1024)
+    def parse(cls, color: str) -> "Color":
+        """Parse a color definition."""
+        original_color = color
+        color = color.lower().strip()
+    
+        if color == "default":
+            return cls(color, type=ColorType.DEFAULT)
+    
+        color_number = ANSI_COLOR_NAMES.get(color)
+        if color_number is not None:
+            return cls(
+                color,
+                type=(ColorType.STANDARD if color_number < 16 else ColorType.EIGHT_BIT),
+                number=color_number,
+            )
+    
+        color_match = RE_COLOR.match(color)
+        if color_match is None:
+            raise ColorParseError(f"{original_color!r} is not a valid color")
+    
+        color_24, color_8, color_rgb = color_match.groups()
+        if color_24:
+            triplet = ColorTriplet(
+                int(color_24[0:2], 16), int(color_24[2:4], 16), int(color_24[4:6], 16)
+            )
+            return cls(color, ColorType.TRUECOLOR, triplet=triplet)
+    
+        elif color_8:
+            number = int(color_8)
+            if number > 255:
+                raise ColorParseError(f"color number must be <= 255 in {color!r}")
+            return cls(
+                color,
+                type=(ColorType.STANDARD if number < 16 else ColorType.EIGHT_BIT),
+                number=number,
+            )
+    
+        else:  #  color_rgb:
+            components = color_rgb.split(",")
+            if len(components) == 3:
+                raise ColorParseError(
+                    f"expected three components in {original_color!r}"
+                )
+>           red, green, blue = components
+E           ValueError: not enough values to unpack (expected 3, got 2)
+
+rich/color.py:476: ValueError
+===================================== short test summary info ======================================
+FAILED tests/test_color.py::test_parse_success - rich.color.ColorParseError: expected three compo...
+FAILED tests/test_color.py::test_parse_error - ValueError: not enough values to unpack (expected ...
+2 failed, 15 passed in 0.06s
