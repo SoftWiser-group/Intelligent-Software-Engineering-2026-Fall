@@ -1,0 +1,1125 @@
+diff --git a/.agents/skills/relcheck/SKILL.md b/.agents/skills/relcheck/SKILL.md
+index a35b407..eabfa92 100644
+--- a/.agents/skills/relcheck/SKILL.md
++++ b/.agents/skills/relcheck/SKILL.md
+@@ -1,19 +1,32 @@
+ ---
+ name: relcheck
+-description: 保存易丢失的设计前提，改动后复核。
++description: 用 relcheck 保存修改代码时依赖的设计前提，并在相关片段变化时复核。适合需求演化、架构取舍、兼容期限和业务含义未完全确定的场景。同一文件中的函数、字段或配置也能关联。
+ ---
+
+ # relcheck
+
+-在仓库根目录用指定 CLI。已有图先 `relcheck list --outline`，按行取片段。首次用图才初始化。
++用任务给出的 CLI 路径替换 `relcheck`。仅运行可信仓库的检查。
+
+-选两个已有片段，可同文件。写下易丢的旧行为和能验证它的例子。图 ID 自动分配。
++## 保存无法从测试结果推断的决定
++
++在实现中遇到重要取舍时，记下 **当前采用什么前提、另一处为何依赖它、前提变化时需要重新决定什么**。选两个可能分别改动的位置，可以是同一个文件的两个函数。没有测试目录也能用。
++
++先看项目已有的验证。固定输入输出、格式、数值边界和有明确预期的异常交给普通测试。即使所有测试通过，仍需结合新需求判断的业务含义、设计动机和例外范围，才用 `review`。不重复登记测试，不为凑数写泛泛的提醒。已有图用 `relcheck list --json` 查重。
++
++先实现两个端点，确认文件与函数已经存在再登记。在 Git 根目录首次使用图时执行 `relcheck init --no-hook --no-discover --no-llm`。按实际项目替换下面的示例。
+
+ ```sh
+-relcheck init --no-hook --no-discover --no-llm
+-relcheck create app.py::publish app.py::cleanup '发布 B 后清理，仍能回滚到 A 吗？' --type review
++relcheck create rollout.py::choose_writer rollout.py::retire_reader '保留旧读取逻辑是为了支持回滚。关闭旧写入端后，回滚窗口也已经结束了吗？' --type review
+ ```
+
+-合并修改后验证，用 `&& relcheck check` 接续。点名加 `--review graph:e1`。无改动不重跑。
++登记时保存当前片段，不执行问题文本，也不调用其他模型。端点可用 `file.py::函数名`、`文件:起始行-结束行` 或 `文件:行号`。独立的决策依据可加 `--watch 文件:行段`。
++
++## 有图时，先改代码，再 `relcheck check`，最后按需调整关系
++
++- 先看原问题，避免在检查前用 `update` 覆盖它。`REVIEW` 只标出受影响的位置和已记录的前提。工具不能批准业务决策。结合任务与两端实现判断，前提仍成立就保留，需求已变再修正实现或关系。
++- 如果多种解释都符合需求，标明采用的假设和仍待确认的选择。不要只凭自己新写的断言或工具退出码认定某种解释正确。
++- `relcheck update graph:e1 --check '修订后的前提及问题'` 可更新说明，`--from`、`--to` 可改位置。更新 `--watch` 时列全要保留的监视项。约定不再适用才 `relcheck delete graph:e1`。只复看一条用 `relcheck verify --edge graph:e1 --brief`。
++- `No graph checks ran` 表示此次没有选中关系。无需为未选中的代码补关系或另写流程报告。
++- 只有项目已有的专项检查经常被漏跑且值得复用时，才关联已有命令，例如 `relcheck create writer.py::emit reader.py::read 'python -m pytest -q tests/test_compat.py' --type executable`。用 `relcheck check` 首验，失败时按证据修正。保留正常项目测试。
+
+-REVIEW 只提醒。用最小实例串起新旧操作，核对旧入口的实际输出和状态。意外变化先修代码。迁移用 `relcheck update graph:e1 --to app.py::new`，`--watch` 须列全。失效用 `relcheck delete graph:e1`。含 TOML 用 `relcheck verify --brief`。仅运行可信检查，未经许可不提交、不装钩子、不调用外部模型。
++已有 `relations.toml` 时用 `relcheck verify --brief` 同时检查清单和图。验收拟提交快照用 `relcheck verify --staged --brief`。未获授权不暂存、不提交、不安装钩子、不配置外部模型。
+diff --git a/evaluation/slop_code/pilot.py b/evaluation/slop_code/pilot.py
+index 85ff019..55b4e1a 100644
+--- a/evaluation/slop_code/pilot.py
++++ b/evaluation/slop_code/pilot.py
+@@ -5,7 +5,6 @@ The evaluator only receives the submission and the upstream tests. No host mount
+ """
+ import argparse
+ from contextlib import contextmanager
+-from dataclasses import dataclass
+ import fcntl
+ import hashlib
+ import io
+@@ -18,7 +17,6 @@ import tarfile
+ import time
+
+ from evaluation.swe_milestone import adapter, mac_network
+-from . import from_001
+ from .grade import ENTRIES
+ from .report import CHECKPOINTS as STEPS, adoption, write_report
+
+@@ -49,31 +47,22 @@ CONTEXT = ("\n\nWork in /workspace. Python 3.12 is active in .venv. The environm
+            "Local packages include PyYAML and pytest. Keep all project files in /workspace. "
+            "Do not access credentials, private system files or external resources.")
+
+-REQUIRED = (
+-    "\nEach checkpoint requires a real REVIEW. Keep .relcheck. Reuse a relevant question "
+-    "or create one between existing symbols (automatic ID). After edits run "
+-    "`relcheck check --review` (add graph:ID if multiple). Test the premise with a small "
+-    "example through the affected interface. Check prior behavior too. No process report."
+-)
+-
+-
+-@dataclass(frozen=True)
+-class Treatment:
+-    payload: bytes
+-    hint: str
+-    required: str
+-
+-
+-LOCAL = Treatment(TOOL, adapter.HINT, REQUIRED)
+-
+-
+-def guided_001():
+-    return Treatment(from_001.payload(BASE), from_001.HINT, from_001.REQUIRED)
+-
+-
+-def treatment_hint(required=False, treatment=LOCAL):
+-    """Give the solver its configured container path, including in fresh sessions."""
+-    return treatment.hint.replace("$HOME/", HOME + "/") + (treatment.required if required else "")
++REQUIRED = """
++
++Required for this checkpoint: use RelCheck to review a real design decision in the code
++you are changing. A list, initialization, or an empty check alone does not count.
++* If a graph exists, read it with `relcheck list --json` before editing. Reuse the
++  relevant premise. If none covers the change, choose a meaningful dependency yourself.
++  Where possible, register it before changing existing code. With an empty project,
++  implement both locations first, then initialize and create the relation.
++* After editing, run `relcheck check` before revising any old relation. If no relevant
++  REVIEW appears, explicitly open the applicable saved question with
++  `relcheck verify --edge graph:ID --brief` (substitute the real ID). For a new decision,
++  create a specific review relation and open it the same way. Keep the graph in .relcheck.
++* Compare the retrieved premise against this specification and both locations. Correct
++  any conflict you find, then adjust obsolete assumptions as needed. Keep sound code
++  unchanged. Do not create unrelated records, duplicate tests or edit code to trigger a warning.
++"""
+
+
+ def log(msg):
+@@ -128,7 +117,7 @@ def pinned(prefix):
+         docker("network", "rm", net)
+
+
+-def prompt(n, tool, problem=PROBLEM, required=False, *, treatment=LOCAL):
++def prompt(n, tool, problem=PROBLEM, required=False):
+     src = (problem / f"checkpoint_{n}.md").read_text().strip()
+     entry = ENTRIES[problem.name] + ".py"
+     src = src.replace("%%%ENTRYPOINT:entry_file%%%", entry)
+@@ -137,7 +126,7 @@ def prompt(n, tool, problem=PROBLEM, required=False, *, treatment=LOCAL):
+     assert "%%%" not in src and template[-1] == "{{ spec.strip() }}"
+     assert template[1].startswith("{% if not is_continuation")
+     body = "\n".join([template[0], template[2 if n == 1 else 4], "", "Your task is:", src])
+-    guidance = treatment_hint(required, treatment) if tool else ""
++    guidance = adapter.HINT + (REQUIRED if required else "") if tool else ""
+     return (body + CONTEXT + guidance).encode()
+
+
+@@ -161,7 +150,7 @@ def snapshot(container, path, problem=PROBLEM):
+                ".", stdout=f)
+
+
+-def setup_solver(c, previous, tool, problem=PROBLEM, *, treatment=LOCAL):
++def setup_solver(c, previous, tool, problem=PROBLEM):
+     if previous:
+         restore(c, previous)
+     else:
+@@ -172,7 +161,7 @@ def setup_solver(c, previous, tool, problem=PROBLEM, *, treatment=LOCAL):
+     elif not previous:
+         inside(c, "sh", "-ec", 'test -z "$(git ls-files --others --exclude=.venv)"')
+     if tool:
+-        inside(c, "python", "-I", "-c", adapter._INSTALL, input=treatment.payload)
++        inside(c, "python", "-I", "-c", adapter._INSTALL, input=TOOL)
+     inside(c, "python", "-I", "-c", "import yaml, pytest, zoneinfo; zoneinfo.ZoneInfo('UTC')")
+     if inside(c, "codex", "--version").decode().strip() != CONFIG["agent"]:
+         raise RuntimeError("wrong CLI")
+@@ -182,13 +171,13 @@ def setup_solver(c, previous, tool, problem=PROBLEM, *, treatment=LOCAL):
+
+
+ @contextmanager
+-def solver(name, route, previous, tool, problem=PROBLEM, *, treatment=LOCAL):
++def solver(name, route, previous, tool, problem=PROBLEM):
+     network, ip = route
+     with box(name, SOLVER, "--network", network, "--dns", "127.0.0.1",
+              "--add-host", f"chatgpt.com:{ip}", "--user", "10001:10001",
+              "--tmpfs", "/home/agent/.codex:rw,uid=10001,gid=10001,mode=0700,size=256m",
+              "-e", "VIRTUAL_ENV=/opt/venv", "-e", "CODEX_HOME=/home/agent/.codex") as c:
+-        setup_solver(c, previous, tool, problem, treatment=treatment)
++        setup_solver(c, previous, tool, problem)
+         for attempt in range(3):
+             try:
+                 result = inside(c, "python", "-I", "-c", mac_network._PROBE, ip, timeout=25)
+@@ -209,9 +198,9 @@ def authenticate(c):
+     inside(c, "codex", "login", "status", timeout=20)
+
+
+-def network_check(prefix, problem=PROBLEM, *, treatment=LOCAL):
++def network_check(prefix, problem=PROBLEM):
+     with pinned(prefix) as route:
+-        with solver(prefix + "-probe", route, None, True, problem, treatment=treatment) as c:
++        with solver(prefix + "-probe", route, None, True, problem) as c:
+             inside(c, "sh", "-ec", 'test -s .agents/skills/relcheck/SKILL.md; test ! -e .relcheck; '
+                    '"$HOME/.relcheck-tool/bin/relcheck" --help >/dev/null; '
+                    'test ! -e /opt/problem/tests; test ! -e tests; test ! -e solutions; git status --porcelain')
+@@ -286,10 +275,10 @@ def grade(name, directory, step, reference=False, problem=PROBLEM):
+     log(f"{directory.name} verified {result['total']['passed']}/{result['total']['total']}")
+
+
+-def validate(problem=PROBLEM, *, treatment=LOCAL):
++def validate(problem=PROBLEM):
+     prefix = "rcscb-" + secrets.token_hex(4)
+     preflight(problem).mkdir(exist_ok=True, parents=True)
+-    network_check(prefix, problem, treatment=treatment)
++    network_check(prefix, problem)
+     for i in range(1, STEPS[problem.name] + 1):
+         prompt(i, False, problem)
+         ref = preflight(problem) / str(i)
+@@ -362,7 +351,7 @@ def review_evidence(directory):
+     return None
+
+
+-def run_arm(root, arm, problem=PROBLEM, required=False, *, treatment=LOCAL):
++def run_arm(root, arm, problem=PROBLEM, required=False):
+     tool = arm == "relcheck"
+     prefix = "rcscb-" + secrets.token_hex(4)
+     previous = None
+@@ -374,9 +363,9 @@ def run_arm(root, arm, problem=PROBLEM, required=False, *, treatment=LOCAL):
+             if (directory / "agent.jsonl").exists():
+                 raise RuntimeError("partial run requires review before retry")
+             with pinned(prefix) as route:
+-                with solver(prefix + "-work", route, previous, tool, problem, treatment=treatment) as c:
++                with solver(prefix + "-work", route, previous, tool, problem) as c:
+                     execute(c, directory, n, tool, steps=STEPS[problem.name], problem=problem,
+-                            instructions=prompt(n, tool, problem, required, treatment=treatment))
++                            instructions=prompt(n, tool, problem, required))
+         if json.loads((directory / "run.json").read_text())["exit_code"] or not snapshot_path.is_file():
+             raise RuntimeError("no completed submission")
+         previous = snapshot_path
+@@ -391,7 +380,7 @@ def run_arm(root, arm, problem=PROBLEM, required=False, *, treatment=LOCAL):
+         write_report(root)
+
+
+-def manifest(problem=PROBLEM, required=False, *, treatment=LOCAL):
++def manifest(problem=PROBLEM, required=False):
+     sources = [Path(__file__), Path(__file__).with_name("grade.py"),
+                BASE / "runner/configs/prompts/just-solve.jinja", problem / "config.yaml",
+                *sorted(problem.glob("checkpoint_*.md")), *sorted((problem / "tests").rglob("*")),
+@@ -403,9 +392,9 @@ def manifest(problem=PROBLEM, required=False, *, treatment=LOCAL):
+     images = [docker("image", "inspect", "--format", "{{.Id}}", i).decode().strip()
+               for i in [SOLVER, GRADER]]
+     return dict(CONFIG, problem=problem.name, checkpoints=STEPS[problem.name],
+-                relcheck_sha256=adapter._tool_digest(treatment.payload, treatment.hint),
+                 required_review=required,
+-                treatment_prompt_sha256=hashlib.sha256(treatment_hint(required, treatment).encode()).hexdigest(),
++                treatment_prompt_sha256=hashlib.sha256(
++                    (adapter.HINT + (REQUIRED if required else "")).encode()).hexdigest(),
+                 image_ids=images, driver_and_tasks_sha256=digest.hexdigest())
+
+
+@@ -414,37 +403,21 @@ def main():
+     p = argparse.ArgumentParser(description=__doc__)
+     p.add_argument("--run", action="store_true", help="Use the real Codex login for this one pair.")
+     p.add_argument("--problem", choices=sorted(STEPS), default="file_backup")
+-    p.add_argument("--from-001", action="store_true",
+-                   help="Use the pinned first CLI and revised design guidance.")
+     p.add_argument("--require-review", action="store_true",
+                    help="Separate treatment requiring a concrete review in each submission.")
+-    p.add_argument("--relcheck-only", action="store_true",
+-                   help="Run one new treatment only, leaving historical control data separate.")
+     p.add_argument("--name")
+     args = p.parse_args()
+     problem = BASE / "problems" / args.problem
+-    treatment = guided_001() if args.from_001 else LOCAL
+-    suffix = "_required_001" if args.require_review else "_001"
+-    if args.from_001:
+-        suffix = "_from001" + suffix
+-    args.name = args.name or args.problem + ("_relcheck" if args.relcheck_only else "") + suffix
++    args.name = args.name or args.problem + ("_required_001" if args.require_review else "_001")
+     if not args.name.replace("_", "").isalnum():
+         p.error("invalid trial name")
+     root = BASE / "runs" / args.name
+     with (BASE / "pilot.lock").open("a") as lock:
+         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+-        cfg = manifest(problem, args.require_review, treatment=treatment)
+-        if args.from_001:
+-            cfg["base_archive_sha256"] = from_001.FROZEN_SHA256
+-        if args.relcheck_only:
+-            cfg["order"] = ["relcheck"]
++        cfg = manifest(problem, args.require_review)
+         validated = preflight(problem) / ("required.json" if args.require_review else "validated.json")
+-        if args.relcheck_only:
+-            validated = validated.with_name("relcheck-only-" + validated.name)
+-        if args.from_001:
+-            validated = validated.with_name("from001-" + validated.name)
+         if not args.run:
+-            validate(problem, treatment=treatment)
++            validate(problem)
+             save(validated, cfg)
+             return
+         if cfg != json.loads(validated.read_text()):
+@@ -455,12 +428,10 @@ def main():
+             raise RuntimeError("do not mix trial settings")
+         save(metadata, cfg)
+         try:
+-            run_arm(root, "relcheck", problem, args.require_review, treatment=treatment)
++            run_arm(root, "relcheck", problem, args.require_review)
+             usage = adoption(root)
+             log("adoption " + usage)
+-            if args.relcheck_only:
+-                log("relcheck-only trial complete")
+-            elif usage == "used":
++            if usage == "used":
+                 run_arm(root, "baseline", problem)
+             else:
+                 log("baseline held: no confirmed substantive use")
+diff --git a/evaluation/slop_code/report.py b/evaluation/slop_code/report.py
+index 915f185..c26fbbc 100644
+--- a/evaluation/slop_code/report.py
++++ b/evaluation/slop_code/report.py
+@@ -205,14 +205,14 @@ def _transitions(previous, current, grade):
+     return len(old_pass & new_fail), len(old_fail & new_pass)
+
+
+-def paired_cases(treatment, control, steps):
++def _paired_cases(root, steps):
+     """Compare the same cases, including only shared prior successes for retention."""
+     previous, shared_pass = set(), set()
+     pairs = []
+     for step in steps:
+         groups = []
+-        for directory in (treatment, control):
+-            raw = _object(Path(directory) / str(step) / "grade.json")
++        for arm in ("relcheck", "baseline"):
++            raw = _object(Path(root) / arm / str(step) / "grade.json")
+             grade = _grade(raw, step)
+             cases = _cases(raw, grade) if grade else None
+             if cases is None:
+@@ -274,21 +274,16 @@ def _arm(directory, treatment, steps):
+     return arm
+
+
+-def difference(treatment, baseline):
+-    if not treatment or not baseline:
+-        return None
+-    return {key: round(value - baseline[key], 3) if None not in (value, baseline[key]) else None
+-            for key, value in treatment.items()}
+-
+-
+ def summarize(root):
+     problem, steps = _workload(root)
+     arms = {arm: _arm(Path(root) / arm, arm == "relcheck", steps) for arm in ARMS}
+     treatment, baseline = arms["relcheck"]["totals"], arms["baseline"]["totals"]
+-    delta = difference(treatment, baseline)
+-    pairs = paired_cases(Path(root) / "relcheck", Path(root) / "baseline", steps) if delta else None
++    delta = None
++    if baseline and treatment:
++        delta = {key: round(value - baseline[key], 3) if None not in (value, baseline[key]) else None
++                 for key, value in treatment.items()}
+     return dict(problem=problem, arms=arms, relcheck_minus_baseline=delta,
+-                paired_cases=pairs,
++                paired_cases=_paired_cases(root, steps) if delta is not None else None,
+                 adoption=_adoption([row["observed_relcheck"] for row in arms["relcheck"]["checkpoints"]]))
+
+
+diff --git a/evaluation/swe_milestone/adapter.py b/evaluation/swe_milestone/adapter.py
+index 287bec2..81eb288 100644
+--- a/evaluation/swe_milestone/adapter.py
++++ b/evaluation/swe_milestone/adapter.py
+@@ -25,16 +25,20 @@ UPSTREAM_REV = "17a8f1593e172e26b36cea15e2b30fb9536c93f5"
+ PROJECT = Path(__file__).resolve().parents[2]
+ EVENTS = "/tmp/relcheck-events.jsonl"
+ HINT = (
+-    "\n\nUse $relcheck for fragile design choices. Run `$HOME/.relcheck-tool/bin/relcheck` "
+-    "as the CLI. For existing relations, `list --outline` shows locations and assigned IDs. "
+-    "Check edits before revising relations. "
++    "\n\nUse $relcheck (`.agents/skills/relcheck/SKILL.md`, CLI `$HOME/.relcheck-tool/bin/relcheck`) "
++    "for design assumptions ordinary tests cannot decide. With an existing graph, run "
++    "`relcheck check` after editing code and BEFORE revising relations. REVIEW only retrieves "
++    "the old question. It cannot confirm an answer. Distinguish your assumptions from requirements. "
++    "Use `relcheck create SOURCE TARGET 'assumption and question' --type review` to preserve "
++    "a consequential decision for later changes. Choose the premise and locations yourself. "
++    "Both locations must already exist and can be in one file. Avoid duplicating tests. "
+     "Keep tool files out of submissions."
+ )
+
+
+-def _tool_digest(payload, hint=None):
++def _tool_digest(payload):
+     """Pin the tool, Skill and initial guidance for the lifetime of the trial."""
+-    return hashlib.sha256(payload + (HINT if hint is None else hint).encode()).hexdigest()
++    return hashlib.sha256(payload + HINT.encode()).hexdigest()
+
+
+ def command(*, harness, data_root, trial_name, arm, model, timeout, effort="medium", project="navidrome",
+diff --git a/relcheck/catalog.py b/relcheck/catalog.py
+index f78aea4..b5cbc3a 100644
+--- a/relcheck/catalog.py
++++ b/relcheck/catalog.py
+@@ -36,15 +36,14 @@ def engine(root):
+     return Engine(root)
+
+
+-def location(section, *, symbols=False):
++def location(section):
+     if not section:
+         return "?"
+     first, last = section.lines
+-    symbol = "::" + section.symbol.split("::")[-1] if symbols and section.symbol else ""
+-    return f"{section.file}{symbol}:{first}-{last}"
++    return f"{section.file}:{first}-{last}"
+
+
+-def list_relations(*, config="relations.toml", symbols=False):
++def list_relations(*, config="relations.toml"):
+     path = Path(config)
+     manifest, graph = sources(path)
+     rows = []
+@@ -57,9 +56,9 @@ def list_relations(*, config="relations.toml", symbols=False):
+     if graph:
+         g = Store(path.parent).load_graph()
+         for e in g.edges:
+-            rows.append(dict(id="graph:" + e.id, source=location(g.section(e.from_), symbols=symbols),
+-                             target=location(g.section(e.to), symbols=symbols), type=e.check.type.value,
+-                             watch=[location(g.section(sid), symbols=symbols) for sid in e.watch],
++            rows.append(dict(id="graph:" + e.id, source=location(g.section(e.from_)),
++                             target=location(g.section(e.to)), type=e.check.type.value,
++                             watch=[location(g.section(sid)) for sid in e.watch],
+                              check=e.check.spec, state=e.state.value, blocking=e.check.blocking))
+     return rows
+
+diff --git a/relcheck/checks/executable.py b/relcheck/checks/executable.py
+index e16f9e1..ee0b805 100644
+--- a/relcheck/checks/executable.py
++++ b/relcheck/checks/executable.py
+@@ -30,22 +30,11 @@ DEFAULT_TIMEOUT = 60.0  # seconds
+ RUNNER = Path(__file__).resolve().parent.parent / "_run_check.py"
+
+
+-def split_command(spec: str) -> list[str]:
+-    """Use the same arguments for tracking check sources and running them."""
+-    if os.name != "nt":
+-        return shlex.split(spec)
+-    # Non-POSIX mode preserves Windows backslashes but also leaves grouping
+-    # quotes in each token. subprocess adds its own quotes for an argv list.
+-    args = shlex.split(spec, posix=False)
+-    return [arg[1:-1] if len(arg) >= 2 and arg[0] in "\"'" and arg[-1] == arg[0]
+-            else arg for arg in args]
+-
+-
+ def _argv(spec: str) -> list[str]:
+     """A `.py` spec runs under the current interpreter; anything else is split like a shell command."""
+     if spec.endswith(".py") and " " not in spec:
+         return [sys.executable, "-B", str(RUNNER), spec]
+-    return split_command(spec)
++    return shlex.split(spec, posix=(os.name != "nt"))
+
+
+ def _tail(text: str, lines: int = 20) -> str:
+diff --git a/relcheck/checks/review.py b/relcheck/checks/review.py
+index 0376ebb..80080a6 100644
+--- a/relcheck/checks/review.py
++++ b/relcheck/checks/review.py
+@@ -1,13 +1,7 @@
+ """Surface a saved design question to the current reviewer. Never execute the note."""
+ from __future__ import annotations
+
+-import ast
+-from collections import defaultdict
+-from pathlib import Path
+-from typing import Callable
+-
+-from relcheck.checks.shared_output import shared_output_notes
+-from relcheck.model import Action, CheckType, Edge, Graph, Result, Section, Status
++from relcheck.model import Action, Edge, Graph, Result, Section, Status
+
+
+ def _location(section: Section) -> str:
+@@ -16,255 +10,6 @@ def _location(section: Section) -> str:
+     return f"{section.file}{symbol}:{first}-{last}"
+
+
+-def _functions(tree):
+-    """Collect module functions and methods without importing project code."""
+-    functions = {}
+-
+-    def collect(body, prefix=""):
+-        for node in body:
+-            if isinstance(node, ast.ClassDef):
+-                collect(node.body, prefix + node.name + ".")
+-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+-                functions[prefix + node.name] = node
+-
+-    collect(tree.body)
+-    return functions
+-
+-
+-def review_outline(root: Path, graph: Graph) -> list[str]:
+-    """A bounded navigation aid for reviewed files only. Never import project code."""
+-    ids = {sid for e in graph.edges if e.check.type is CheckType.REVIEW for sid in e.section_ids}
+-    files = dict.fromkeys(s.file for s in graph.sections if s.id in ids and s.file.endswith(".py"))
+-    root = root.resolve()
+-    remaining = 1800
+-    rows = []
+-    for index, name in enumerate(files):
+-        if index >= 3:
+-            rows.append("… more files")
+-            break
+-        path = root / name
+-        try:
+-            if (Path(name).is_absolute() or ".." in Path(name).parts
+-                    or path.resolve() != path or not path.is_file() or path.stat().st_size > 262144):
+-                continue
+-            functions = _functions(ast.parse(path.read_text(encoding="utf-8")))
+-        except (OSError, SyntaxError, ValueError, RecursionError, RuntimeError):
+-            continue
+-        if not functions:
+-            continue
+-        row = f"{name}  "
+-        if len(row) > remaining:
+-            return rows + ["…"]
+-        remaining -= len(row)
+-        for symbol, fn in functions.items():
+-            start = min([fn.lineno] + [d.lineno for d in fn.decorator_list])
+-            entry = f"{symbol}:{start}-{fn.end_lineno} "
+-            if len(entry) > remaining:
+-                return rows + [row + "…"]
+-            row += entry
+-            remaining -= len(entry)
+-        rows.append(row.rstrip())
+-    return rows
+-
+-
+-def _calls(function):
+-    # A single chained call counts once. Repeated boilerplate also counts once.
+-    calls = set()
+-    todo = list(function.body)
+-    while todo:
+-        node = todo.pop()
+-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+-            continue
+-        if isinstance(node, (ast.Expr, ast.Assign, ast.AnnAssign, ast.Return)):
+-            value = node.value
+-            if isinstance(value, ast.Call) and (value.args or value.keywords):
+-                calls.add(ast.dump(value))
+-        elif not isinstance(node, ast.expr):
+-            todo.extend(ast.iter_child_nodes(node))
+-    return calls
+-
+-
+-def _body(function):
+-    """Walk only the current function's scope, in source order."""
+-    todo = list(reversed(function.body))
+-    while todo:
+-        node = todo.pop()
+-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+-            continue
+-        yield node
+-        todo.extend(reversed(list(ast.iter_child_nodes(node))))
+-
+-
+-def _unwrap(node):
+-    # e.g. join(format(x.name) for x in rows)
+-    while isinstance(node, ast.Call) and len(node.args) == 1 and not node.keywords:
+-        node = node.args[0]
+-    return node
+-
+-
+-def _selections(function):
+-    """Match a named output and projected field, following one filtered local."""
+-    filtered, outputs = {}, {}
+-    for node in _body(function):
+-        if (not isinstance(node, ast.Assign) or len(node.targets) != 1
+-                or not isinstance(node.targets[0], ast.Name)):
+-            continue
+-        dest = node.targets[0].id
+-        expr = _unwrap(node.value)
+-        prior = filtered.pop(dest, None)
+-        if (not isinstance(expr, (ast.ListComp, ast.SetComp, ast.GeneratorExp))
+-                or len(expr.generators) != 1):
+-            continue
+-        gen = expr.generators[0]
+-        if not isinstance(gen.target, ast.Name):
+-            continue
+-        guard = gen.ifs[0] if gen.ifs else None
+-        if isinstance(expr.elt, ast.Name) and expr.elt.id == gen.target.id and guard:
+-            filtered[dest] = guard
+-        if not guard and isinstance(gen.iter, ast.Name):
+-            guard = prior if gen.iter.id == dest else filtered.get(gen.iter.id)
+-        value = _unwrap(expr.elt)
+-        if not isinstance(value, (ast.Attribute, ast.Subscript)) or not isinstance(value.value, ast.Name):
+-            continue
+-        if value.value.id != gen.target.id:
+-            continue
+-        if isinstance(value, ast.Subscript) and not isinstance(value.slice, ast.Constant):
+-            continue
+-        field = value.attr if isinstance(value, ast.Attribute) else value.slice.value
+-        key = (dest, type(value), field)
+-        # A second branch may already implement the filter. Prefer silence.
+-        outputs[key] = (guard, node.lineno) if key not in outputs else None
+-    return outputs
+-
+-
+-def _guard_key(test):
+-    # Ignore the loop variable in simple field comparisons after a refactor.
+-    if isinstance(test, ast.Compare) and isinstance(test.left, (ast.Attribute, ast.Subscript)):
+-        left = test.left
+-        field = left.attr if isinstance(left, ast.Attribute) else ast.dump(left.slice)
+-        return type(left), field, tuple(map(type, test.ops)), tuple(map(ast.dump, test.comparators))
+-    return ast.dump(test)
+-
+-
+-def _guard_label(guard):
+-    """Show a short comparison, withholding arbitrary literal data."""
+-    if isinstance(guard, ast.Compare) and len(guard.ops) == 1:
+-        for node in ast.walk(guard):
+-            if isinstance(node, ast.Constant) and type(node.value) is int and 0 <= node.value < 100:
+-                continue
+-            if not isinstance(node, (ast.Compare, ast.cmpop, ast.Name, ast.Load, ast.Attribute, ast.Subscript)):
+-                break
+-        else:
+-            text = ast.unparse(guard)
+-            if len(text) <= 64:
+-                return text
+-    return f"filter at old line {guard.lineno}"
+-
+-
+-def _filter_note(before, after, helpers, cache):
+-    """Find evidence to inspect, never claim equivalent inputs or a broken invariant."""
+-    nodes = list(_body(after))
+-    called = {n.func.id for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+-    candidates = sorted(called & helpers.keys())
+-    if not candidates:
+-        return None
+-    guards = {_guard_key(test) for n in nodes if isinstance(n, ast.comprehension) for test in n.ifs}
+-    for key, old in _selections(before).items():
+-        if not old or not old[0] or _guard_key(old[0]) in guards:
+-            continue
+-        for name in candidates:
+-            if name not in cache:
+-                cache[name] = _selections(helpers[name])
+-            new = cache[name].get(key)
+-            if not new or new[0]:
+-                continue
+-            if max(len(before.name), len(name), len(key[0])) > 64:
+-                continue
+-            return (f"Possible filter loss: {before.name} used {_guard_label(old[0])} for {key[0]}. "
+-                    f"Check the input subset at {name}:{new[1]}.")
+-    return None
+-
+-
+-def review_path_notes(graph: Graph, old: dict[str, list[str]], current: Callable, *,
+-                      triggered: set[str], shown: set[str], limit: int,
+-                      changed: set[str], anchored: dict[str, str],
+-                      registrations: dict[str, list[str]]) -> list[str]:
+-    """Suggest reviewing new implementations without changing the graph or its verdicts."""
+-    edges = defaultdict(list)
+-    for edge in graph.edges:
+-        if edge.check.type is CheckType.REVIEW:
+-            for sid in edge.section_ids:
+-                edges[sid].append(edge)
+-    scopes = defaultdict(dict)
+-    for section in graph.sections:
+-        # A single file can have several registration times. Never fall back to
+-        # the earlier file baseline for a newly registered endpoint.
+-        anchor = anchored.get(section.id)
+-        comparable = anchor in registrations if anchor else section.file in old
+-        if (comparable and section.id in edges and section.symbol
+-                and section.file.endswith(".py") and section.change is not Action.DELETED):
+-            # A change at the other end does not remove this function from the
+-            # review's scope. Only the parallel-path heuristic needs a quiet edge.
+-            related = scopes[section.file, anchor].setdefault(section.symbol.split("::")[-1], [])
+-            related.extend(edge for edge in edges[section.id]
+-                           if edge.id not in triggered or section.id in changed)
+-
+-    notes = []
+-    for (path, anchor), tracked in scopes.items():
+-        before = registrations[anchor] if anchor else old[path]
+-        after = current(path)
+-        if not before or not after or any(sum(map(len, lines)) + len(lines) > 262144
+-                                          for lines in (before, after)):
+-            continue
+-        try:
+-            old_tree = ast.parse("\n".join(before))
+-            new_tree = ast.parse("\n".join(after))
+-            original = _functions(old_tree)
+-            updated = _functions(new_tree)
+-            stable = tracked.keys() & original.keys() & updated.keys()
+-            for note in shared_output_notes(path, old_tree, new_tree, stable, limit):
+-                if note not in notes and len(notes) < limit:
+-                    notes.append(note)
+-            if len(notes) >= limit:
+-                return notes
+-            helpers = {name: fn for name, fn in updated.items() if name not in original}
+-            if not helpers:
+-                continue
+-            added = {name: _calls(fn) for name, fn in helpers.items() if name not in tracked}
+-            cache = {}
+-            for name, related in tracked.items():
+-                if not related or name not in stable:
+-                    continue
+-                if related[0].id in triggered:
+-                    note = _filter_note(original[name], updated[name], helpers, cache)
+-                    if note:
+-                        notes.append(f"{note} (graph:{related[0].id})")
+-                        if len(notes) >= limit:
+-                            return notes
+-                    continue
+-                calls = _calls(original[name])
+-                for other, candidate in added.items():
+-                    shared = len(calls & candidate)
+-                    if shared < 3:
+-                        continue
+-                    edge = related[0]
+-                    note = (f"Possible parallel path: {path}::{other}:{updated[other].lineno} shares "
+-                            f"{shared} distinct calls with {name}. Compare both against graph:{edge.id}.")
+-                    if edge.id not in shown:
+-                        question = " ".join(edge.check.spec.split())
+-                        if len(question) > 240:
+-                            question = question[:115] + " … " + question[-120:]
+-                        note += "\n  " + question
+-                        shown.add(edge.id)
+-                    notes.append(note)
+-                    if len(notes) >= limit:
+-                        return notes
+-        except (SyntaxError, ValueError, RecursionError):
+-            # A work in progress must not break ordinary incremental checks.
+-            continue
+-    return notes
+-
+-
+ def review(edge: Edge, graph: Graph, changed: set[str]) -> Result:
+     sections = [graph.section(key) for key in edge.section_ids]
+     if any(s is None for s in sections):
+@@ -272,11 +17,10 @@ def review(edge: Edge, graph: Graph, changed: set[str]) -> Result:
+     locations = [_location(s) for s in sections]
+     updates = [loc for s, loc in zip(sections, locations) if s.id in changed]
+     missing = [loc for s, loc in zip(sections, locations) if s.change is Action.DELETED]
+-    # Mark the location once, retaining full structured evidence in JSON.
+-    labels = [("missing: " if loc in missing else "changed: " if loc in updates else "") + loc
+-              for loc in locations]
+-    message = f"{labels[0]} -> {labels[1]}"
+-    message += "".join(f"  watch {label}" for label, loc in zip(labels[2:], locations[2:])
+-                       if loc in updates or loc in missing)
++    message = f"{locations[0]} -> {locations[1]}"
++    if updates:
++        message += "  changed: " + ", ".join(updates)
++    if missing:
++        message += "  missing: " + ", ".join(missing)
+     return Result(edge.id, Status.WARN, message, check=edge.check.spec, hint=edge.check.spec,
+                   evidence={"review": True, "changed": updates, "missing": missing})
+diff --git a/relcheck/checks/shared_output.py a/relcheck/checks/shared_output.py
+deleted file mode 100644
+index 9e48b99..0000000
+--- a/relcheck/checks/shared_output.py
++++ /dev/null
+@@ -1,142 +0,0 @@
+-"""Advisory Python call-site comparisons for a file already covered by a review."""
+-from __future__ import annotations
+-
+-import ast
+-from collections import Counter, defaultdict
+-import json
+-
+-
+-def _scope(body):
+-    """Include bindings from nested definitions, but never inspect their bodies."""
+-    pending = list(body)
+-    while pending:
+-        node = pending.pop()
+-        yield node
+-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+-            pending.extend(ast.iter_child_nodes(node))
+-
+-
+-def _bindings(nodes):
+-    for node in nodes:
+-        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+-            yield node.id
+-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+-            yield node.name
+-        elif isinstance(node, ast.alias):
+-            yield node.asname or node.name.split(".")[0]
+-        elif isinstance(node, ast.ExceptHandler) and node.name:
+-            yield node.name
+-
+-
+-def _stream(expr):
+-    if (isinstance(expr, ast.Attribute) and expr.attr in ("stdout", "stderr")
+-            and isinstance(expr.value, ast.Name) and expr.value.id == "sys"):
+-        return expr.attr
+-    return None
+-
+-
+-def _write(call, shadowed):
+-    fn = call.func
+-    if isinstance(fn, ast.Name) and fn.id == "print" and "print" not in shadowed:
+-        if any(kw.arg is None for kw in call.keywords):
+-            return None
+-        dest = next((kw.value for kw in call.keywords if kw.arg == "file"), None)
+-        if dest is None or (isinstance(dest, ast.Constant) and dest.value is None):
+-            return "stdout"
+-        return _stream(dest) if "sys" not in shadowed else None
+-    if isinstance(fn, ast.Attribute) and fn.attr in ("write", "writelines") and "sys" not in shadowed:
+-        return _stream(fn.value)
+-    return None
+-
+-
+-def _index(tree):
+-    """Direct named calls and top-level stream writes, following one local wrapper."""
+-    bindings = Counter(_bindings(_scope(tree.body)))
+-    functions = {node.name: node for node in tree.body
+-                 if isinstance(node, ast.FunctionDef) and bindings[node.name] == 1}
+-    shadowed = {"print"} & bindings.keys()
+-    sys_imported = any(isinstance(n, ast.Import) and any(a.name == "sys" and not a.asname
+-                                                       for a in n.names) for n in tree.body)
+-    if not sys_imported or bindings["sys"] != 1:
+-        shadowed.add("sys")
+-    callers, callees = defaultdict(dict), defaultdict(set)
+-    direct, wrappers = defaultdict(list), defaultdict(list)
+-    for name, fn in functions.items():
+-        nodes = list(_scope(fn.body))
+-        if any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in nodes):
+-            continue
+-        local = set(_bindings(nodes))
+-        local.update(n.arg for n in ast.iter_child_nodes(fn.args) if isinstance(n, ast.arg))
+-        hidden = local | shadowed
+-        for node in nodes:
+-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+-                continue
+-            target = node.func.id
+-            if target in functions and target not in local and target != name:
+-                callers[target][name] = min(node.lineno, callers[target].get(name, node.lineno))
+-                callees[name].add(target)
+-        # An effect under a feature flag or inside an error path may be caller-specific.
+-        for statement in fn.body:
+-            if isinstance(statement, (ast.Return, ast.Raise)):
+-                break
+-            if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+-                continue
+-            call = statement.value
+-            channel = _write(call, hidden)
+-            if channel:
+-                direct[name].append((channel, call))
+-            elif isinstance(call.func, ast.Name) and call.func.id in callees[name]:
+-                wrappers[name].append(call)
+-    writes = {name: list(direct[name]) for name in functions}
+-    # Count a wrapper invocation once per stream even if it contains many writes.
+-    streams = {name: {channel for channel, _ in rows} for name, rows in direct.items()}
+-    for name, calls in wrappers.items():
+-        for call in calls:
+-            writes[name].extend((channel, call) for channel in sorted(streams[call.func.id]))
+-    return callers, callees, writes
+-
+-
+-def _added_write(before, after):
+-    """Locate an added call even when it precedes an unchanged print."""
+-    extra = Counter(channel for channel, _ in after) - Counter(channel for channel, _ in before)
+-    if not extra:
+-        return None
+-    old = Counter((channel, ast.dump(call)) for channel, call in before if channel in extra)
+-    for channel, call in sorted(after, key=lambda item: item[1].lineno):
+-        if channel in extra:
+-            key = channel, ast.dump(call)
+-            if not old[key]:
+-                return channel, call.lineno
+-            old[key] -= 1
+-    return None
+-
+-
+-def shared_output_notes(path, before, after, reviewed, limit):
+-    """Suggest comparing existing and new call sites. No graph mutations or verdicts."""
+-    if limit <= 0 or not reviewed:
+-        return []
+-    old_calls, old_targets, old_writes = _index(before)
+-    calls, targets, writes = _index(after)
+-    notes = []
+-    for name, sites in calls.items():
+-        retained = sites.keys() & old_calls[name].keys()
+-        added = sites.keys() - old_calls[name].keys()
+-        if not retained or not added:
+-            continue
+-        if (name not in reviewed and reviewed.isdisjoint(retained)
+-                and not reviewed.intersection(old_targets[name], targets[name])):
+-            continue
+-        effect = _added_write(old_writes[name], writes[name])
+-        if not effect:
+-            continue
+-        channel, line = effect
+-        old, new = min(retained, key=sites.get), min(added, key=sites.get)
+-        label = json.dumps(path, ensure_ascii=False)[1:-1]
+-        if len(label) > 96 or max(map(len, (name, old, new))) > 64:
+-            continue
+-        notes.append(f"Shared output: {label}::{name}:{line} adds {channel}. "
+-                     f"Recheck exact output via {old}:{sites[old]}. "
+-                     f"Is the extra output only for {new}:{sites[new]}?")
+-        if len(notes) >= limit:
+-            return notes
+-    return notes
+diff --git a/relcheck/cli.py b/relcheck/cli.py
+index 3e8694e..7770ce2 100644
+--- a/relcheck/cli.py
++++ b/relcheck/cli.py
+@@ -35,11 +35,8 @@ def _parser() -> argparse.ArgumentParser:
+     s.add_argument("--json", action="store_true", help="machine-readable results")
+     s.add_argument("--refresh-judgments", action="store_true",
+                    help="obtain fresh verdicts for triggered LLM checks and update their cache")
+-    selection = s.add_mutually_exclusive_group()
+-    selection.add_argument("--staged", action="store_true",
+-                           help="check the staged content against HEAD (what the pre-commit hook does)")
+-    selection.add_argument("--review", metavar="ID", nargs="?", action="append",
+-                           help="also show a saved review once, e.g. graph:e1 (omit ID for a sole review)")
++    s.add_argument("--staged", action="store_true",
++                   help="check the staged content against HEAD (what the pre-commit hook does)")
+
+     s = sub.add_parser("link", help="record an edge between two sections")
+     s.add_argument("frm", metavar="FROM", help="path:10-18, path:10, path::symbol or path")
+@@ -150,10 +147,8 @@ def _dispatch(args: argparse.Namespace) -> int:
+         return 0
+
+     if args.cmd == "check":
+-        if args.staged:
+-            run = eng.check_staged(refresh_judgments=args.refresh_judgments)
+-        else:
+-            run = eng.check(refresh_judgments=args.refresh_judgments, reviews=args.review or ())
++        check = eng.check_staged if args.staged else eng.check
++        run = check(refresh_judgments=args.refresh_judgments)
+         args.graph_results = [{"id": "graph:" + r.edge_id, "status": r.status.value,
+                                "section_changed": r.edge_id in run.section_triggers,
+                                **({"review": True} if r.evidence.get("review") else {}),
+diff --git a/relcheck/engine.py b/relcheck/engine.py
+index c32b84b..0aab4ac 100644
+--- a/relcheck/engine.py
++++ b/relcheck/engine.py
+@@ -13,7 +13,9 @@ Invariants kept between runs:
+ from __future__ import annotations
+
+ import hashlib
++import os
+ import re
++import shlex
+ import shutil
+ import tempfile
+ from dataclasses import dataclass, field
+@@ -30,9 +32,9 @@ from relcheck.adapters.office import OfficeAdapter
+ from relcheck.adapters.pdf import PdfAdapter
+ from relcheck.adapters.text import TextAdapter
+ from relcheck.checks.base import CheckContext, CheckRunner
+-from relcheck.checks.executable import ExecutableRunner, split_command
++from relcheck.checks.executable import ExecutableRunner
+ from relcheck.checks.llm_judge import LLMJudgeRunner
+-from relcheck.checks.review import review_path_notes, review
++from relcheck.checks.review import review
+ from relcheck.checks.static import StaticRunner
+ from relcheck.discovery.base import Discoverer
+ from relcheck.discovery.llm import LlmDiscoverer
+@@ -114,7 +116,7 @@ def _check_file(check: Check) -> Optional[str]:
+     if check.type is not CheckType.EXECUTABLE:
+         return None
+     try:
+-        args = split_command(check.spec)
++        args = shlex.split(check.spec, posix=os.name != "nt")
+     except ValueError as exc:
+         raise EngineError(f"invalid check command: {exc}") from exc
+     if not args or not args[0]:
+@@ -145,7 +147,7 @@ class RunResult:
+     def agent_text(self) -> str:
+         text = format_agent_report(self.results, self.graph)
+         extra = [n for n in self.notes]
+-        if self.pointer and (not self.results or any(not r.evidence.get("review") for r in self.results)):
++        if self.pointer:
+             extra.append(self.pointer)
+         return text + ("\n".join(extra) + "\n" if extra else "")
+
+@@ -274,7 +276,7 @@ class Engine:
+             if script.endswith(".py") and not Path(script).is_absolute() and ".." not in Path(script).parts:
+                 yield script, self.root / script, ""
+             return
+-        args = split_command(check.spec)
++        args = shlex.split(check.spec, posix=os.name != "nt")
+         if "-m" not in args:
+             return
+         module = args.index("-m") + 1
+@@ -434,32 +436,15 @@ class Engine:
+         self.store.save_graph(staged.store.load_graph())
+
+     def check(self, *, refresh_judgments: bool = False, select: Optional[set[str]] = None,
+-              force: bool = False, reviews: Iterable[Optional[str]] = ()) -> RunResult:
++              force: bool = False) -> RunResult:
+         """Run incremental checks, all checks (force), or only the requested IDs.
+
+         Even a targeted run advances every baseline. Keep other affected edges
+-        stale for the next incremental run so no edits go unnoticed. Explicit
+-        reviews are additive. They never replace a pending check or fake a change.
++        stale for the next incremental run so no edits go unnoticed.
+         """
+         self._require_init()
+         index = self.store.load_index()
+         graph = self.store.load_graph()
+-        requested = set()
+-        if reviews:
+-            if select is not None:
+-                raise EngineError("review requests require an incremental check")
+-            available = {e.id for e in graph.edges if e.check.type is CheckType.REVIEW}
+-            for name in reviews:
+-                if name is None:
+-                    if len(available) != 1:
+-                        raise EngineError("specify --review graph:ID from relcheck list "
+-                                          f"({len(available)} review relations)")
+-                    requested.update(available)
+-                else:
+-                    key = name.removeprefix("graph:")
+-                    if key not in available:
+-                        raise EngineError(f"{name!r} is not a saved graph review")
+-                    requested.add(key)
+         if select is not None:
+             missing = select - {e.id for e in graph.edges}
+             if missing:
+@@ -522,8 +507,6 @@ class Engine:
+         changes = diffmod.map_changes((s for s in live if not s.anchor_blob), diffs)
+         # A new range already includes edits made before registration. Other
+         # sections in the same file still need the full diff from the last check.
+-        anchored = {s.id: s.anchor_blob for s in live if s.anchor_blob}
+-        registrations: dict[str, list[str]] = {}
+         for s in live:
+             if not s.anchor_blob:
+                 continue
+@@ -536,13 +519,7 @@ class Engine:
+                 if not git.existing_blobs(self.root, [anchor]):
+                     raise EngineError(f"registration snapshot unavailable for {s.file}; "
+                                       "update the endpoint to its current range")
+-                lines = registrations.get(anchor)
+-                if lines is None:
+-                    lines = _text_lines(git.read_blob(self.root, anchor))
+-                    if (show_locations and s.symbol and s.file.endswith(".py")
+-                            and sum(map(len, lines)) + len(lines) <= 262144):
+-                        registrations[anchor] = lines
+-                old_text[s.id] = _slice(lines, s.lines)
++                old_text[s.id] = _slice(_text_lines(git.read_blob(self.root, anchor)), s.lines)
+                 changes.append(diffmod.map_section(s, git.diff_blobs(self.root, anchor, current, s.file)))
+             s.anchor_blob = None
+         diffmod.apply_changes(graph, changes)
+@@ -581,17 +558,6 @@ class Engine:
+         review_ids = {sid for e in graph.edges if e.check.type is CheckType.REVIEW
+                       for sid in e.section_ids}
+         binary_views = {d.path for d in diffs if d.binary_changed}
+-        # An insertion immediately after the last line can extend a diff range
+-        # into the next function. Prefer the actual symbol boundary when known.
+-        for s in graph.sections:
+-            if (s.id in review_ids and s.id in fired_now and s.change is Action.EDITED
+-                    and s.symbol and s.file.endswith(".py") and s.file not in binary_views):
+-                try:
+-                    span = find_symbol("\n".join(cur_lines(s.file)), s.symbol)
+-                except (ValueError, RecursionError):
+-                    span = None
+-                if span:
+-                    s.lines = span
+         review_changes = {
+             s.id for s in graph.sections if s.id in review_ids and s.id in fired_now
+             and (s.change is Action.DELETED or s.file in binary_views
+@@ -613,7 +579,7 @@ class Engine:
+             if select is not None:
+                 if e.id not in select:
+                     continue
+-            elif not force and e.state is not EdgeState.STALE and e.id not in requested:
++            elif not force and e.state is not EdgeState.STALE:
+                 continue
+             if e.check.type is CheckType.REVIEW:
+                 r = review(e, graph, review_changes)
+@@ -625,14 +591,7 @@ class Engine:
+             run.results.append(r)
+
+         # 6. save and report
+-        if show_locations and review_ids and (old_lines or registrations):
+-            run.notes.extend(review_path_notes(
+-                graph, old_lines, cur_lines, triggered=run.section_triggers,
+-                shown={r.edge_id for r in run.results}, limit=LOCATION_LIMIT,
+-                changed=review_changes, anchored=anchored, registrations=registrations))
+-        # A requested question alone says nothing about the rest of the diff.
+-        if (show_locations and not run.section_triggers
+-                and all(r.edge_id in requested for r in run.results)):
++        if not run.results and show_locations:
+             run.notes.extend(untriggered_changes(diffs, new_views, omitted))
+         self.store.save_index(index)
+         self.store.save_graph(graph)
+diff --git a/relcheck/manifest_cli.py b/relcheck/manifest_cli.py
+index aab3b89..23c6ab9 100644
+--- a/relcheck/manifest_cli.py
++++ b/relcheck/manifest_cli.py
+@@ -8,13 +8,12 @@ from tempfile import TemporaryDirectory
+ from uuid import uuid4
+
+ from . import catalog, git, integration
+-from .checks.review import review_outline
+ from .config import parse_config
+ from .probe import verify
+ from .engine import EngineError
+ from .model import CheckType, Kind
+ from .report import output, summarize
+-from .store import Store, StoreError
++from .store import StoreError
+
+ ERRORS = (OSError, ValueError, git.GitError, EngineError, StoreError)
+
+@@ -138,9 +137,7 @@ def add_commands(commands):
+                      help="清单、executable 或 review 图关系的额外触发片段，可重复传入")
+     add.add_argument("--config", type=Path, default=Path("relations.toml"))
+     listing = commands.add_parser("list", help="查看所有已登记关系及其完整 ID")
+-    format_group = listing.add_mutually_exclusive_group()
+-    format_group.add_argument("--json", action="store_true")
+-    format_group.add_argument("--outline", action="store_true", help="附上复核涉及的 Python 文件的函数行号")
++    listing.add_argument("--json", action="store_true")
+     change = commands.add_parser("update", help="按 ID 更新关系端点或检查")
+     change.add_argument("--from", dest="source")
+     change.add_argument("--to", dest="target")
+@@ -172,7 +169,7 @@ def run(args, parser):
+     if args.cmd in ("create", "list", "update", "delete"):
+         try:
+             if args.cmd == "list":
+-                rows = catalog.list_relations(config=args.config, symbols=not args.json)
++                rows = catalog.list_relations(config=args.config)
+                 if args.json:
+                     print(json.dumps(rows, ensure_ascii=False))
+                 else:
+@@ -183,10 +180,6 @@ def run(args, parser):
+                         if r.get("watch"):
+                             print("  watch " + ", ".join(r["watch"]))
+                     print(f"共 {len(rows)} 条关系。")
+-                    if args.outline and catalog.sources(args.config)[1]:
+-                        root = args.config.parent
+-                        for line in review_outline(root, Store(root).load_graph()):
+-                            print(line)
+                 return 0
+             if args.cmd == "create":
+                 name = catalog.create(args.source, args.target, args.check, id=args.id,
+diff --git a/relcheck/report/agent.py b/relcheck/report/agent.py
+index ae48f80..c2915b9 100644
+--- a/relcheck/report/agent.py
++++ b/relcheck/report/agent.py
+@@ -85,12 +85,12 @@ def format_agent_report(results: Iterable[Result], graph: Optional[Graph] = None
+         ids = ["graph:" + r.edge_id for r in results if r.status is Status.PASS]
+         lines.append("PASS " + ", ".join(ids[:4]) + (f" (+{passed - 4} more)" if passed > 4 else ""))
+     for status in (Status.ERROR, Status.NEEDS_HUMAN, Status.WARN):
+-        ids = [r.edge_id for r in results if r.status is status and not r.evidence.get("review")]
++        ids = [r.edge_id for r in results if r.status is status]
+         if ids:
+             lines.append(f"{status.value.upper()} ({len(ids)}) " + ", ".join(ids[:4]))
+     for r in results:
+         if r.evidence.get("review"):
+-            lines.append(f"REVIEW graph:{r.edge_id} (no verdict) {r.message}")
++            lines.append(f"REVIEW graph:{r.edge_id} (no automatic verdict) {r.message}")
+             lines.append("  " + " ".join(r.hint.split()))
+         if r.evidence.get("no_tests"):
+             lines.append(f"  graph:{r.edge_id} {r.message} {r.hint}")
