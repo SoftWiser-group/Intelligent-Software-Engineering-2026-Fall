@@ -1,0 +1,97 @@
+FFF......................                                                                    [100%]
+============================================= FAILURES =============================================
+____________________________________ test_other_command_invoke _____________________________________
+
+runner = <click.testing.CliRunner object at 0x1088ff350>
+
+    def test_other_command_invoke(runner):
+        @click.command()
+        @click.pass_context
+        def cli(ctx):
+            return ctx.invoke(other_cmd, arg=42)
+    
+        @click.command()
+        @click.argument("arg", type=click.INT)
+        def other_cmd(arg):
+            click.echo(arg)
+    
+        result = runner.invoke(cli, [])
+        assert not result.exception
+>       assert result.output == "42\n"
+E       AssertionError: assert '\n' == '42\n'
+E         
+E         Strings contain only whitespace, escaping them using repr()
+E         - '42\n'
+E         ?  --
+E         + '\n'
+
+tests/test_commands.py:21: AssertionError
+____________________________________ test_other_command_forward ____________________________________
+
+runner = <click.testing.CliRunner object at 0x1088e3d10>
+
+    def test_other_command_forward(runner):
+        cli = click.Group()
+    
+        @cli.command()
+        @click.option("--count", default=1)
+        def test(count):
+            click.echo(f"Count: {count:d}")
+    
+        @cli.command()
+        @click.option("--count", default=1)
+        @click.pass_context
+        def dist(ctx, count):
+            ctx.forward(test)
+            ctx.invoke(test, count=42)
+    
+        result = runner.invoke(cli, ["dist"])
+        assert not result.exception
+>       assert result.output == "Count: 1\nCount: 42\n"
+E       AssertionError: assert 'Count: 1\nCount: 1\n' == 'Count: 1\nCount: 42\n'
+E         
+E           Count: 1
+E         - Count: 42
+E         ?        ^^
+E         + Count: 1
+E         ?        ^
+
+tests/test_commands.py:41: AssertionError
+________________________________ test_forwarded_params_consistency _________________________________
+
+runner = <click.testing.CliRunner object at 0x10894a360>
+
+    def test_forwarded_params_consistency(runner):
+        cli = click.Group()
+    
+        @cli.command()
+        @click.option("-a")
+        @click.pass_context
+        def first(ctx, **kwargs):
+            click.echo(f"{ctx.params}")
+    
+        @cli.command()
+        @click.option("-a")
+        @click.option("-b")
+        @click.pass_context
+        def second(ctx, **kwargs):
+            click.echo(f"{ctx.params}")
+            ctx.forward(first)
+    
+        result = runner.invoke(cli, ["second", "-a", "foo", "-b", "bar"])
+        assert not result.exception
+>       assert result.output == "{'a': 'foo', 'b': 'bar'}\n{'a': 'foo', 'b': 'bar'}\n"
+E       assert "{'a': 'foo',...'b': 'bar'}\n" == "{'a': 'foo',...'b': 'bar'}\n"
+E         
+E           {'a': 'foo', 'b': 'bar'}
+E         - {'a': 'foo', 'b': 'bar'}
+E         ?       ^^ ^^
+E         + {'a': None, 'b': 'bar'}
+E         ?       ^ ^^
+
+tests/test_commands.py:63: AssertionError
+===================================== short test summary info ======================================
+FAILED tests/test_commands.py::test_other_command_invoke - AssertionError: assert '\n' == '42\n'
+FAILED tests/test_commands.py::test_other_command_forward - AssertionError: assert 'Count: 1\nCou...
+FAILED tests/test_commands.py::test_forwarded_params_consistency - assert "{'a': 'foo',...'b': 'b...
+3 failed, 22 passed in 0.03s

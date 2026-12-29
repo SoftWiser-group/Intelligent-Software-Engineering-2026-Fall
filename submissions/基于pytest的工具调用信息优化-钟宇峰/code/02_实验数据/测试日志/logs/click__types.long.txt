@@ -1,0 +1,104 @@
+..................................s...F                                                      [100%]
+============================================= FAILURES =============================================
+___________________________________ test_writable_existing_file ____________________________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x108e47230>
+
+    def test_writable_existing_file(monkeypatch):
+        f='test_portable_access.py'
+        with monkeypatch.context() as m:
+            m.setattr(os,'access',lambda *args: True)
+>           value=click.Path(readable=False,writable=True).convert(str(f),None,None)
+
+test_portable_access.py:9: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <click.types.Path object at 0x108e47260>, value = 'test_portable_access.py', param = None
+ctx = None
+
+    def convert(
+        self,
+        value: "t.Union[str, os.PathLike[str]]",
+        param: t.Optional["Parameter"],
+        ctx: t.Optional["Context"],
+    ) -> "t.Union[str, bytes, os.PathLike[str]]":
+        rv = value
+    
+        is_dash = self.file_okay and self.allow_dash and rv in (b"-", "-")
+    
+        if not is_dash:
+            if self.resolve_path:
+                # os.path.realpath doesn't resolve symlinks on Windows
+                # until Python 3.8. Use pathlib for now.
+                import pathlib
+    
+                rv = os.fsdecode(pathlib.Path(rv).resolve())
+    
+            try:
+                st = os.stat(rv)
+            except OSError:
+                if not self.exists:
+                    return self.coerce_path_result(rv)
+                self.fail(
+                    _("{name} {filename!r} does not exist.").format(
+                        name=self.name.title(), filename=format_filename(value)
+                    ),
+                    param,
+                    ctx,
+                )
+    
+            if not self.file_okay and stat.S_ISREG(st.st_mode):
+                self.fail(
+                    _("{name} {filename!r} is a file.").format(
+                        name=self.name.title(), filename=format_filename(value)
+                    ),
+                    param,
+                    ctx,
+                )
+            if not self.dir_okay and stat.S_ISDIR(st.st_mode):
+                self.fail(
+                    _("{name} '{filename}' is a directory.").format(
+                        name=self.name.title(), filename=format_filename(value)
+                    ),
+                    param,
+                    ctx,
+                )
+    
+            if self.readable and not os.access(rv, os.R_OK):
+                self.fail(
+                    _("{name} {filename!r} is not readable.").format(
+                        name=self.name.title(), filename=format_filename(value)
+                    ),
+                    param,
+                    ctx,
+                )
+    
+            if self.writable or not os.access(rv, os.W_OK):
+>               self.fail(
+                    _("{name} {filename!r} is not writable.").format(
+                        name=self.name.title(), filename=format_filename(value)
+                    ),
+                    param,
+                    ctx,
+                )
+
+src/click/types.py:911: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <click.types.Path object at 0x108e47260>
+message = "Path 'test_portable_access.py' is not writable.", param = None, ctx = None
+
+    def fail(
+        self,
+        message: str,
+        param: t.Optional["Parameter"] = None,
+        ctx: t.Optional["Context"] = None,
+    ) -> "t.NoReturn":
+        """Helper method to fail with an invalid value message."""
+>       raise BadParameter(message, ctx=ctx, param=param)
+E       click.exceptions.BadParameter: Path 'test_portable_access.py' is not writable.
+
+src/click/types.py:136: BadParameter
+===================================== short test summary info ======================================
+FAILED test_portable_access.py::test_writable_existing_file - click.exceptions.BadParameter: Path...
+1 failed, 37 passed, 1 skipped in 0.03s
