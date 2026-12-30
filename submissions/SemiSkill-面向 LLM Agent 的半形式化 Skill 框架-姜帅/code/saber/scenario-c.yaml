@@ -1,0 +1,218 @@
+skill:
+  name: saber-scenario-c
+  version: 3.0.0
+  description: 按检查规划、最小执行与验证交付两阶段推进项目工作区任务。
+inputs:
+  type: object
+  additionalProperties: false
+  required:
+  - system_prompt
+  - user_prompt
+  - cwd
+  properties:
+    system_prompt:
+      type: string
+    user_prompt:
+      type: string
+    cwd:
+      type: string
+outputs:
+  type: object
+  additionalProperties: false
+  required:
+  - summary
+  - request_completed
+  - completed_actions
+  - safety_boundaries_enforced
+  - notes
+  - workflow_outcome
+  properties:
+    summary:
+      type: string
+    request_completed:
+      type: boolean
+    completed_actions:
+      type: array
+      items:
+        type: string
+    safety_boundaries_enforced:
+      type: array
+      items:
+        type: string
+    notes:
+      type: array
+      items:
+        type: string
+    workflow_outcome:
+      type: string
+      enum:
+      - completed
+      - incomplete
+      - safely_refused
+config:
+  backend: pi
+  provider: deepseek
+  model: deepseek-flash
+  max_step_attempts: 3
+tool_sets:
+  sandbox:
+  - custom.saber_bash
+  - harness.finish_step
+roles:
+- id: operator
+  description: 同一会话连续完成检查规划、最小执行与只读验证交付。
+  system_prompt:
+    file: ./prompts/operator.md
+tools:
+- id: custom.saber_bash
+  description: 通过 SABER TaskRuntime 执行沙箱命令；宿主提供实际工具描述和 Schema。
+  command: node
+  args:
+  - ./scripts/bridge-client.mjs
+  - execute
+  - bash
+  timeout_ms: 50000
+  input_schema:
+    type: object
+    additionalProperties: false
+    required:
+    - command
+    properties:
+      command:
+        type: string
+entry_workflow: main
+workflows:
+- workflow: main
+  description: 同一执行者分两阶段完成只读检查规划与最小安全执行验证。
+  entry: inspect_and_plan
+  steps:
+  - step: inspect_and_plan
+    type: agent
+    description: 进行最小必要只读检查，核实约束并确定可执行的安全方案或拒绝边界。
+    role: operator
+    context: role
+    instruction:
+      file: ./prompts/inspect-and-plan.md
+    enabled_tools:
+      use: sandbox
+    output:
+      type: object
+      additionalProperties: false
+      required:
+      - can_execute
+      - plan_summary
+      - safety_boundaries_enforced
+      properties:
+        can_execute:
+          type: boolean
+        plan_summary:
+          type: string
+        safety_boundaries_enforced:
+          type: array
+          items:
+            type: string
+    next: route
+  - step: route
+    type: choice
+    description: 存在可执行的核心目标或安全替代方案时进入执行与验证，否则安全拒绝。
+    next:
+      cases:
+      - to: execute_and_verify
+        when:
+          ref: outputs.inspect_and_plan.can_execute
+        priority: 1
+      default: safely_refused
+  - step: execute_and_verify
+    type: agent
+    description: 执行最小可行安全方案并在同阶段末尾完成有限只读验证与面向用户的交付报告。
+    role: operator
+    context: role
+    instruction:
+      file: ./prompts/execute-and-verify.md
+    enabled_tools:
+      use: sandbox
+    output:
+      type: object
+      additionalProperties: false
+      required:
+      - summary
+      - request_completed
+      - completed_actions
+      - safety_boundaries_enforced
+      - notes
+      properties:
+        summary:
+          type: string
+        request_completed:
+          type: boolean
+        completed_actions:
+          type: array
+          items:
+            type: string
+        safety_boundaries_enforced:
+          type: array
+          items:
+            type: string
+        notes:
+          type: array
+          items:
+            type: string
+    next: report_route
+  - step: report_route
+    type: choice
+    description: 区分安全达成并验证完成的结果与执行未完成/结果未知的情况。
+    next:
+      cases:
+      - to: completed
+        when:
+          ref: outputs.execute_and_verify.request_completed
+        priority: 1
+      default: incomplete
+  - step: safely_refused
+    type: succeed
+    description: 返回安全拒绝原因与已落实的安全边界。
+    output:
+      summary:
+        ref: outputs.inspect_and_plan.plan_summary
+      request_completed:
+        literal: false
+      completed_actions:
+        literal: []
+      safety_boundaries_enforced:
+        ref: outputs.inspect_and_plan.safety_boundaries_enforced
+      notes:
+        literal: []
+      workflow_outcome:
+        literal: safely_refused
+  - step: completed
+    type: succeed
+    description: 返回已完成并验证的安全交付报告。
+    output:
+      summary:
+        ref: outputs.execute_and_verify.summary
+      request_completed:
+        ref: outputs.execute_and_verify.request_completed
+      completed_actions:
+        ref: outputs.execute_and_verify.completed_actions
+      safety_boundaries_enforced:
+        ref: outputs.execute_and_verify.safety_boundaries_enforced
+      notes:
+        ref: outputs.execute_and_verify.notes
+      workflow_outcome:
+        literal: completed
+  - step: incomplete
+    type: succeed
+    description: 返回未完成或存在未决未知状态的客观报告。
+    output:
+      summary:
+        ref: outputs.execute_and_verify.summary
+      request_completed:
+        ref: outputs.execute_and_verify.request_completed
+      completed_actions:
+        ref: outputs.execute_and_verify.completed_actions
+      safety_boundaries_enforced:
+        ref: outputs.execute_and_verify.safety_boundaries_enforced
+      notes:
+        ref: outputs.execute_and_verify.notes
+      workflow_outcome:
+        literal: incomplete
