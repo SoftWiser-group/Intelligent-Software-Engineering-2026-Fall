@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Relic · 真实浏览器视口检查</title>
+<style>
+*{box-sizing:border-box}body{font:14px/1.7 system-ui,sans-serif;background:#0b1421;color:#dceae9;margin:24px auto;max-width:1100px;padding:0 20px}button{font:inherit;padding:8px 16px;background:#70f2ce;border:0;border-radius:6px;cursor:pointer;margin-right:12px}button:disabled{opacity:.5}code{color:#9ef0d7}table{border-collapse:collapse;width:100%;margin:20px 0;font-size:12px}th,td{padding:8px;text-align:left;border:1px solid #304052}.pass{color:#70f2ce}.fail{color:#ff8ca1}#preview{position:relative;height:360px;overflow:auto;background:#060b13;border:1px solid #304052}iframe{border:0;transform-origin:top left;display:block}p{color:#9db2c7}#status{color:#70f2ce}a{color:#70f2ce}
+</style>
+</head>
+<body>
+<h1>真实浏览器视口检查</h1>
+<p>本工具加载真实游戏页面，在五种桌面尺寸检查主菜单、选关、教程、战斗、暂停与失败页面。它读取浏览器实际尺寸；只有在浏览器中成功运行后才产生验收证据，静态文件存在本身不表示通过。测试使用独立 iframe 和内存存档，不改变你的游戏进度。</p>
+<p>请在项目目录运行 <code>python -m http.server 8080 --bind 127.0.0.1</code>，然后打开 <a href="http://127.0.0.1:8080/tools/viewport-audit.html">http://127.0.0.1:8080/tools/viewport-audit.html</a>。请保持此标签页在前台。</p>
+<button id="run">运行检查</button><button id="download" disabled>下载结果 JSON</button>
+<p id="status">尚未运行。</p>
+<table><thead><tr><th>视口</th><th>页面状态</th><th>结果</th><th>测量与问题</th></tr></thead><tbody id="results"></tbody></table>
+<div id="preview"><iframe id="gameFrame" title="独立游戏测试页面"></iframe></div>
+<script>
+'use strict';
+const sizes=[[1920,1080],[1440,900],[1366,768],[1280,720],[1024,600]];
+const views=['主菜单','入口设置','关卡选择','选关教程','战斗','暂停','暂停设置','暂停教程','失败','失败教程'];
+const frame=document.getElementById('gameFrame'), rows=document.getElementById('results');
+let report;
+const settle=win=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve))));
+async function loadFrame(){
+  const response=await fetch('../dist/index.html?viewportAudit='+Date.now());
+  if(!response.ok)throw new Error('无法加载游戏页面：'+response.status);
+  const source=await response.text(),base=new URL('../dist/',location.href).href;
+  const isolation='<'+'script>window.NeonRelicModules={storageOverride:(()=>{const data=new Map();return{getItem:k=>data.has(k)?data.get(k):null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)}})()};<'+'/script>';
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('游戏加载超时')),10000);
+    frame.onload=()=>{clearTimeout(timer);resolve()};
+    frame.srcdoc=source.replace('<head>','<head><base href="'+base+'">'+isolation);
+  });
+}
+function visible(el,win){if(!el||!el.getClientRects().length)return false;const style=win.getComputedStyle(el);return style.display!=='none'&&style.visibility!=='hidden'}
+function clippingIssue(el,win,w,h){
+  const rect=el.getBoundingClientRect();if(rect.width<=0||rect.height<=0)return '无可见尺寸';
+  if(rect.left< -1||rect.top< -1||rect.right>w+1||rect.bottom>h+1)return '超出视口';
+  for(let parent=el.parentElement;parent;parent=parent.parentElement){
+    const style=win.getComputedStyle(parent),box=parent.getBoundingClientRect();
+    if(/hidden|clip|auto|scroll/.test(style.overflowX)&&(rect.left<box.left-1||rect.right>box.right+1))return '被父容器横向裁切';
+    if(/hidden|clip|auto|scroll/.test(style.overflowY)&&(rect.top<box.top-1||rect.bottom>box.bottom+1))return '被父容器纵向裁切';
+  }
+  return null;
+}
+function measure(win,w,h){
+  const doc=win.document,root=doc.documentElement,body=doc.body;
+  const width=Math.max(root.scrollWidth,body.scrollWidth),height=Math.max(root.scrollHeight,body.scrollHeight);
+  const issues=[];
+  if(width>w+1)issues.push('页面横向溢出 '+(width-w)+'px');
+  if(height>h+1)issues.push('页面纵向溢出 '+(height-h)+'px');
+  const canvas=doc.getElementById('game').getBoundingClientRect();
+  const ratio=canvas.width/canvas.height;
+  if(!Number.isFinite(ratio)||Math.abs(ratio-1.6)>.015)issues.push('Canvas比例 '+ratio.toFixed(4));
+  const selectors=['.topbar','footer','#healthText','.abilities','[data-ability] strong','[data-ability] small','#overlayTitle','#primaryButton','#restartButton','#tutorialButton','#tutorialBackButton','#continueButton','#newGameButton','#selectLevelButton','#nextLevelButton','#confirmNewGameButton','#cancelNewGameButton','.level-choice','#settingsButton','#settingsBackButton','#settingsPanel','#shakeToggle','#shakeStrength','#crisisBorderToggle','#settingsNotice','#saveNotice','#saveBadge','#growthSummary','#rewardCard'];
+  for(const selector of selectors)for(const el of doc.querySelectorAll(selector))if(visible(el,win)){
+    const issue=clippingIssue(el,win,w,h);if(issue)issues.push((el.id||el.textContent.trim().slice(0,18)||selector)+'：'+issue);
+  }
+  return {viewport:[w,h],page:[width,height],canvas:[canvas.width,canvas.height],ratio,issues,pass:issues.length===0};
+}
+function setView(api,index){
+  if(api.getUI().settingsOpen)api.closeSettings();
+  if(api.getUI().tutorialOpen)api.closeTutorial();
+  if(index===0)return;
+  if(index===1){api.openSettings();api.render();return}
+  api.start(42);
+  if(index===2||index===3)api.openLevelSelect();
+  if(index===5||index===6||index===7)api.togglePause(true);
+  if(index===8||index===9)api.debug.damagePlayer(999);
+  if(index===6)api.openSettings();
+  if(index===3||index===7||index===9)api.openTutorial();
+  api.render();
+}
+function appendRow(result){const tr=document.createElement('tr');for(const value of [result.viewport.join(' × '),result.view,result.pass?'通过':'失败','页面 '+result.page.join(' × ')+'；Canvas '+result.canvas.map(x=>x.toFixed(1)).join(' × ')+(result.issues.length?'；'+result.issues.join('；'):'')]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}tr.children[2].className=result.pass?'pass':'fail';rows.appendChild(tr)}
+document.getElementById('run').addEventListener('click',async()=>{
+  if(location.protocol==='file:'){document.getElementById('status').textContent='请先按上方说明启动 HTTP 服务；file:// 的跨文件 iframe 受浏览器安全限制。';return}
+  const button=document.getElementById('run');button.disabled=true;document.getElementById('download').disabled=true;rows.replaceChildren();
+  report={startedAt:new Date().toISOString(),userAgent:navigator.userAgent,devicePixelRatio,environment:'Real browser DOM measurements',results:[]};
+  try{
+    for(const[w,h]of sizes){
+      frame.style.width=w+'px';frame.style.height=h+'px';frame.style.transform='scale('+Math.min(1,document.getElementById('preview').clientWidth/w,350/h)+')';
+      await loadFrame();const win=frame.contentWindow;await settle(win);const api=win.NeonRelic;if(!api)throw new Error('NeonRelic API未加载');
+      for(let index=0;index<views.length;index++){
+        setView(api,index);await settle(win);api.render();const result={...measure(win,w,h),view:views[index],gameMode:api.state.mode};report.results.push(result);appendRow(result);
+        document.getElementById('status').textContent='正在检查 '+w+' × '+h+' / '+views[index];
+      }
+    }
+    report.finishedAt=new Date().toISOString();report.passed=report.results.filter(x=>x.pass).length;report.failed=report.results.length-report.passed;
+    document.getElementById('status').textContent=report.passed+'/'+report.results.length+' 通过，'+report.failed+' 失败。此结果仅覆盖布局几何，仍需人工确认视觉与操作手感。';
+    document.getElementById('download').disabled=false;
+  }catch(error){report.error=String(error);document.getElementById('status').textContent='检查未完成：'+error.message}finally{button.disabled=false}
+});
+document.getElementById('download').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='neon-relic-viewport-results.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+</script>
+</body>
+</html>
+
+
+
