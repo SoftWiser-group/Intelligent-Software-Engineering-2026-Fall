@@ -1,0 +1,100 @@
+"""L3 报告数据模型（P1 + LLM Enrichment）。"""
+
+from tr.l3.models.analysis import (
+    AnalysisContext,
+    ChangeFact,
+    ModuleFact,
+    ProjectFact,
+    RiskFact,
+    TestFact,
+)
+from tr.l3.models.architecture import (
+    ArchitectureGraph,
+    ChangeStatus,
+    ClassModel,
+    GraphEdge,
+    GraphNode,
+    ModuleModel,
+    ProjectModel,
+    SymbolModel,
+)
+from tr.l3.models.change_model import (
+    ChangeEntry,
+    ChangeStatistics,
+    EntityChange,
+    FileChange,
+    OPERATIONS,
+    OPERATION_CREATE,
+    OPERATION_DELETE,
+    OPERATION_MODIFY,
+    OPERATION_UNKNOWN,
+)
+from tr.l3.models.evidence import EvidenceReference
+from tr.l3.models.finding import EvidenceRef, Finding, build_finding_id
+from tr.l3.models.llm import (
+    ArchitectureGroup,
+    ArchitectureOrganization,
+    DiagramAnnotation,
+    DiagramAnnotationResult,
+    EvidenceLinkedText,
+    FindingExplanation,
+    FindingExplanationResult,
+    GenerationStatus,
+    KeyAnnotation,
+    KeyRelationship,
+    ReportNarrative,
+)
+from tr.l3.models.project_model import ProjectGraph
+from tr.l3.models.report_model import ReviewReport, RiskItem
+from tr.l3.models.statistics_model import DataStatus, ReportOverview, TestSummary
+from tr.l3.models.verification import Applicability, TestOutcome, TestResult
+
+__all__ = [
+    "DataStatus",
+    "ReportOverview",
+    "TestSummary",
+    "ProjectGraph",
+    "EvidenceReference",
+    "Finding",
+    "EvidenceRef",
+    "build_finding_id",
+    "ChangeStatistics",
+    "ChangeEntry",
+    "EntityChange",
+    "FileChange",
+    "ArchitectureGraph",
+    "GraphNode",
+    "GraphEdge",
+    "ProjectModel",
+    "ModuleModel",
+    "ClassModel",
+    "SymbolModel",
+    "ChangeStatus",
+    "OPERATIONS",
+    "OPERATION_CREATE",
+    "OPERATION_MODIFY",
+    "OPERATION_DELETE",
+    "OPERATION_UNKNOWN",
+    "RiskItem",
+    "ReviewReport",
+    "AnalysisContext",
+    "ProjectFact",
+    "ModuleFact",
+    "ChangeFact",
+    "TestFact",
+    "RiskFact",
+    "GenerationStatus",
+    "EvidenceLinkedText",
+    "ReportNarrative",
+    "DiagramAnnotation",
+    "DiagramAnnotationResult",
+    "FindingExplanation",
+    "FindingExplanationResult",
+    "ArchitectureGroup",
+    "ArchitectureOrganization",
+    "KeyRelationship",
+    "KeyAnnotation",
+    "TestResult",
+    "TestOutcome",
+    "Applicability",
+]
