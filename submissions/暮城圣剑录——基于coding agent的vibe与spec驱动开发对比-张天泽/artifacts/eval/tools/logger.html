@@ -1,0 +1,27 @@
+<script>
+// [test harness] capture console errors/warnings and uncaught errors from the very first script
+window.__logs = [];
+(function () {
+  function push(level, args) {
+    try {
+      var msg = Array.prototype.map.call(args, function (a) {
+        if (a && a.stack) return String(a.stack);
+        if (typeof a === 'object') { try { return JSON.stringify(a); } catch (e) { return String(a); } }
+        return String(a);
+      }).join(' ');
+      window.__logs.push({ t: Math.round(performance.now()), level: level, msg: msg.slice(0, 700) });
+    } catch (e) {}
+  }
+  ['error', 'warn'].forEach(function (lv) {
+    var orig = console[lv].bind(console);
+    console[lv] = function () { push(lv, arguments); orig.apply(null, arguments); };
+  });
+  window.addEventListener('error', function (e) {
+    push('uncaught', [(e.message || 'error') + ' @' + (e.filename || '') + ':' + (e.lineno || 0)]);
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    push('unhandledrejection', [(r && (r.stack || r.message)) || String(r)]);
+  });
+})();
+</script>

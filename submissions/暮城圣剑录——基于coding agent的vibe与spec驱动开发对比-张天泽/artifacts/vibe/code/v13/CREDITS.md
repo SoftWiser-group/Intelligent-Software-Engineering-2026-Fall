@@ -1,0 +1,44 @@
+# 开源美术与动效素材署名 (Open-Source Asset Credits)
+
+`v8` 版本全部角色、怪物、Boss、场景背景、建筑瓦片、装饰道具及核心像素魔法特效均采用开源、成体系的西幻像素美术素材（**GothicVania** 系列与配套像素剑气特效）：
+
+## 1. GothicVania 系列 — Luis Zuno (`@ansimuz`)
+- **GothicVania Town** (Public Domain / CC0)
+  - 来源: https://opengameart.org/content/gothicvania-town
+  - 用途: 暮光古镇多层视差背景、石砖路面与墙体瓦片、木质单向平台、中世纪房屋/街灯/木桶/货箱/马车/水井/路牌、城镇 NPC 村民待机动画
+- **GothicVania Cemetery Pack** (Public Domain / CC0)
+  - 来源: https://opengameart.org/content/gothicvania-cemetery-pack
+  - 用途: 血月墓窟多层视差背景、墓地草土瓦片、古石柱/雕像/墓碑/枯树/灌木、骸骨卫士行走帧动画、灵魂消散特效
+- **GothicVania Church Pack** (Public Domain / CC0)
+  - 来源: https://opengameart.org/content/gothicvania-church-pack
+  - 用途: 血月圣堂 Boss 房拼接背景与哥特石柱、紫晶石砖与碎裂地面瓦片、烛台石栏杆/壁龛/拱门、炼狱焦尸卫、猩红秘术师（含 10 帧抬手施法动画）、火球弹幕、敌人火焰爆散特效
+- **GothicVania Patreon's Collection** (CC0 1.0 Universal)
+  - 来源: https://opengameart.org/content/gothicvania-patreons-collection
+  - 用途: 主角圣剑士全套帧动画（待机/奔跑/跳跃/挥剑/空中斩/下蹲/受击/攀墙）、最终 Boss 渊翼魔君（虚空掠夺者）帧动画与地狱烈焰吐息、狱火飞颅、幽冥死灵（含尖啸施法与隐现/消散帧）、古堡大厅与暗影地牢背景及瓦片
+- **GothicVania Magic Pack 9** (CC0 1.0 Universal)
+  - 来源: https://opengameart.org/content/gothicvania-magic-pack-9
+  - 用途: `Dark-Bolt` 虚空暗雷（地刺喷发）、`Fire-bomb` 蓄能烈焰爆裂（连环爆炸与 Boss 战败演出）、`Lightning` 天穹雷罚、`spark` 打击/弹反/无敌护盾火花
+
+## 2. Magic Cliffs Environment — Luis Zuno (`@ansimuz`)
+- **许可**: CC-BY 3.0 (http://creativecommons.org/licenses/by/3.0/)
+- **用途**: 高空悬崖区域 (`R4`/`R5`/`R10`) 四层视差天空/云海/远洋/浮岛背景
+
+## 3. Pixel Art Sword Slash Effect
+- **许可**: CC0 1.0 Universal
+- **来源**: https://opengameart.org/content/pixel-art-sword-slash-effect
+- **用途**: 9 帧挥剑月牙剑气动画（主角前/上/下劈与 Boss 三连斩）
+
+## 4. `v10` 试炼场全景背景与金币道具扩展
+- `assets/bg/bg_arena_castle.jpg`、`assets/bg/bg_arena_crypt.jpg`：按 GothicVania 暗夜哥特像素风重绘的无缝连贯试炼回廊与暗夜大厅全景背景（取代原 `bg_castle.png` 图集），并衔接两处房间拱门、天窗、蜡烛祭坛与动态结界符文。
+- `assets/props/prop_coin.png`：16×16 哥特像素金币精灵，配合 `js/drops.js` 实现怪物掉落金币、两位行商交易（`商·巴伦`、`商·乌鸦`）与圣椅行囊秘宝系统（幸运骰子、磁吸石、增伤卷轴、圣血秘药、星灵圣瓶）。
+- `assets/props/prop_bench.png`（铁艺木椅）、`assets/props/prop_spring.png`（符文跃迁台）及微粒辅助图（`vfx_pixel`、`vfx_diamond`、`vfx_glow`、`vfx_ring`、`vfx_rune_circle`、`vfx_rays`、`vfx_streak`、`vfx_stone_chunk`）按 GothicVania 调色板与像素网格程序化生成，用于衔接像素粒子池与 UI 光晕。
+
+
+## 5. `v12` 原版美术 4× 高清无损重制（4× xBR HD Remaster of `v10`）
+- 严格保留 `v10` 全部角色、Boss、小怪、村民、行商、建筑、道具、瓦片、视差背景、试炼场与动作帧结构，不做任何造型替换或画面重设。
+- 全部 94 张原版 PNG 贴图均经 `4× xBR Level-2`（边缘导向对角线重建 + 分帧隔离 + 无缝边缘填充 + 透明边界色溢清理）无损提升至 4 倍分辨率（16 倍像素密度），配合 PixiJS `resolution: 4`、`SCALE_MODES.LINEAR` 与抗锯齿渲染呈现更清晰、顺滑且保持原版原貌的高清画质；两张试炼场全景图（`bg_arena_castle.jpg`、`bg_arena_crypt.jpg`）保持原生 `1344×756` 高清分辨率。
+
+
+## 6. `v13` 主角手绘高清细节重制与前方跟随剑气优化
+- **主角全套贴图高精度细节重制**：严格保持 `v10` 圣剑士原貌与动作姿态，重新高精度手绘并按原比例分帧封装 8 组高分辨率（4× `resolution: 4`）角色动画序列（`hero_idle` 4 帧、`hero_run` 8 帧、`hero_jump` 5 帧、`hero_attack` 5 帧、`hero_jump_attack` 3 帧、`hero_climb` 2 帧、`hero_crouch` 2 帧、`hero_hurt` 2 帧），精细刻画银发、猩红双眸、金色肩甲护膝、黑金礼服与黄金圣剑细节，并经白底外域防溢色去边处理，确保深色背景下清晰锐利无白边。
+- **前方投射并动态跟随人物的攻击剑气**：在 `js/player.js` 与 `js/particles.js` 中为玩家平砍、上劈、下劈剑气添加人物前方偏置（平砍居中前方 `+58px` 攻击判定区）与逐帧位置绑定（`follow: { target: this, offsetX, offsetY }`），奔跑、冲刺或跳跃挥剑时剑气始终同步保持在角色身前，不会停留在原地与人物模型重叠。
