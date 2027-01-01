@@ -1,0 +1,1069 @@
+diff --git "a/docs/\347\273\204\345\221\2302-\346\267\230\346\261\260\347\273\204\344\273\266\345\220\210\345\271\266\346\214\207\345\215\227.md" "b/docs/\347\273\204\345\221\2302-\346\267\230\346\261\260\347\273\204\344\273\266\345\220\210\345\271\266\346\214\207\345\215\227.md"
+new file mode 100644
+index 0000000..0014694
+--- /dev/null
++++ "b/docs/\347\273\204\345\221\2302-\346\267\230\346\261\260\347\273\204\344\273\266\345\220\210\345\271\266\346\214\207\345\215\227.md"
+@@ -0,0 +1,80 @@
++# 组员 2 · 淘汰组件合并指南
++
++组件二基于团队 `baseline-v1` 提交 `8cec72fb2069ee6e5f5594d24d5e60361d2af209`。接口遵守组员 1 的《组件接口约定》。以下步骤适用于含经验组件的 Git 分支。
++
++## 1. 导入组件
++
++将交付 ZIP 解压到 Git 仓库以外的目录。在经验组件的 Git 分支执行，替换示例中的交付目录路径。
++
++```powershell
++$patch = 'C:\你的交付目录\handoff\member3-context-eviction.patch'
++git apply --check --exclude=scripts/Component-Agent.py $patch
++git apply --exclude=scripts/Component-Agent.py $patch
++```
++
++若分支尚无自己的组件入口，执行上述命令时可省略 `--exclude` 参数，使用组件二的独立入口作为起点。回放及联调证据位于交付包的 `runs/`，可另行复制到评估目录。
++
++## 2. 接入经验组件
++
++在你现有的 `Component-Agent.py` 入口里改用以下基类。保留原入口的 runner 注册和批处理启动代码。若已有构造函数，继续调用 `super().__init__()` 以创建组件状态。
++
++```python
++from context_eviction_agent import ContextEvictionAgent
++
++
++class ComponentAgent(ContextEvictionAgent):
++    def before_query(self) -> None:
++        # 将现有的经验检索和提示插入代码放在这里。
++        # 提示通过 self.add_messages(...) 追加。
++        ...
++
++    def execute_actions(self, message: dict) -> list[dict]:
++        assistant_index = len(self.raw_messages) - 1
++        observations = super().execute_actions(message)
++        # 使用本轮 observations 更新经验状态，并将事件追加到 self.component_events。
++        # 标注失败范围时使用 assistant_index 和实际工具结果的原始位置。
++        return observations
++```
++
++继承 `query()` 和 `serialize()`。若现有代码在自写 `query()` 中执行经验检索，将对应逻辑移入 `before_query()`，以防重复插入。在各钩子中读取 `raw_messages` 定位事件范围。新题使用新 Agent 实例。基类提供当前题的 `instance_memory`、`component_events` 和 `context_queries`。
++
++## 3. 发出结案事件
++
++例如索引 2 是失败尝试的 assistant 调用，索引 3 是对应 tool 结果，索引 5 出现修复后的验证结果。观察到索引 5 后发出以下对象。索引 5 仍保留在原始轨迹与其正常查询位置。
++
++```json
++{
++  "schema_version": 1,
++  "instance_id": "current-instance",
++  "error_id": "import-error-1",
++  "event_type": "case_closed",
++  "message_range": [2, 3],
++  "error_signature": "ImportError",
++  "attempted_solution": "Restore the module path",
++  "outcome": "resolved",
++  "closed": true,
++  "summary": "The import succeeded after restoring the expected module path.",
++  "retrieval_hits": []
++}
++```
++
++- `message_range` 从 0 开始，左右端点均包含。多工具轮次需要同时涵盖 assistant 及所有对应 tool 结果。范围不完整时，组件会完整保留该段。
++- `instance_id` 取当前 `self.instance_id`。同一个错误的观察、检索和闭环使用相同 `error_id`。复发时追加新的 `error_observed`，将该问题恢复到需要保护的状态。
++- `summary` 使用当前题已观察到的证据。当 `summary` 缺失时，淘汰组件可用已知的 `error_signature`、`attempted_solution`、`outcome` 拼成简短摘要。有效信息为空的范围原样保留。
++
++## 4. 验收与交接
++
++在项目根目录配置交接环境后运行以下测试。Windows 在 PowerShell 内执行。
++
++```powershell
++$env:PYTHONPATH = "$PWD\scripts;$PWD\mini-swe-agent\src"
++python -m pytest -q scripts\tests\test_context_eviction_handoff.py
++python -m pytest -q scripts\tests
++python scripts\Check-Handoff.py
++```
++
++联调测试运行两次完整的确定性 Agent 循环，分别启用和关闭淘汰。核对第 4 次请求中的摘要、经验提示和未结案工具对。原始轨迹中的失败、修复验证和未结案记录都可定位。该测试中的经验事件由固定观察触发，作为你实际经验模块的接口参考。
++
++若需重新留存联调轨迹，为上述单个测试命令附加 `--basetemp runs\ctx-handoff-new`，每次指定新目录。生成的 `enabled.traj.json` 和 `disabled.traj.json` 位于对应测试子目录中。
++
++实际经验组件接入后，选一题已产生结案事件的轨迹做联调。依次核对 `case_closed` 是否先于 `context_compacted`、两者的原始范围是否相等、`messages` 是否仍含完整失败、`context_eviction.queries[].message_map` 是否能重建当时的模型输入。启用和关闭两组分别使用新运行目录，其余条件与组员 1 的基线参数一致。
+diff --git "a/docs/\347\273\204\345\221\2303-\346\267\230\346\261\260\347\273\204\344\273\266\350\257\264\346\230\216\344\270\216\345\256\236\351\252\214\350\257\204\344\274\260.md" "b/docs/\347\273\204\345\221\2303-\346\267\230\346\261\260\347\273\204\344\273\266\350\257\264\346\230\216\344\270\216\345\256\236\351\252\214\350\257\204\344\274\260.md"
+new file mode 100644
+index 0000000..f571d6b
+--- /dev/null
++++ "b/docs/\347\273\204\345\221\2303-\346\267\230\346\261\260\347\273\204\344\273\266\350\257\264\346\230\216\344\270\216\345\256\236\351\252\214\350\257\204\344\274\260.md"
+@@ -0,0 +1,91 @@
++# 组员 3 · 选择性上下文淘汰
++
++本组件在 mini-SWE-agent 每次模型查询前读取本题的失败结案事件。达到配置的上下文阈值后，将已修复或已回退的历史失败片段替换为短摘要，原始提示、未结案问题和最近的调试过程继续供模型参考。实现从团队 `baseline-v1`（`8cec72fb2069ee6e5f5594d24d5e60361d2af209`）派生，开发分支为 `dev/ctx-initial`。
++
++## 文件与接入点
++
++| 路径 | 用途 |
++| --- | --- |
++| `scripts/context_eviction.py` | 范围选择、摘要生成、工具调用配对校验和统计 |
++| `scripts/context_eviction_agent.py` | 可直接继承的集成基类，负责查询钩子、原始消息及轨迹序列化 |
++| `scripts/Component-Agent.py` | 本组件的独立批处理入口 |
++| `scripts/Replay-ContextEviction.py` | 逐轮重建真实轨迹中的模型请求前缀并离线评估 |
++| `scripts/context_replay_cases.json` | 四条真实基线轨迹的人工报错及结案标注 |
++| `scripts/tests/test_context_eviction*.py` | 单元、Agent 查询、回放审计和双组件接口测试 |
++| `runs/context-eviction-replay/` | 三组预算的完整回放轨迹、逐轮映射、事件、指标及完整性审计 |
++| `runs/context-eviction-handoff/` | 同一联调场景中，启用和关闭淘汰的完整运行轨迹与对照指标 |
++| `docs/组员2-淘汰组件合并指南.md` | 分支补丁用法、事件示例、合并步骤和验收条件 |
++
++### 淘汰流程
++
++1. 用截止到当前查询的原始消息计算上下文大小。估算值超过配置阈值时，查找该题最新状态为 `case_closed` 且明确标记 `closed: true` 的案例。
++2. 以零基、左右端点均包含的原始索引定位范围。候选必须由一个或多个连续、完整的 assistant 工具调用及对应 tool 结果组成。调用 ID 必须唯一且有对应结果。涉及系统消息、用户消息、格式异常消息、最近两轮 assistant 消息或与未结案问题重叠的范围均保留。
++3. 按原始起始位置优先处理较早的候选。每个范围插入一条 `user` 摘要，内容包含已有的错误特征、尝试、结果和补充说明。每段文字经空白归一化和长度限制。只有能减少估算量的替换才应用，无须额外模型调用。
++4. 模型使用处理后的查询视图。原始 `messages` 保留全部消息和工具观察。每次实际查询写入 `context_eviction.queries`，以原始索引或完整摘要记录输入映射。每次替换包含一条 `context_compacted` 事件，记录范围、摘要、前后估算 token 和保留的工具调用 ID。同一历史片段可在后续查询持续由摘要替代，因此逐查询事件数可大于不同案例数。
++
++默认预算为 12,000 个预估 token，保留最近两个 assistant 轮次。预算是触发阈值和停止目标。安全候选不足时仍按原有流程查询，日志以 `budget_met: false` 标记。将预算设为 0 可关闭淘汰。现有步数、费用与时间限制仍经 `DefaultAgent.query()` 执行。以交接基线的 DeepSeek Chat Completions 工具消息格式为验收范围。
++
++### 与组员 2 合并
++
++由经验组件使用 `agent.raw_messages` 的索引产生事件并追加到 `agent.component_events`。应在 `execute_actions` 调用父类后识别本次观察。只有亲眼观察到修复成功、回退完成或对应调试错误已消除时才发出结案事件。用于定位失败的范围与验证成功的观察可以分开，便于保留验证证据。
++
++事件沿用团队接口，包含 `schema_version`、`instance_id`、`error_id`、`event_type`、`message_range`、`error_signature`、`attempted_solution`、`outcome`、`closed`、`summary`、`retrieval_hits`。同一错误若重新出现，可对原 `error_id` 再追加 `error_observed` 以重新保护它。正式运行只使用当题产生的事件。人工回放标注只由离线脚本读取。
++
++组员 2 保留自己的入口，让现有 Agent 继承 `ContextEvictionAgent`。将经验检索和提示插入放入 `before_query()`，并保持原有观察识别写在 `execute_actions()` 调用父类之后。继承的 `query()` 自动执行这两个查询前阶段，继承的 `serialize()` 写出完整原始日志和压缩证据。组件二单独启动时，只有收到结案事件才会执行淘汰。组员 2 的经验组件是联合在线实验的结案事件来源。
++
++## 复现
++
++从含 `baseline-v1.bundle` 的项目根目录建立团队分支，把本交付的 `scripts/`、`docs/`、`runs/` 按相对路径合入。使用下面的 PowerShell 命令时，工作目录应为项目根目录。若在 Git 副本里执行，把第一条命令中的基线目录改为原交接目录的绝对路径。
++
++```powershell
++python scripts\Replay-ContextEviction.py runs\baseline10-20261106-195407 --output runs\ctx-replay-new
++python scripts\Replay-ContextEviction.py runs\baseline10-20261106-195407 --output runs\ctx-replay-32k-new --token-budget 32000
++python scripts\Replay-ContextEviction.py runs\baseline10-20261106-195407 --output runs\ctx-replay-65k-new --token-budget 65000
++$env:PYTHONPATH = "$PWD\scripts;$PWD\mini-swe-agent\src"
++python -m pytest -q scripts\tests
++python scripts\Check-Handoff.py
++```
++
++回放需 Python 3.10+，使用标准库。Agent 集成测试还需 pytest 及原交接项目 Python 依赖。回放输出使用新目录，防止覆盖已有证据。每次回放自动重建查询视图并校验原始索引、结案时间和工具配对，出现不一致时直接报错。通过后生成 `replay-integrity.json`。
++
++## 实验评估
++
++回放挑选四条原基线轨迹。两条含可从日志确认结案的探查错误，两条含未结案错误用于检验保留策略。每个结案事件只在佐证消息被观察后才进入后续查询。没有使用评测金标、未来消息或额外模型请求。
++
++### 默认预算下的结果
++
++| 基线实例 | 查询次数 | 淘汰查询次数 | 淘汰的不同案例 | 查询输入累计预估 token 降幅 |
++| --- | ---: | ---: | ---: | ---: |
++| astropy__astropy-14182 | 28 | 21 | 3 | 12.35% |
++| django__django-11019 | 44 | 31 | 3 | 5.93% |
++| astropy__astropy-12907 | 10 | 0 | 0 | 0.00% |
++| django__django-10914 | 24 | 0 | 0 | 0.00% |
++| 合计 | 106 | 52 | 6 | 6.34% |
++
++原始输入累计为 3,068,457 个预估 token，淘汰后为 2,873,804。消息 JSON 字节累计从 6,229,357 减至 5,833,997，降幅为 6.35%。
++
++### 预算敏感性
++
++每组均复用同一批 106 次查询、同一批结案标注和最近两轮保护设置。
++
++| 预算（预估 token） | 淘汰查询次数 | 超预算查询数（处理前 → 后） | 回到预算内 | 累计预估 token 降幅 |
++| ---: | ---: | ---: | ---: | ---: |
++| 12,000 | 52 | 88 → 88 | 0 | 6.34% |
++| 32,000 | 37 | 37 → 32 | 5 | 4.78% |
++| 65,000 | 3 | 3 → 0 | 3 | 0.31% |
++
++12,000 阈值下淘汰了最多的历史内容，但有效候选的大小不足以让超预算查询回到阈值内。65,000 组只出现 3 次初始超预算，均回到预算内。样本和标注数量有限，这组结果适合用于说明阈值如何影响组件行为。12,000 继续作为交付的默认复现参数。
++
++估算器 `context-json-lexical-v1` 对查询消息去掉 `extra` 后逐条序列化，将 ASCII 单词字符、空白按至多四字符分组，其余字符单独计数。前后用同一口径。字节指标统计这些消息 JSON 文本的 UTF-8 字节，排除请求信封及工具定义。累计指标按每次查询的完整输入累加，包含在多轮查询重复提交的历史。实际 API token、费用和上下文上限需以后续在线实验的 usage 为准。
++
++### 验证与适用范围
++
++- 16 项测试通过，覆盖并行工具调用、部分范围、跨题事件、重开案例、未结案重叠、重复工具 ID、保护最近轮次、摘要不减量、显式回退及继承的查询限制。两项负向测试确认审计会检出提前使用结案和遗漏工具结果。
++- 三组回放各核对四条完整原始轨迹及 106 个查询前缀。查询映射、原消息、结案时间、受保护范围、调用与结果的 ID 配对均通过审计。
++- 运行循环的联调测试使用确定性模型与固定观察数据。启用和关闭淘汰时均运行四次查询，各保存 12 条原始消息。第 4 次查询的估算输入从 2,651 降至 486，原始失败调用及结果被一条摘要替代，经验提示、成功验证和未结案报错继续回喂模型。测试验证组件接口时序，经验逻辑由测试夹具模拟。
++- 团队交接检查验证了 221 个原始源码文件，以及各 300 条生成和评测快照对应记录。
++- 这批样本用于验证组件行为。四条离线回放无法估计 SWE-bench 的解决率、费用或解题行为变化。当前交付的在线查询接入使用本地确定性模型完成验证。联合组件的 DeepSeek 与 Docker 实验在经验组件接入并提供结案事件后进行。
++
++### 联合在线评估口径
++
++组员 2 的经验组件接入后，两组均启用同一套异常识别、结案事件和经验提示。一组将 `agent.context_token_budget` 设为 `0`，另一组设为 `12000` 并固定 `agent.context_keep_recent_turns=2`。使用相同实例、模型配置、步数与费用限制和官方评测器。按实例保存模型调用数、响应的 `usage.prompt_tokens`（如有）、费用、解决判定和压缩事件。报告同时给出累计输入 token 和解决题数，方便观察压缩是否影响解题效果。
+diff --git a/scripts/Component-Agent.py b/scripts/Component-Agent.py
+new file mode 100644
+index 0000000..d82c6c8
+--- /dev/null
++++ b/scripts/Component-Agent.py
+@@ -0,0 +1,13 @@
++"""Standalone batch entry point for component two."""
++
++import runpy
++from pathlib import Path
++
++from context_eviction_agent import ContextEvictionAgent as ComponentAgent
++
++
++if __name__ == "__main__":
++    from minisweagent.run.benchmarks import swebench
++
++    swebench.ProgressTrackingAgent = ComponentAgent
++    runpy.run_path(str(Path(__file__).with_name("Run-AgentBatch.py")), run_name="__main__")
+diff --git a/scripts/Replay-ContextEviction.py b/scripts/Replay-ContextEviction.py
+new file mode 100644
+index 0000000..bf02e39
+--- /dev/null
++++ b/scripts/Replay-ContextEviction.py
+@@ -0,0 +1,221 @@
++"""Replay recorded prefixes and manually annotated closure events, with no model calls."""
++
++import argparse
++import hashlib
++import json
++from collections import Counter, defaultdict
++from dataclasses import asdict
++from pathlib import Path
++
++from context_eviction import TOKENIZER, EvictionConfig, compact_context
++
++
++def _write(path: Path, value: dict) -> None:
++    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
++
++
++def _events(cases: list[dict], instance_id: str, message_count: int) -> list[tuple[int, dict]]:
++    events = []
++    for case in cases:
++        start, end = case["message_range"]
++        observed = case["observed_after"]
++        closed = case.get("closed_after")
++        if not (2 <= start <= observed <= end < message_count and
++                (closed is None or end <= closed < message_count)):
++            raise ValueError(f"Invalid event timing for {instance_id}/{case['error_id']}")
++        fields = {
++            "schema_version": 1, "instance_id": instance_id, "error_id": case["error_id"],
++            "error_signature": case["error_signature"], "attempted_solution": case["attempted_solution"],
++            "retrieval_hits": [],
++        }
++        events.append((observed, fields | {
++            "event_type": "error_observed", "message_range": [start, observed], "outcome": None,
++            "closed": False, "summary": None,
++        }))
++        if closed is not None:
++            events.append((closed, fields | {
++                "event_type": "case_closed", "message_range": [start, end], "outcome": case["outcome"],
++                "closed": True, "summary": case["summary"],
++            }))
++    return sorted(events, key=lambda item: item[0])
++
++
++def _tool_ids(messages: list[dict]) -> tuple[list[str], Counter]:
++    calls = [call["id"] for message in messages for call in message.get("tool_calls") or []]
++    outputs = Counter(message["tool_call_id"] for message in messages if message.get("role") == "tool")
++    return calls, outputs
++
++
++def _audit(replay: dict, original_messages: list[dict]) -> dict:
++    """Validate query maps and event timing independently of the compaction algorithm."""
++    if replay["messages"] != original_messages:
++        raise ValueError("Replay changed the original messages")
++    events_by_query = defaultdict(list)
++    for event in replay["component_events"]:
++        events_by_query[event["query_index"]].append(event)
++    timeline = replay["closure_event_timeline"]
++    keep_turns = replay["context_eviction"]["context_keep_recent_turns"]
++    checked = compacted = 0
++    previous_prefix = -1
++    for query in replay["context_eviction"]["queries"]:
++        number = query["query_index"]
++        length = query["raw_prefix_length"]
++        if number != checked + 1 or not previous_prefix < length < len(original_messages):
++            raise ValueError(f"Query {number}: invalid query order or original prefix length")
++        previous_prefix = length
++        prefix = original_messages[:length]
++        recent = [index for index, msg in enumerate(prefix) if msg.get("role") == "assistant"][-keep_turns:]
++        states = {
++            row["event"]["error_id"]: row["event"]
++            for row in timeline if row["available_after"] < len(prefix)
++        }
++        view = []
++        rewritten = []
++        cursor = 0
++        for entry in query["message_map"]:
++            if isinstance(entry, int):
++                if entry != cursor or cursor >= len(prefix):
++                    raise ValueError(f"Query {number}: unexpected original index {entry}")
++                view.append(prefix[cursor])
++                cursor += 1
++                continue
++            start, end = entry["message_range"]
++            error_id = entry["error_id"]
++            case = states.get(error_id, {})
++            if case.get("closed") is not True or case.get("message_range") != [start, end]:
++                raise ValueError(f"Query {number}: replacement for {error_id} lacks a prior matching closure")
++            if (start != cursor or not recent or not 2 <= start <= end < recent[0]
++                    or any(msg.get("role") not in ("assistant", "tool") for msg in prefix[start:end + 1])):
++                raise ValueError(f"Query {number}: replacement at {start} overlaps protected messages")
++            for state in states.values():
++                first, last = state["message_range"]
++                if state["closed"] is not True and first <= end and start <= last:
++                    raise ValueError(f"Query {number}: replacement overlaps an open case")
++            deleted_calls, deleted_outputs = _tool_ids(prefix[start:end + 1])
++            if Counter(deleted_calls) != deleted_outputs:
++                raise ValueError(f"Query {number}: replacement split a tool call and result")
++            summary = entry["message"]
++            if summary.get("role") != "user" or not summary.get("content"):
++                raise ValueError(f"Query {number}: replacement has an invalid summary message")
++            rewritten.append((error_id, [start, end], summary["content"]))
++            view.append(summary)
++            cursor = end + 1
++        recorded = events_by_query.pop(number, [])
++        calls, outputs = _tool_ids(view)
++        if cursor != len(prefix) or Counter(calls) != outputs:
++            raise ValueError(f"Query {number}: incomplete coverage or unpaired tools")
++        if (query["messages_before"] != len(prefix) or query["messages_after"] != len(view)
++                or query["summaries_inserted"] != len(rewritten)
++                or query["removed_original_messages"] != len(prefix) - len(view) + len(rewritten)
++                or query["tokens_after"] > query["tokens_before"]):
++            raise ValueError(f"Query {number}: metrics do not match the reconstructed view")
++        if (rewritten != [(item["error_id"], item["message_range"], item["summary"]) for item in recorded]
++                or any(item["retained_tool_call_ids"] != calls for item in recorded)):
++            raise ValueError(f"Query {number}: compaction events do not match the reconstructed view")
++        checked += 1
++        compacted += bool(rewritten)
++    if events_by_query:
++        raise ValueError("Found compaction events without a matching query")
++    return {"original_trajectories_match": 1, "query_prefixes_checked": checked,
++            "compacted_query_prefixes_checked": compacted}
++
++
++def _replay(path: Path, cases: list[dict], config: EvictionConfig) -> tuple[dict, dict]:
++    source = path.read_bytes()
++    trajectory = json.loads(source)
++    instance_id = trajectory["instance_id"]
++    messages = trajectory["messages"]
++    timed_events = _events(cases, instance_id, len(messages))
++    queries = []
++    compactions = []
++    last_event = 0
++    seen_events = []
++    for index, message in enumerate(messages):
++        extra = message.get("extra", {})
++        if message.get("role") != "assistant" and not (
++            message.get("role") == "user" and extra.get("interrupt_type") == "FormatError" and "response" in extra
++        ):
++            continue
++        while last_event < len(timed_events) and timed_events[last_event][0] < index:
++            seen_events.append(timed_events[last_event][1])
++            last_event += 1
++        result = compact_context(messages[:index], seen_events, instance_id, config, query_index=len(queries) + 1)
++        queries.append(result.metrics | {"message_map": result.message_map})
++        compactions.extend(result.events)
++    totals = {
++        key: sum(query[key] for query in queries)
++        for key in ("tokens_before", "tokens_after", "message_json_bytes_before", "message_json_bytes_after",
++                    "removed_original_messages", "summaries_inserted")
++    }
++    over_before = sum(
++        bool(config.context_token_budget) and query["tokens_before"] > config.context_token_budget
++        for query in queries
++    )
++    over_after = sum(not query["budget_met"] for query in queries)
++    info = {
++        "instance_id": instance_id, "source_sha256": hashlib.sha256(source).hexdigest(),
++        "raw_message_count": len(messages), "queries": len(queries),
++        "compacted_queries": sum(query["summaries_inserted"] > 0 for query in queries),
++        "queries_over_budget_before": over_before, "queries_over_budget_after": over_after,
++        "queries_brought_under_budget": over_before - over_after,
++        "unique_compacted_cases": sorted({event["error_id"] for event in compactions}),
++    } | totals
++    return {
++        "replay_format": 1, "instance_id": instance_id, "source_sha256": info["source_sha256"],
++        "trajectory_format": trajectory["trajectory_format"], "messages": messages,
++        "original_exit_status": trajectory["info"]["exit_status"],
++        "closure_event_timeline": [{"available_after": at, "event": event} for at, event in timed_events],
++        "component_events": compactions, "context_eviction": asdict(config) | {
++            "tokenizer": TOKENIZER, "queries": queries,
++        },
++    }, info
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("baseline_run", type=Path)
++    parser.add_argument("--annotations", type=Path, default=Path(__file__).with_name("context_replay_cases.json"))
++    parser.add_argument("--output", type=Path, required=True)
++    parser.add_argument("--token-budget", type=int, default=12_000)
++    parser.add_argument("--keep-recent-turns", type=int, default=2)
++    args = parser.parse_args()
++    config = EvictionConfig(args.token_budget, args.keep_recent_turns)
++    cases = json.loads(args.annotations.read_text(encoding="utf-8"))
++    for instance_id in cases:
++        if Path(instance_id).name != instance_id or not instance_id:
++            parser.error(f"Invalid instance ID: {instance_id}")
++    args.output.mkdir(parents=True)
++    rows = []
++    audit = Counter()
++    for instance_id, annotations in cases.items():
++        source = args.baseline_run / instance_id / f"{instance_id}.traj.json"
++        replay, counts = _replay(source, annotations, config)
++        if replay["instance_id"] != instance_id:
++            raise ValueError(f"Instance ID differs from filename: {source}")
++        audit.update(_audit(replay, json.loads(source.read_bytes())["messages"]))
++        _write(args.output / f"{instance_id}.replay.json", replay)
++        rows.append(counts)
++    totals = {
++        key: sum(row[key] for row in rows)
++        for key in ("queries", "compacted_queries", "queries_over_budget_before", "queries_over_budget_after",
++                    "queries_brought_under_budget", "tokens_before", "tokens_after",
++                    "message_json_bytes_before", "message_json_bytes_after", "removed_original_messages",
++                    "summaries_inserted")
++    }
++    totals["token_reduction_pct"] = round(
++        100 * (totals["tokens_before"] - totals["tokens_after"]) / max(1, totals["tokens_before"]), 2
++    )
++    totals["byte_reduction_pct"] = round(
++        100 * (totals["message_json_bytes_before"] - totals["message_json_bytes_after"]) /
++        max(1, totals["message_json_bytes_before"]), 2
++    )
++    _write(args.output / "metrics.json", {
++        "evaluation": "offline replay with manually annotated closure events",
++        "config": asdict(config), "tokenizer": TOKENIZER, "totals": totals, "instances": rows,
++    })
++    _write(args.output / "replay-integrity.json", dict(audit))
++    print(json.dumps(totals, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/scripts/context_eviction.py b/scripts/context_eviction.py
+new file mode 100644
+index 0000000..561ecbb
+--- /dev/null
++++ b/scripts/context_eviction.py
+@@ -0,0 +1,182 @@
++"""Selectively compact closed failure ranges for mini-SWE-agent Chat Completions."""
++
++import json
++import re
++from collections import Counter
++from dataclasses import dataclass
++
++
++TOKENIZER = "context-json-lexical-v1 (estimate)"
++_TOKEN = re.compile(r"[A-Za-z0-9_]{1,4}|[ \t]{1,4}|.", re.DOTALL)
++
++
++@dataclass(frozen=True)
++class EvictionConfig:
++    context_token_budget: int = 12_000
++    context_keep_recent_turns: int = 2
++
++    def __post_init__(self) -> None:
++        if self.context_token_budget < 0 or self.context_keep_recent_turns < 1:
++            raise ValueError("Expected a nonnegative budget and at least one protected assistant turn")
++
++
++@dataclass
++class QueryContext:
++    messages: list[dict]
++    message_map: list[int | dict]
++    events: list[dict]
++    metrics: dict
++
++
++def _measure(message: dict) -> tuple[int, int]:
++    payload = json.dumps({key: value for key, value in message.items() if key != "extra"},
++                         ensure_ascii=False, separators=(",", ":"))
++    return len(_TOKEN.findall(payload)), len(payload.encode("utf-8"))
++
++
++def _call_ids(message: dict) -> list[str]:
++    return [
++        call["id"] for call in message.get("tool_calls") or []
++        if isinstance(call, dict) and isinstance(call.get("id"), str) and call["id"]
++    ]
++
++
++def _complete_turns(messages: list[dict]) -> dict[int, int]:
++    calls = Counter(call_id for message in messages for call_id in _call_ids(message))
++    results = Counter(message.get("tool_call_id") for message in messages if message.get("role") == "tool")
++    turns = {}
++    for index, message in enumerate(messages):
++        if message.get("role") != "assistant":
++            continue
++        ids = _call_ids(message)
++        if not ids or len(ids) != len(message["tool_calls"]):
++            continue
++        end = index + len(ids)
++        observations = messages[index + 1:end + 1]
++        received = [obs.get("tool_call_id") for obs in observations if obs.get("role") == "tool"]
++        if Counter(ids) == Counter(received) and all(calls[key] == results[key] == 1 for key in ids):
++            turns[index] = end
++    return turns
++
++
++def _case_states(events: list[dict], instance_id: str, message_count: int) -> dict[str, tuple[dict, int, int]]:
++    states = {}
++    for event in events:
++        kind = event.get("event_type")
++        error_id = event.get("error_id")
++        span = event.get("message_range")
++        if (event.get("schema_version") != 1 or event.get("instance_id") != instance_id
++                or kind not in ("error_observed", "case_closed")
++                or not isinstance(error_id, str) or not error_id
++                or not isinstance(span, (list, tuple)) or len(span) != 2
++                or any(type(index) is not int for index in span)):
++            continue
++        start, end = span
++        if not 0 <= start <= end < message_count:
++            continue
++        states[error_id] = event, start, end
++    return states
++
++
++def _brief(value: object, limit: int) -> str:
++    if isinstance(value, (list, tuple)):
++        value = " | ".join(item for item in value if isinstance(item, str))
++    if not isinstance(value, str):
++        return ""
++    value = " ".join(value.split())
++    return value if len(value) <= limit else value[:limit - 3] + "..."
++
++
++def compact_context(
++    messages: list[dict],
++    events: list[dict],
++    instance_id: str,
++    config: EvictionConfig,
++    *,
++    query_index: int,
++) -> QueryContext:
++    """Build one query view without mutating the original messages or closure events."""
++    sizes = [_measure(message) for message in messages]
++    tokens = before_tokens = sum(size[0] for size in sizes)
++    byte_count = before_bytes = sum(size[1] for size in sizes)
++    replacements: dict[int, tuple[int, dict, dict]] = {}
++    budget = config.context_token_budget
++    if budget and tokens > budget:
++        assistants = [i for i, msg in enumerate(messages) if msg.get("role") == "assistant"]
++        recent_start = assistants[max(0, len(assistants) - config.context_keep_recent_turns)] if assistants else 0
++        turns = _complete_turns(messages)
++        states = _case_states(events, instance_id, len(messages))
++        closed = sorted(
++            (start, end, error_id, event)
++            for error_id, (event, start, end) in states.items()
++            if event["event_type"] == "case_closed" and event.get("closed") is True
++        )
++        closed_ids = {item[2] for item in closed}
++        protected = {
++            index
++            for error_id, (_, start, end) in states.items() if error_id not in closed_ids
++            for index in range(start, end + 1)
++        }
++        for start, end, error_id, event in closed:
++            if tokens <= budget:
++                break
++            span = range(start, end + 1)
++            if end >= recent_start or not protected.isdisjoint(span):
++                continue
++            cursor = start
++            while cursor <= end and cursor in turns:
++                cursor = turns[cursor] + 1
++            if cursor != end + 1:
++                continue
++            signature = _brief(event.get("error_signature"), 160)
++            attempted = _brief(event.get("attempted_solution"), 220)
++            outcome = _brief(event.get("outcome"), 150)
++            note = _brief(event.get("summary"), 300)
++            details = [f"{label}: {value}" for label, value in (
++                ("Error", signature), ("Attempt", attempted), ("Outcome", outcome), ("Note", note)
++            ) if value]
++            if not details:
++                continue
++            summary = "[Closed failure history] " + " ".join(details)
++            message = {"role": "user", "content": summary}
++            summary_tokens, summary_bytes = _measure(message)
++            token_savings = sum(sizes[i][0] for i in span) - summary_tokens
++            byte_savings = sum(sizes[i][1] for i in span) - summary_bytes
++            if token_savings <= 0:
++                continue
++            record = {
++                "schema_version": 1, "instance_id": instance_id, "event_type": "context_compacted",
++                "error_id": error_id, "message_range": [start, end], "error_signature": signature or None,
++                "attempted_solution": attempted or None, "outcome": outcome or None, "closed": True,
++                "summary": summary, "retrieval_hits": [], "query_index": query_index,
++                "tokens_before": tokens, "tokens_after": tokens - token_savings,
++                "tokenizer": TOKENIZER,
++            }
++            replacements[start] = end, message, record
++            tokens -= token_savings
++            byte_count -= byte_savings
++            protected.update(span)
++
++    view = []
++    message_map = []
++    index = 0
++    while index < len(messages):
++        if index in replacements:
++            end, message, record = replacements[index]
++            view.append(message)
++            message_map.append({"message_range": [index, end], "error_id": record["error_id"], "message": message})
++            index = end + 1
++        else:
++            view.append(messages[index])
++            message_map.append(index)
++            index += 1
++    retained_ids = [call_id for message in view for call_id in _call_ids(message)]
++    compacted = [record | {"retained_tool_call_ids": retained_ids} for _, _, record in replacements.values()]
++    return QueryContext(view, message_map, compacted, {
++        "query_index": query_index, "raw_prefix_length": len(messages), "tokenizer": TOKENIZER,
++        "tokens_before": before_tokens, "tokens_after": tokens,
++        "message_json_bytes_before": before_bytes, "message_json_bytes_after": byte_count,
++        "messages_before": len(messages), "messages_after": len(view),
++        "removed_original_messages": len(messages) - len(view) + len(compacted),
++        "summaries_inserted": len(compacted), "budget": budget, "budget_met": not budget or tokens <= budget,
++    })
+diff --git a/scripts/context_eviction_agent.py b/scripts/context_eviction_agent.py
+new file mode 100644
+index 0000000..ba1675f
+--- /dev/null
++++ b/scripts/context_eviction_agent.py
+@@ -0,0 +1,65 @@
++"""Mergeable mini-SWE-agent base class for component two."""
++
++from copy import deepcopy
++from dataclasses import asdict
++
++from context_eviction import TOKENIZER, EvictionConfig, compact_context
++from minisweagent.run.benchmarks.utils.common import ProgressTrackingAgent
++
++
++class ContextEvictionAgent(ProgressTrackingAgent):
++    def __init__(
++        self, *args, context_token_budget: int = 12_000, context_keep_recent_turns: int = 2, **kwargs
++    ):
++        super().__init__(*args, **kwargs)
++        self.eviction_config = EvictionConfig(context_token_budget, context_keep_recent_turns)
++        self.component_events: list[dict] = []
++        self.instance_memory: dict = {}
++        self.context_queries: list[dict] = []
++        self._raw_query_messages: list[dict] | None = None
++
++    def run(self, task: str = "", **kwargs) -> dict:
++        self.component_events.clear()
++        self.instance_memory.clear()
++        self.context_queries.clear()
++        return super().run(task, **kwargs)
++
++    @property
++    def raw_messages(self) -> list[dict]:
++        if self._raw_query_messages is not None:
++            return self._raw_query_messages
++        return self.messages
++
++    def before_query(self) -> None:
++        """Optional experience hook. Append messages and events before building the query view."""
++
++    def query(self) -> dict:
++        self.before_query()
++        raw = self.messages
++        context = compact_context(
++            raw, self.component_events, self.instance_id, self.eviction_config, query_index=self.n_calls + 1,
++        )
++        view = deepcopy(context.messages)
++        view_size = len(view)
++        previous_calls = self.n_calls
++        # DefaultAgent owns all limits and appends the response through the usual path.
++        self._raw_query_messages = raw
++        self.messages = view
++        try:
++            return super().query()
++        finally:
++            self.messages = raw
++            self._raw_query_messages = None
++            raw.extend(view[view_size:])
++            if self.n_calls > previous_calls:
++                self.component_events.extend(context.events)
++                self.context_queries.append(context.metrics | {"message_map": context.message_map})
++
++    def serialize(self, *extra_dicts: dict) -> dict:
++        return super().serialize(*extra_dicts, {
++            "messages": self.raw_messages,
++            "component_events": self.component_events,
++            "context_eviction": asdict(self.eviction_config) | {
++                "tokenizer": TOKENIZER, "queries": self.context_queries,
++            },
++        })
+diff --git a/scripts/context_replay_cases.json b/scripts/context_replay_cases.json
+new file mode 100644
+index 0000000..1731631
+--- /dev/null
++++ b/scripts/context_replay_cases.json
+@@ -0,0 +1,91 @@
++{
++  "astropy__astropy-14182": [
++    {
++      "error_id": "probe-missing-output",
++      "message_range": [12, 14],
++      "observed_after": 13,
++      "closed_after": 17,
++      "error_signature": "TypeError: io_write() missing required positional argument 'filename'",
++      "attempted_solution": "Call Table.write without a destination",
++      "outcome": "Probe error resolved",
++      "summary": "Passing io.StringIO as the destination reached the separate header_rows error."
++    },
++    {
++      "error_id": "probe-format-name",
++      "message_range": [21, 22],
++      "observed_after": 22,
++      "closed_after": 24,
++      "error_signature": "ValueError: ascii.fixed_width not accepted by ascii.write",
++      "attempted_solution": "Pass the registry-style prefixed format to ascii.write",
++      "outcome": "Probe error resolved",
++      "summary": "Using format='fixed_width' with ascii.write produced the name and unit header rows."
++    },
++    {
++      "error_id": "probe-table-columns",
++      "message_range": [27, 33],
++      "observed_after": 28,
++      "closed_after": 35,
++      "error_signature": "AttributeError: QTable has no attribute 'cols'",
++      "attempted_solution": "Access tbl.cols when manually setting up a FixedWidth writer",
++      "outcome": "Probe error resolved",
++      "summary": "Use list(tbl.columns.values()) and initialize writer header/data columns. The revised probe printed both header rows and data."
++    }
++  ],
++  "django__django-11019": [
++    {
++      "error_id": "ordered-set-update",
++      "message_range": [20, 23],
++      "observed_after": 21,
++      "closed_after": 25,
++      "error_signature": "AttributeError: OrderedSet has no attribute 'update'",
++      "attempted_solution": "Apply bulk update to OrderedSet while collecting media assets",
++      "outcome": "Probe error resolved",
++      "summary": "Read the OrderedSet implementation, then changed the repro path to add items one at a time. The media rendering repro completed."
++    },
++    {
++      "error_id": "pytest-unavailable",
++      "message_range": [38, 39],
++      "observed_after": 39,
++      "closed_after": 41,
++      "error_signature": "No module named pytest in testbed",
++      "attempted_solution": "Run forms media tests with python -m pytest",
++      "outcome": "Test runner issue resolved",
++      "summary": "Django's tests/runtests.py executed the media tests. The test failures reported by that command are a separate issue."
++    },
++    {
++      "error_id": "unzip-unavailable",
++      "message_range": [46, 47],
++      "observed_after": 47,
++      "closed_after": 49,
++      "error_signature": "unzip: command not found",
++      "attempted_solution": "Extract the downloaded wheel with unzip",
++      "outcome": "Extraction error resolved",
++      "summary": "Python zipfile extracted the wheel, allowing the comparison source to be inspected."
++    },
++    {
++      "error_id": "forms-suite-failures",
++      "message_range": [72, 73],
++      "observed_after": 73,
++      "error_signature": "forms_tests reports multiple failures and an error",
++      "attempted_solution": "Run the full forms test suite with the current patch"
++    }
++  ],
++  "astropy__astropy-12907": [
++    {
++      "error_id": "compound-suite-failures",
++      "message_range": [13, 14],
++      "observed_after": 14,
++      "error_signature": "Compound-model tests fail",
++      "attempted_solution": "Run the separable and compound-model suites after the patch"
++    }
++  ],
++  "django__django-10914": [
++    {
++      "error_id": "tempfile-cleanup",
++      "message_range": [35, 36],
++      "observed_after": 36,
++      "error_signature": "FileNotFoundError during TemporaryUploadedFile cleanup",
++      "attempted_solution": "Probe on-disk file permissions for UploadedFile variants"
++    }
++  ]
++}
+diff --git a/scripts/tests/test_context_eviction.py b/scripts/tests/test_context_eviction.py
+new file mode 100644
+index 0000000..77f741c
+--- /dev/null
++++ b/scripts/tests/test_context_eviction.py
+@@ -0,0 +1,157 @@
++import json
++import runpy
++from pathlib import Path
++
++import pytest
++
++from context_eviction import EvictionConfig, compact_context
++
++
++def turn(*ids: str, content: str = "failed execution " * 300) -> list[dict]:
++    return [
++        {"role": "assistant", "content": None, "tool_calls": [{"id": call_id} for call_id in ids]},
++        *[{"role": "tool", "tool_call_id": call_id, "content": content} for call_id in ids],
++    ]
++
++
++def case(error_id: str, start: int, end: int, **changes: object) -> dict:
++    return {
++        "schema_version": 1, "instance_id": "task", "error_id": error_id,
++        "event_type": "case_closed", "message_range": [start, end],
++        "error_signature": "AssertionError", "attempted_solution": ["Changed input conversion"],
++        "outcome": "rolled_back", "closed": True, "summary": "Original conversion restored.",
++        "retrieval_hits": [],
++    } | changes
++
++
++PROMPTS = [{"role": "system", "content": "System"}, {"role": "user", "content": "Original task"}]
++
++
++def test_complete_parallel_turn_is_replaced_and_raw_history_is_preserved() -> None:
++    raw = PROMPTS + turn("a", "b") + turn("c") + turn("d") + turn("e")
++    serialized = json.dumps(raw)
++    events = [case("old-failure", 2, 4), case("recent", 7, 8)]
++    result = compact_context(raw, events, "task", EvictionConfig(100, 2), query_index=4)
++    assert json.dumps(raw) == serialized
++    assert result.messages[:2] == PROMPTS
++    assert result.messages[3:] == raw[5:]
++    assert "AssertionError" in result.messages[2]["content"]
++    assert "Original conversion restored." in result.messages[2]["content"]
++    assert result.events[0]["retained_tool_call_ids"] == ["c", "d", "e"]
++    assert result.events[0]["message_range"] == [2, 4]
++    assert result.events[0]["query_index"] == 4
++    assert result.metrics["removed_original_messages"] == 3
++    assert result.metrics["tokens_after"] < result.metrics["tokens_before"]
++    assert result.metrics["message_json_bytes_after"] < result.metrics["message_json_bytes_before"]
++    assert result.metrics["budget_met"] is False
++
++
++@pytest.mark.parametrize(("events",), [
++    ([case("partial-assistant", 2, 3)],),
++    ([case("only-result", 3, 4)],),
++    ([case("task-is-protected", 1, 4)],),
++    ([case("other-task", 2, 4, instance_id="other")],),
++    ([case("reopened", 2, 4), case("reopened", 2, 3, event_type="error_observed", closed=False)],),
++    ([case("overlap", 2, 4), case("open", 3, 3, event_type="error_observed", closed=False)],),
++    ([case("unknown-status", 2, 4, closed="true")],),
++    ([case("outside-raw-history", 2, 999)],),
++])
++def test_ineligible_cases_keep_all_original_messages(events: list[dict]) -> None:
++    raw = PROMPTS + turn("a", "b") + turn("c") + turn("d")
++    result = compact_context(raw, events, "task", EvictionConfig(100, 1), query_index=3)
++    assert result.messages == raw
++    assert result.message_map == list(range(len(raw)))
++    assert result.events == []
++    assert result.metrics["tokens_before"] == result.metrics["tokens_after"]
++
++
++def test_overlapping_closed_cases_only_replace_one_copy() -> None:
++    raw = PROMPTS + turn("a") + turn("b") + turn("c") + turn("d")
++    events = [case("first", 2, 5), case("overlap", 4, 7)]
++    result = compact_context(raw, events, "task", EvictionConfig(100, 1), query_index=4)
++    assert [event["error_id"] for event in result.events] == ["first"]
++    assert result.messages[3:] == raw[6:]
++    summary = result.message_map[2]
++    assert summary["message_range"] == [2, 5]
++    assert summary["message"] == result.messages[2]
++
++
++def test_disabled_sufficient_budget_and_nonshrinking_summary_leave_input_intact() -> None:
++    raw = PROMPTS + turn("short", content="x") + turn("recent")
++    events = [case("short", 2, 3, summary="A" * 300)]
++    for budget in (0, 50_000, 1):
++        result = compact_context(raw, events, "task", EvictionConfig(budget, 1), query_index=2)
++        assert result.messages == raw
++        assert result.events == []
++
++
++def test_duplicate_tool_id_across_turns_blocks_eviction() -> None:
++    raw = PROMPTS + turn("duplicate") + turn("duplicate") + turn("recent")
++    result = compact_context(raw, [case("would-orphan", 2, 3)], "task", EvictionConfig(1, 1), query_index=3)
++    assert result.messages == raw
++    assert result.events == []
++
++
++@pytest.mark.parametrize(("damage", "error"), [
++    ("premature_closure", "lacks a prior matching closure"),
++    ("missing_tool_result", "incomplete coverage or unpaired tools"),
++])
++def test_replay_audit_rejects_tampered_evidence(tmp_path: Path, damage: str, error: str) -> None:
++    script = runpy.run_path(str(Path(__file__).resolve().parents[1] / "Replay-ContextEviction.py"))
++    raw = PROMPTS + turn("failed") + turn("recent") + turn("next")
++    source = tmp_path / "record.traj.json"
++    source.write_text(json.dumps({
++        "instance_id": "task", "trajectory_format": "mini-swe-agent-1.1",
++        "info": {"exit_status": "Submitted"}, "messages": raw,
++    }), encoding="utf-8")
++    replay, counts = script["_replay"](
++        source, [case("closed", 2, 3, observed_after=3, closed_after=3)], EvictionConfig(100, 1)
++    )
++    assert counts["compacted_queries"] == 1
++    assert script["_audit"](replay, raw)["query_prefixes_checked"] == 3
++    if damage == "premature_closure":
++        replay["closure_event_timeline"][-1]["available_after"] = 6
++    else:
++        replay["context_eviction"]["queries"][-1]["message_map"].remove(5)
++    with pytest.raises(ValueError, match=error):
++        script["_audit"](replay, raw)
++
++
++def test_inherited_query_passes_compacted_view_but_saves_full_trajectory(tmp_path: Path) -> None:
++    from context_eviction_agent import ContextEvictionAgent
++    from minisweagent.environments.local import LocalEnvironment
++    from minisweagent.exceptions import LimitsExceeded
++    from minisweagent.models.test_models import DeterministicToolcallModel, make_toolcall_output
++    from minisweagent.run.benchmarks.utils.batch_progress import RunBatchProgressManager
++
++    class RecordingModel(DeterministicToolcallModel):
++        def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
++            self.received = messages.copy()
++            return super().query(messages, **kwargs)
++
++    response = make_toolcall_output("continue", [{"id": "next"}], [])
++    model = RecordingModel(outputs=[response])
++    agent = ContextEvictionAgent(
++        model, LocalEnvironment(), progress_manager=RunBatchProgressManager(1), instance_id="task",
++        system_template="System", instance_template="Task", step_limit=1, cost_limit=0,
++        context_token_budget=100, context_keep_recent_turns=1,
++    )
++    raw = PROMPTS + turn("closed") + turn("recent")
++    agent.add_messages(*raw)
++    agent.component_events.append(case("closed", 2, 3))
++    assert agent.query()["content"] == "continue"
++    assert model.received[:2] == PROMPTS
++    assert model.received[2]["content"].startswith("[Closed failure history]")
++    assert model.received[3:] == raw[4:]
++    assert agent.raw_messages[:-1] == raw
++    assert agent.raw_messages[-1]["content"] == "continue"
++    with pytest.raises(LimitsExceeded):
++        agent.query()
++    assert agent.n_calls == 1
++    assert agent.cost == 1
++    dest = tmp_path / "instance.traj.json"
++    agent.save(dest, {"instance_id": "task"})
++    serialized = json.loads(dest.read_text(encoding="utf-8"))
++    assert serialized["messages"] == agent.raw_messages
++    assert len(serialized["context_eviction"]["queries"]) == 1
++    assert serialized["component_events"][-1]["event_type"] == "context_compacted"
+diff --git a/scripts/tests/test_context_eviction_handoff.py b/scripts/tests/test_context_eviction_handoff.py
+new file mode 100644
+index 0000000..6e2cb79
+--- /dev/null
++++ b/scripts/tests/test_context_eviction_handoff.py
+@@ -0,0 +1,115 @@
++import json
++from pathlib import Path
++
++from context_eviction_agent import ContextEvictionAgent
++from minisweagent.environments.local import LocalEnvironment
++from minisweagent.models.test_models import DeterministicToolcallModel, make_toolcall_output
++from minisweagent.run.benchmarks.utils.batch_progress import RunBatchProgressManager
++
++
++class FixtureEnvironment(LocalEnvironment):
++    def execute(self, action: dict, cwd: str = "") -> dict:
++        code, output = {
++            "probe": (1, "ImportError: module unavailable\n" + "traceback line\n" * 350),
++            "verify": (0, "Import succeeded after restoring the expected module path"),
++            "independent": (1, "AssertionError in another test"),
++            "continue": (0, "Second failure still under investigation"),
++        }[action["command"]]
++        return {"returncode": code, "output": output, "exception_info": None}
++
++
++class RecordingModel(DeterministicToolcallModel):
++    def __init__(self, **kwargs):
++        super().__init__(**kwargs)
++        self.received = []
++
++    def query(self, messages: list[dict], **kwargs) -> dict:
++        self.received.append([dict(message) for message in messages])
++        messages[0]["content"] = "Provider changed the request copy"
++        return super().query(messages, **kwargs)
++
++
++class ExampleCombinedAgent(ContextEvictionAgent):
++    """Fixture for the member-two hooks and the shared event contract."""
++
++    def _emit(self, kind: str, error_id: str, message_range: list[int], **changes) -> None:
++        self.component_events.append({
++            "schema_version": 1, "instance_id": self.instance_id, "event_type": kind,
++            "error_id": error_id, "message_range": message_range, "error_signature": None,
++            "attempted_solution": None, "outcome": None, "closed": False, "summary": None,
++            "retrieval_hits": [],
++        } | changes)
++
++    def before_query(self) -> None:
++        if self.n_calls == 3:
++            self.add_messages(self.model.format_message(role="user", content="Experience: retain the module path."))
++            self._emit("experience_retrieved", "import", [2, 3], closed=True, retrieval_hits=["import"])
++
++    def execute_actions(self, message: dict) -> list[dict]:
++        start = len(self.raw_messages) - 1
++        observations = super().execute_actions(message)
++        span = [start, len(self.raw_messages) - 1]
++        command = message["extra"]["actions"][0]["command"]
++        observation = observations[0]["extra"]
++        if command == "probe" and observation["returncode"] == 1:
++            self.instance_memory["import"] = span
++            self._emit("error_observed", "import", span, error_signature="ImportError")
++        if command == "verify" and observation["returncode"] == 0:
++            self._emit(
++                "case_closed", "import", self.instance_memory["import"], closed=True,
++                error_signature="ImportError", attempted_solution="Restore the expected module path",
++                outcome="resolved", summary=observation["raw_output"],
++            )
++        if command == "independent":
++            self._emit("error_observed", "assertion", span, error_signature="AssertionError")
++        return observations
++
++
++def _case(output: Path, budget: int) -> tuple[dict, list[list[dict]]]:
++    outputs = [
++        make_toolcall_output(None, [{
++            "id": command, "type": "function",
++            "function": {"name": "bash", "arguments": json.dumps({"command": command})},
++        }], [{"command": command, "tool_call_id": command}])
++        for command in ("probe", "verify", "independent", "continue")
++    ]
++    model = RecordingModel(outputs=outputs)
++    progress = RunBatchProgressManager(1)
++    progress.on_instance_start("handoff-fixture")
++    agent = ExampleCombinedAgent(
++        model, FixtureEnvironment(), progress_manager=progress, instance_id="handoff-fixture",
++        system_template="Original system prompt", instance_template="{{ task }}",
++        step_limit=4, cost_limit=0, output_path=output, context_token_budget=budget,
++    )
++    result = agent.run("Investigate both observed errors.")
++    assert result["exit_status"] == "LimitsExceeded"
++    saved = json.loads(output.read_text(encoding="utf-8"))
++    return saved, model.received
++
++
++def test_member_two_events_drive_full_query_and_trajectory_handoff(tmp_path: Path) -> None:
++    off, off_queries = _case(tmp_path / "disabled.traj.json", 0)
++    on, on_queries = _case(tmp_path / "enabled.traj.json", 400)
++    events = on["component_events"]
++    assert [event["event_type"] for event in events] == [
++        "error_observed", "case_closed", "error_observed", "experience_retrieved", "context_compacted",
++    ]
++    assert [event["message_range"] for event in events[:3]] == [[2, 3], [2, 3], [6, 7]]
++    assert events[-1]["query_index"] == 4
++    assert events[-1]["retained_tool_call_ids"] == ["verify", "independent"]
++    assert [[(msg["role"], msg["content"]) for msg in query] for query in on_queries[:3]] == [
++        [(msg["role"], msg["content"]) for msg in query] for query in off_queries[:3]
++    ]
++    assert [message["tool_call_id"] for message in on_queries[3] if message["role"] == "tool"] == [
++        "verify", "independent",
++    ]
++    assert "Import succeeded" in on_queries[3][2]["content"]
++    assert on_queries[3][-1]["content"] == "Experience: retain the module path."
++    assert off_queries[3][3]["tool_call_id"] == "probe"
++    assert [(msg["role"], msg["content"]) for msg in on["messages"]] == [
++        (msg["role"], msg["content"]) for msg in off["messages"]
++    ]
++    assert on["messages"][0]["content"] == "Original system prompt"
++    assert on["messages"][3]["tool_call_id"] == "probe"
++    assert on["context_eviction"]["queries"][-1]["tokens_after"] < off["context_eviction"]["queries"][-1]["tokens_after"]
++    assert all(event["event_type"] != "context_compacted" for event in off["component_events"])
