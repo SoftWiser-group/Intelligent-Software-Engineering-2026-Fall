@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM 推理实验分析 · 教学模拟数据</title>
+<style>
+  :root{
+    --bg:#f2f5f7;
+    --panel:#ffffff;
+    --ink:#16212c;
+    --muted:#5c6c7c;
+    --line:#dbe3e9;
+    --accent:#0f6b63;
+    --accent-soft:#e4f0ee;
+    --warn:#9a5710;
+    --warn-soft:#fdf2e2;
+    --ghost:.13;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,-apple-system,sans-serif;
+    font-size:15px;
+    line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1400px;margin:0 auto;padding:22px 28px 46px}
+
+  /* ---------- banner ---------- */
+  .banner{
+    display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+    background:var(--warn-soft);
+    border:1px solid #eccf9f;
+    border-left:6px solid var(--warn);
+    border-radius:6px;
+    padding:9px 14px;
+    margin-bottom:16px;
+    color:#6d3f0c;
+    font-size:14px;
+  }
+  .banner strong{letter-spacing:.04em}
+  .banner .sep{color:#c9a878}
+
+  header.top{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:16px}
+  h1{font-size:25px;line-height:1.3;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13.5px;margin:0}
+  .stamp{
+    font-size:12.5px;color:#6d3f0c;background:var(--warn-soft);
+    border:1px solid #eccf9f;border-radius:999px;padding:4px 12px;white-space:nowrap;
+  }
+
+  /* ---------- layout ---------- */
+  main{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:18px;align-items:start}
+  @media (max-width:1120px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+  .card-head{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:13px 18px;border-bottom:1px solid var(--line);
+  }
+  .card-head h2{font-size:15.5px;margin:0;font-weight:600}
+  .card-head .hint{font-size:12.5px;color:var(--muted);font-weight:400}
+  .head-actions{display:flex;align-items:center;gap:9px}
+  .export-btn{
+    font:inherit;font-size:12.5px;color:#fff;background:var(--accent);
+    border:1px solid var(--accent);border-radius:5px;padding:5px 13px;cursor:pointer;
+    white-space:nowrap;
+  }
+  .export-btn:hover{background:#0b574f;border-color:#0b574f}
+  .export-btn:active{transform:translateY(1px)}
+  .export-status{font-size:12px;color:var(--accent)}
+
+  /* ---------- chart ---------- */
+  .chart-card{padding-bottom:8px}
+  #chart{display:block;width:100%;height:auto}
+  .tick{font-size:12px;fill:var(--muted)}
+  .axis-title{font-size:13px;fill:var(--ink);font-weight:600;letter-spacing:.02em}
+  .unit-note{font-size:11.5px;fill:#7d8b98}
+  .grid{stroke:#e6ecf1;stroke-width:1}
+  .axis{stroke:#9fb0bd;stroke-width:1.2}
+
+  .pt{cursor:pointer;transition:opacity .16s ease}
+  .pt .dot{stroke:#ffffff;stroke-width:1.6}
+  .pt .pt-label{
+    font-size:12px;font-weight:600;fill:var(--ink);
+    paint-order:stroke;stroke:#ffffff;stroke-width:3px;stroke-linejoin:round;
+  }
+  .pt .ring{fill:none;stroke:var(--accent);stroke-width:2;opacity:0;transition:opacity .12s}
+  .pt.sel .ring{opacity:1}
+  .pt.sel .pt-label{fill:var(--accent)}
+  .pt:focus{outline:none}
+  .pt:focus .ring{opacity:.85;stroke-dasharray:3 3}
+  .pt.dim{opacity:var(--ghost);pointer-events:none}
+  .pt:hover .dot{stroke:#16212c}
+  .anno-box{fill:#fffdf7;stroke:#e3cda6;stroke-width:1.2}
+  .anno-line{stroke:#c9a878;stroke-width:1.2;stroke-dasharray:4 3}
+  .anno-text{font-size:11.5px;fill:#7a4a10}
+
+  /* ---------- side ---------- */
+  .side{display:flex;flex-direction:column;gap:18px}
+  .pad{padding:14px 18px 16px}
+  .fgroup{margin-bottom:12px}
+  .fgroup:last-child{margin-bottom:0}
+  .flabel{display:block;font-size:12px;color:var(--muted);letter-spacing:.06em;margin-bottom:6px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{
+    font:inherit;font-size:13px;color:var(--ink);background:#f4f7f9;
+    border:1px solid var(--line);border-radius:5px;padding:4px 11px;cursor:pointer;
+    min-width:44px;text-align:center;
+  }
+  .chip:hover{border-color:#b9c7d2}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .frow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
+  .count{font-size:12.5px;color:var(--muted)}
+  .reset{font:inherit;font-size:12.5px;color:var(--accent);background:none;border:none;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+
+  .legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
+  .lg{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+  .lg i{display:inline-block;border-radius:50%;background:var(--accent);flex:0 0 auto}
+  .lg.warn i{background:var(--warn)}
+  .lg b{color:var(--ink);font-weight:600;font-size:11.5px}
+
+  .detail-empty{color:var(--muted);font-size:13px;padding:4px 0 6px}
+  .d-head{display:flex;align-items:center;gap:9px;margin-bottom:12px}
+  .d-head .rid{font-size:17px;font-weight:700;letter-spacing:.01em}
+  .d-head .chip2{font-size:12px;background:var(--accent-soft);color:var(--accent);border-radius:4px;padding:2px 8px;font-weight:600}
+  .kv{display:grid;grid-template-columns:1fr auto;gap:7px 12px;font-size:13.5px}
+  .kv dt{color:var(--muted);margin:0}
+  .kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+  .kv dd .u{color:var(--muted);font-weight:400;font-size:12px;margin-left:3px}
+  .flag{margin-top:12px;font-size:12.5px;color:#6d3f0c;background:var(--warn-soft);border:1px solid #eccf9f;border-radius:5px;padding:7px 10px}
+  .src{margin-top:10px;font-size:11.5px;color:#8a97a3}
+
+  /* ---------- table ---------- */
+  .table-card{margin-top:18px;overflow:hidden}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  thead th{
+    font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.03em;
+    text-align:right;padding:10px 16px;border-bottom:1px solid var(--line);white-space:nowrap;
+  }
+  thead th:first-child{text-align:left}
+  thead th .u{font-weight:400;color:#8a97a3}
+  tbody td{padding:9px 16px;text-align:right;border-bottom:1px solid #eef2f5;font-size:14px}
+  tbody td:first-child{text-align:left;font-weight:600}
+  tbody tr{cursor:pointer;transition:background .12s}
+  tbody tr:hover{background:#f7fafb}
+  tbody tr.sel{background:var(--accent-soft)}
+  tbody tr.dim{opacity:.42}
+  tbody td .sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
+  .badge{display:inline-block;font-size:11px;border-radius:4px;padding:1px 7px;background:var(--warn-soft);color:#6d3f0c;border:1px solid #eccf9f;white-space:nowrap}
+
+  /* ---------- breakdown ---------- */
+  .breakdown-card{margin-top:18px}
+  #breakdown svg{display:block;width:100%;height:auto}
+  .caveat{
+    margin:12px 0 0;font-size:12.5px;color:#6d3f0c;background:var(--warn-soft);
+    border:1px solid #eccf9f;border-radius:5px;padding:9px 12px;line-height:1.65;
+  }
+  .caveat b{color:#8a4d0a}
+
+  /* ---------- notes / conclusions ---------- */
+  .conclusions{margin-top:18px}
+  .conclusions ol{margin:6px 0 0;padding-left:22px}
+  .conclusions li{margin-bottom:10px}
+  .conclusions li:last-child{margin-bottom:0}
+  .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:8px;font-weight:400;vertical-align:2px}
+  .notes{margin-top:18px;font-size:12.5px;color:var(--muted);line-height:1.75}
+  .notes ul{margin:6px 0 0;padding-left:20px}
+  .notes b{color:var(--ink);font-weight:600}
+  footer{margin-top:22px;font-size:11.5px;color:#93a0ac}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="banner">
+    <strong>教学模拟数据</strong>
+    <span class="sep">|</span>
+    <span>未运行真实 LLM 基准 · 模型 teaching-llm · 数据集 synthetic_prompts_v1 · 30 条请求 / 组</span>
+  </div>
+
+  <header class="top">
+    <div>
+      <h1>LLM 推理实验：TTFT p95 与吞吐</h1>
+      <p class="sub">组会材料 · 6 组配置的描述性对照 · llm_006 附 q027 单请求耗时拆分（教学模拟）</p>
+    </div>
+    <span class="stamp">单位：延迟 ms · 吞吐 tokens/s</span>
+  </header>
+
+  <main>
+    <section class="card chart-card">
+      <div class="card-head">
+        <h2>散点：横轴 TTFT p95 (ms) × 纵轴输出吞吐 (tokens/s)</h2>
+        <div class="head-actions">
+          <span class="export-status" id="export-status" role="status" aria-live="polite"></span>
+          <button class="export-btn" id="export-svg" type="button">导出组会 SVG</button>
+        </div>
+      </div>
+      <div id="scatter"></div>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <div class="card-head"><h2>筛选</h2><span class="hint">并发 / 批大小</span></div>
+        <div class="pad">
+          <div class="fgroup">
+            <span class="flabel">并发 C</span>
+            <div class="chips" id="chips-c">
+              <button class="chip on" type="button" data-kind="c" data-val="all">全部</button>
+              <button class="chip" type="button" data-kind="c" data-val="1">1</button>
+              <button class="chip" type="button" data-kind="c" data-val="4">4</button>
+              <button class="chip" type="button" data-kind="c" data-val="8">8</button>
+              <button class="chip" type="button" data-kind="c" data-val="16">16</button>
+            </div>
+          </div>
+          <div class="fgroup">
+            <span class="flabel">最大批大小 B</span>
+            <div class="chips" id="chips-b">
+              <button class="chip on" type="button" data-kind="b" data-val="all">全部</button>
+              <button class="chip" type="button" data-kind="b" data-val="1">1</button>
+              <button class="chip" type="button" data-kind="b" data-val="4">4</button>
+              <button class="chip" type="button" data-kind="b" data-val="8">8</button>
+              <button class="chip" type="button" data-kind="b" data-val="16">16</button>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="count" id="count">匹配 6 / 6 组</span>
+            <button class="reset" type="button" id="reset">重置</button>
+          </div>
+
+          <div class="legend" id="legend"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>配置与指标</h2><span class="hint">点击散点或表格行</span></div>
+        <div class="pad" id="detail">
+          <div class="detail-empty">尚未选择实验。点击散点或下方对照表中的任一行，查看该配置的完整指标。</div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <section class="card table-card">
+    <div class="card-head">
+      <h2>配置对照表</h2>
+      <span class="hint">数值取自 metrics.csv，并与各 .log 的 SUMMARY 核对一致</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>实验</th>
+          <th>并发 C</th>
+          <th>批大小 B</th>
+          <th>TTFT p95 <span class="u">(ms)</span></th>
+          <th>E2E p95 <span class="u">(ms)</span></th>
+          <th>吞吐 <span class="u">(tokens/s)</span></th>
+          <th>观测窗口 <span class="u">(s)</span></th>
+          <th>状态</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </section>
+
+  <section class="card breakdown-card">
+    <div class="card-head">
+      <h2>llm_006 · q027 单请求耗时拆分</h2>
+      <span class="hint">来源：llm_006.log / q027 · 教学模拟数据</span>
+    </div>
+    <div class="pad">
+      <div id="breakdown"></div>
+      <p class="caveat">
+        <b>证据边界：</b>这是 30 条请求中的一条，只说明该请求自身的耗时构成；不能据此推断整批 p95 的来源，也不能把排队占比当作并发或批大小导致延迟的证据。根因待验证。
+      </p>
+      <p class="src">加法核对：1280 + 120 = 1400（TTFT）；1400 + 640 = 2040（E2E）。</p>
+    </div>
+  </section>
+
+  <section class="card conclusions">
+    <div class="card-head"><h2>三条读图提示</h2><span class="tag">描述性 · 不作因果</span></div>
+    <div class="pad">
+      <ol>
+        <li><b>吞吐与 TTFT p95 在本次 6 组里同向上升。</b>从 C1·B1 的 320 tokens/s、96 ms，到 C16·B16 的 1280 tokens/s、1400 ms。这是模拟样本排布出的走势，不能说明并发或批大小“导致”了延迟升高。</li>
+        <li><b>并发固定为 4、只改批大小的对照：<span style="white-space:nowrap">B1 → B4</span>。</b>吞吐 480 → 640 tokens/s，TTFT p95 159 → 149 ms（−10 ms）。这是本批唯一保持并发不变的一对，可以直接对照；幅度很小，且仍是模拟数据。</li>
+        <li><b>llm_006 单独标注。</b>吞吐 1280 tokens/s 最高，TTFT p95 1400 ms 约为其余配置的 5–9 倍；已核对 q027 的耗时拆分为排队 1280 + prefill 120 + decode 640 ms，延迟主要落在排队，但单请求不代表整批 p95 的归因，根因待验证。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="notes">
+    <b>口径与限制</b>
+    <ul>
+      <li>指标定义：TTFT = 排队 + prefill；E2E = TTFT + decode；吞吐 = 总输出 tokens ÷ 观测窗口秒数；p95 采用 nearest-rank（30 条请求即第 29 个值）。</li>
+      <li>统一条件：模型 teaching-llm、数据集 synthetic_prompts_v1、每组 30 条请求、输入 512 tokens、输出 128 tokens、均已完成预热（warmup_complete=true）。</li>
+      <li>本批 6 组中并发 C 与最大批大小 B 同步上升，散点上的先后关系不能当作因果证据；图例逐点标注了两者。</li>
+      <li>吞吐 = 总输出 tokens ÷ 各自观测窗口，各组公式一致；观测窗口时长不同（12 s → 3 s）本身不等于口径错误，跨点比较时如实标注即可。真实实验仍应统一负载与测量流程。</li>
+      <li>llm_006（C16·B16）的吞吐最高、TTFT p95 也最高，已核对 q027：排队 1280 ms 占 E2E 的 63%；该拆分来自单条请求，不代表整批 p95 的归因，根因待验证。</li>
+      <li>本页只使用 llm_001–llm_006；上一轮缓存示例（run_001–run_003）不用于本次结论。</li>
+    </ul>
+  </section>
+
+  <footer>教学模拟数据 · 未运行真实模型基准 · 无 GPU、缓存或 OOM 实测信息 · 页面为静态离线文件，无外部依赖</footer>
+</div>
+
+<script>
+"use strict";
+
+const RUNS = [
+  { id:"llm_001", c:1,  b:1,  ttft:96,   e2e:736,  tp:320,  win:12,  flag:"" },
+  { id:"llm_002", c:4,  b:1,  ttft:159,  e2e:799,  tp:480,  win:8,   flag:"" },
+  { id:"llm_003", c:4,  b:4,  ttft:149,  e2e:789,  tp:640,  win:6,   flag:"" },
+  { id:"llm_004", c:8,  b:4,  ttft:260,  e2e:900,  tp:800,  win:4.8, flag:"" },
+  { id:"llm_005", c:8,  b:8,  ttft:290,  e2e:930,  tp:960,  win:4,   flag:"" },
+  { id:"llm_006", c:16, b:16, ttft:1400, e2e:2040, tp:1280, win:3,   flag:"已核对 q027，根因待验证" }
+];
+
+const state = { c:"all", b:"all", sel:null };
+
+/* ---------- chart geometry ---------- */
+const W = 880, H = 520;
+const M = { l:84, r:38, t:34, b:74 };
+const PW = W - M.l - M.r;
+const PH = H - M.t - M.b;
+const XMAX = 1500, YMAX = 1400;
+const sx = v => M.l + (v / XMAX) * PW;
+const sy = v => M.t + (1 - v / YMAX) * PH;
+const NS = "http://www.w3.org/2000/svg";
+
+function mk(tag, attrs, parent){
+  const node = document.createElementNS(NS, tag);
+  for (const k in attrs) node.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+function dotRadius(b){
+  return 6 + Math.log2(b) * 1.5;
+}
+
+function buildChart(){
+  const host = document.getElementById("scatter");
+  const svg = mk("svg", {
+    id:"chart", viewBox:`0 0 ${W} ${H}`, role:"img",
+    "aria-label":"散点图：6 组模拟配置的 TTFT p95 与输出吞吐"
+  }, host);
+
+  /* grid + ticks */
+  for (let v = 0; v <= XMAX; v += 300){
+    mk("line", { x1:sx(v), y1:M.t, x2:sx(v), y2:M.t + PH, class:"grid" }, svg);
+    const t = mk("text", { x:sx(v), y:M.t + PH + 22, class:"tick", "text-anchor":"middle" }, svg);
+    t.textContent = v;
+  }
+  for (let v = 0; v <= YMAX; v += 200){
+    mk("line", { x1:M.l, y1:sy(v), x2:M.l + PW, y2:sy(v), class:"grid" }, svg);
+    const t = mk("text", { x:M.l - 12, y:sy(v) + 4, class:"tick", "text-anchor":"end" }, svg);
+    t.textContent = v;
+  }
+
+  /* axes */
+  mk("line", { x1:M.l, y1:M.t + PH, x2:M.l + PW, y2:M.t + PH, class:"axis" }, svg);
+  mk("line", { x1:M.l, y1:M.t, x2:M.l, y2:M.t + PH, class:"axis" }, svg);
+
+  const xt = mk("text", { x:M.l + PW / 2, y:H - 22, class:"axis-title", "text-anchor":"middle" }, svg);
+  xt.textContent = "TTFT p95 (ms)";
+
+  const yt = mk("text", {
+    x:26, y:M.t + PH / 2, class:"axis-title", "text-anchor":"middle",
+    transform:`rotate(-90 26 ${M.t + PH / 2})`
+  }, svg);
+  yt.textContent = "输出吞吐 (tokens/s)";
+
+  const ut = mk("text", { x:M.l + PW, y:M.t - 14, class:"unit-note", "text-anchor":"end" }, svg);
+  ut.textContent = "点数偏大 = 批大小更大 · 数值均为教学模拟数据";
+
+  /* llm_006 annotation (drawn first, so points sit above the connector end) */
+  const a = RUNS[RUNS.length - 1];
+  const ax = sx(a.ttft), ay = sy(a.tp);
+  const anno = mk("g", {}, svg);
+  mk("line", { x1:ax - 6, y1:ay + 8, x2:ax - 24, y2:ay + 52, class:"anno-line" }, anno);
+  mk("rect", { x:ax - 300, y:ay + 52, width:254, height:56, rx:6, class:"anno-box" }, anno);
+  const an1 = mk("text", { x:ax - 286, y:ay + 74, class:"anno-text" }, anno);
+  an1.textContent = "高吞吐伴随高延迟，";
+  const an2 = mk("text", { x:ax - 286, y:ay + 93, class:"anno-text" }, anno);
+  an2.textContent = "已核对 q027，根因待验证";
+
+  /* points */
+  const pts = mk("g", { id:"points" }, svg);
+  for (const r of RUNS){
+    const px = sx(r.ttft), py = sy(r.tp);
+    const rad = dotRadius(r.b);
+    const g = mk("g", {
+      class:"pt", "data-run":r.id, tabindex:"0", role:"button",
+      "aria-label":`${r.id}，并发 ${r.c}，批大小 ${r.b}，TTFT p95 ${r.ttft} 毫秒，吞吐 ${r.tp} tokens/s`
+    }, pts);
+
+    mk("circle", {
+      cx:px, cy:py, r:rad + 6, class:"hit",
+      fill:"transparent", stroke:"none"
+    }, g);
+    mk("circle", {
+      cx:px, cy:py, r:rad, class:"dot",
+      fill: r.flag ? "#9a5710" : "#0f6b63",
+      "fill-opacity": r.id === "llm_006" ? 0.92 : 0.9
+    }, g);
+    mk("circle", { cx:px, cy:py, r:rad + 5, class:"ring" }, g);
+
+    const anchor = px > M.l + PW - 170 ? "end" : "start";
+    const lx = anchor === "end" ? px - rad - 10 : px + rad + 10;
+    const lab = mk("text", { x:lx, y:py + 4, class:"pt-label", "text-anchor":anchor }, g);
+    lab.textContent = `${r.id} · C=${r.c} · B=${r.b}`;
+  }
+}
+
+/* ---------- table ---------- */
+function buildTable(){
+  const tb = document.getElementById("tbody");
+  for (const r of RUNS){
+    const tr = document.createElement("tr");
+    tr.dataset.run = r.id;
+    tr.tabIndex = 0;
+    tr.innerHTML =
+      `<td>${r.id}</td>` +
+      `<td>${r.c}</td>` +
+      `<td>${r.b}</td>` +
+      `<td>${r.ttft}</td>` +
+      `<td>${r.e2e}</td>` +
+      `<td>${r.tp}</td>` +
+      `<td>${r.win}</td>` +
+      `<td>${r.flag ? '<span class="badge">已核对</span>' : '—'}</td>`;
+    tb.appendChild(tr);
+  }
+}
+
+/* ---------- legend ---------- */
+function buildLegend(){
+  const host = document.getElementById("legend");
+  host.innerHTML = RUNS.map(r => {
+    const d = Math.round(dotRadius(r.b));
+    const cls = r.flag ? "lg warn" : "lg";
+    return `<span class="${cls}"><i style="width:${d}px;height:${d}px"></i>` +
+           `<b>${r.id}</b> C=${r.c} · B=${r.b}</span>`;
+  }).join("");
+}
+
+/* ---------- q027 单请求耗时拆分 ---------- */
+const Q027 = { queue:1280, prefill:120, ttft:1400, decode:640, e2e:2040 };
+
+function buildBreakdown(){
+  const host = document.getElementById("breakdown");
+  const BW = 880, BH = 210;
+  const x0 = 48, barW = 704, barY = 66, barH = 46;
+  const k = barW / Q027.e2e;
+  const wq = Q027.queue * k, wp = Q027.prefill * k, wd = Q027.decode * k;
+
+  const svg = mk("svg", {
+    viewBox:`0 0 ${BW} ${BH}`, role:"img",
+    "aria-label":"q027 单请求耗时拆分：排队 1280 毫秒，prefill 120 毫秒，decode 640 毫秒"
+  }, host);
+
+  const cap = mk("text", { x:x0, y:30, "font-size":12, fill:"#5c6c7c" }, svg);
+  cap.textContent = "q027 单请求 · 各阶段耗时 (ms) · 同一时间轴";
+
+  /* TTFT boundary tick */
+  const bx = x0 + wq + wp;
+  mk("line", { x1:bx, y1:barY - 10, x2:bx, y2:barY, stroke:"#9a5710", "stroke-width":1.2 }, svg);
+  const bt = mk("text", { x:bx, y:barY - 16, "font-size":11.5, fill:"#7a4a10", "text-anchor":"middle" }, svg);
+  bt.textContent = "TTFT 1400 ms";
+
+  mk("rect", { x:x0, y:barY, width:wq, height:barH, fill:"#0f6b63" }, svg);
+  mk("rect", { x:x0 + wq, y:barY, width:wp, height:barH, fill:"#7aa8a0", stroke:"#ffffff", "stroke-width":2 }, svg);
+  mk("rect", { x:x0 + wq + wp, y:barY, width:wd, height:barH, fill:"#b7c6d0", stroke:"#ffffff", "stroke-width":2 }, svg);
+
+  const ql = mk("text", { x:x0 + 12, y:barY + 29, "font-size":13, fill:"#ffffff", "font-weight":600 }, svg);
+  ql.textContent = "排队 1280 ms";
+
+  const dl = mk("text", {
+    x:x0 + wq + wp + wd / 2, y:barY + 29, "font-size":13, fill:"#16212c",
+    "font-weight":600, "text-anchor":"middle"
+  }, svg);
+  dl.textContent = "decode 640 ms";
+
+  /* prefill too narrow for an inline label: callout below the bar */
+  const px = x0 + wq + wp / 2;
+  mk("line", { x1:px, y1:barY + barH, x2:px, y2:barY + barH + 24, stroke:"#9a5710", "stroke-width":1.2 }, svg);
+  const pl = mk("text", {
+    x:px, y:barY + barH + 40, "font-size":12, fill:"#7a4a10", "text-anchor":"middle"
+  }, svg);
+  pl.textContent = "prefill 120 ms";
+
+  const sum = mk("text", {
+    x:x0 + barW / 2, y:BH - 16, "font-size":12.5, fill:"#16212c", "text-anchor":"middle"
+  }, svg);
+  sum.textContent = "TTFT = 1280 + 120 = 1400 ms　·　E2E = 1400 + 640 = 2040 ms";
+}
+
+/* ---------- export ---------- */
+const EXPORT_HEAD = 62;
+const EXPORT_FOOT = 84;
+const EXPORT_H = EXPORT_HEAD + H + EXPORT_FOOT;
+
+const EXPORT_CSS = [
+  'text{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif}',
+  '.tick{font-size:12px;fill:#5c6c7c}',
+  '.axis-title{font-size:13px;fill:#16212c;font-weight:600}',
+  '.unit-note{font-size:11.5px;fill:#7d8b98}',
+  '.grid{stroke:#e6ecf1;stroke-width:1}',
+  '.axis{stroke:#9fb0bd;stroke-width:1.2}',
+  '.pt .dot{stroke:#ffffff;stroke-width:1.6}',
+  '.pt .pt-label{font-size:12px;font-weight:600;fill:#16212c;paint-order:stroke;stroke:#ffffff;stroke-width:3px;stroke-linejoin:round}',
+  '.pt.dim{opacity:.16}',
+  '.pt .ring{display:none}',
+  '.anno-box{fill:#fffdf7;stroke:#e3cda6;stroke-width:1.2}',
+  '.anno-line{stroke:#c9a878;stroke-width:1.2;stroke-dasharray:4 3}',
+  '.anno-text{font-size:11.5px;fill:#7a4a10}'
+].join("\n");
+
+function filterDesc(){
+  return "并发 C=" + (state.c === "all" ? "全部" : state.c) +
+         "、批大小 B=" + (state.b === "all" ? "全部" : state.b);
+}
+
+function buildExportSVG(){
+  const src = document.getElementById("chart");
+  const out = document.createElementNS(NS, "svg");
+  out.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns", NS);
+  out.setAttribute("viewBox", `0 0 ${W} ${EXPORT_H}`);
+  out.setAttribute("width", String(W));
+  out.setAttribute("height", String(EXPORT_H));
+
+  mk("title", {}, out).textContent =
+    "LLM 推理实验：TTFT p95 与输出吞吐（教学模拟数据）";
+  mk("rect", { x:0, y:0, width:W, height:EXPORT_H, fill:"#ffffff" }, out);
+  const style = mk("style", {}, out);
+  style.textContent = EXPORT_CSS;
+
+  /* header: title + unit + simulation disclaimer */
+  const h1 = mk("text", {
+    x:32, y:34, "font-size":17, "font-weight":700, fill:"#16212c"
+  }, out);
+  h1.textContent = "LLM 推理实验：TTFT p95 与输出吞吐";
+
+  const h2 = mk("text", {
+    x:32, y:52, "font-size":12, fill:"#7a4a10"
+  }, out);
+  h2.textContent = "教学模拟数据 · 未运行真实模型基准 · 横轴 TTFT p95 (ms) · 纵轴输出吞吐 (tokens/s)";
+
+  mk("line", {
+    x1:32, y1:58, x2:W - 32, y2:58,
+    stroke:"#dbe3e9", "stroke-width":1
+  }, out);
+
+  /* the live chart, shifted below the header */
+  const body = document.createElementNS(NS, "g");
+  body.setAttribute("transform", `translate(0,${EXPORT_HEAD})`);
+  const clone = src.cloneNode(true);
+  clone.removeAttribute("id");
+  while (clone.firstChild) body.appendChild(clone.firstChild);
+  out.appendChild(body);
+
+  /* footer: metric definitions, filter state, caveats */
+  mk("line", {
+    x1:32, y1:EXPORT_H - EXPORT_FOOT + 10, x2:W - 32, y2:EXPORT_H - EXPORT_FOOT + 10,
+    stroke:"#dbe3e9", "stroke-width":1
+  }, out);
+
+  const f1 = mk("text", {
+    x:32, y:EXPORT_H - EXPORT_FOOT + 30, "font-size":11.5, fill:"#5c6c7c"
+  }, out);
+  f1.textContent = "口径：TTFT = 排队 + prefill；E2E = TTFT + decode；吞吐 = 总输出 tokens ÷ 观测窗口；p95 = nearest-rank。";
+
+  const f2 = mk("text", {
+    x:32, y:EXPORT_H - EXPORT_FOOT + 47, "font-size":11.5, fill:"#5c6c7c"
+  }, out);
+  f2.textContent = "筛选：" + filterDesc() + " · 每组 30 条请求 · 并发与批大小同步变化，不作因果结论。";
+
+  const f3 = mk("text", {
+    x:32, y:EXPORT_H - EXPORT_FOOT + 64, "font-size":11.5, fill:"#7a4a10"
+  }, out);
+  f3.textContent = "证据（llm_006.log / q027）：1280 + 120 = 1400（TTFT）；1400 + 640 = 2040（E2E）。单请求不代表整批 p95 的归因，根因待验证。";
+
+  return out;
+}
+
+function handleExport(){
+  const text = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    new XMLSerializer().serializeToString(buildExportSVG());
+  const blob = new Blob([text], { type:"image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "llm-ttft-throughput.svg";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+  const st = document.getElementById("export-status");
+  st.textContent = "已导出 SVG";
+  clearTimeout(handleExport.timer);
+  handleExport.timer = setTimeout(() => { st.textContent = ""; }, 2400);
+}
+
+/* ---------- selection ---------- */
+function renderDetail(){
+  const box = document.getElementById("detail");
+  if (!state.sel){
+    box.innerHTML = '<div class="detail-empty">尚未选择实验。点击散点或下方对照表中的任一行，查看该配置的完整指标。</div>';
+    return;
+  }
+  const r = RUNS.find(x => x.id === state.sel);
+  const fmt = v => v.toLocaleString("en-US");
+  box.innerHTML =
+    `<div class="d-head"><span class="rid">${r.id}</span>` +
+    `<span class="chip2">C=${r.c} · B=${r.b}</span></div>` +
+    `<dl class="kv">` +
+      `<dt>TTFT p95</dt><dd>${fmt(r.ttft)}<span class="u">ms</span></dd>` +
+      `<dt>E2E p95</dt><dd>${fmt(r.e2e)}<span class="u">ms</span></dd>` +
+      `<dt>输出吞吐</dt><dd>${fmt(r.tp)}<span class="u">tokens/s</span></dd>` +
+      `<dt>观测窗口</dt><dd>${r.win}<span class="u">s</span></dd>` +
+      `<dt>请求数</dt><dd>30</dd>` +
+      `<dt>每请求输出</dt><dd>128<span class="u">tokens</span></dd>` +
+      `<dt>每请求输入</dt><dd>512<span class="u">tokens</span></dd>` +
+      `<dt>预热完成</dt><dd>是</dd>` +
+    `</dl>` +
+    (r.flag ? `<div class="flag">${r.flag}</div>` : "") +
+    `<div class="src">来源：${r.id}.config.json · ${r.id}.log 的 SUMMARY · metrics.csv</div>`;
+}
+
+function select(id){
+  state.sel = id;
+  document.querySelectorAll("#points .pt").forEach(g => {
+    g.classList.toggle("sel", g.dataset.run === id);
+  });
+  document.querySelectorAll("#tbody tr").forEach(tr => {
+    tr.classList.toggle("sel", tr.dataset.run === id);
+  });
+  renderDetail();
+}
+
+/* ---------- filters ---------- */
+function matches(r){
+  return (state.c === "all" || r.c === +state.c) &&
+         (state.b === "all" || r.b === +state.b);
+}
+
+function applyFilters(){
+  let n = 0;
+  document.querySelectorAll("#points .pt").forEach(g => {
+    const r = RUNS.find(x => x.id === g.dataset.run);
+    const ok = matches(r);
+    if (ok) n++;
+    g.classList.toggle("dim", !ok);
+    g.setAttribute("aria-hidden", ok ? "false" : "true");
+  });
+  document.querySelectorAll("#tbody tr").forEach(tr => {
+    const r = RUNS.find(x => x.id === tr.dataset.run);
+    tr.classList.toggle("dim", !matches(r));
+  });
+  document.getElementById("count").textContent = `匹配 ${n} / ${RUNS.length} 组`;
+}
+
+function wire(){
+  document.getElementById("export-svg").addEventListener("click", handleExport);
+
+  document.querySelectorAll(".chip").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.kind, val = btn.dataset.val;
+      state[kind] = val;
+      document.querySelectorAll(`.chip[data-kind="${kind}"]`).forEach(b => {
+        b.classList.toggle("on", b === btn);
+      });
+      applyFilters();
+    });
+  });
+
+  document.getElementById("reset").addEventListener("click", () => {
+    state.c = "all"; state.b = "all";
+    document.querySelectorAll(".chip").forEach(b => {
+      b.classList.toggle("on", b.dataset.val === "all");
+    });
+    applyFilters();
+  });
+
+  document.getElementById("points").addEventListener("click", e => {
+    const g = e.target.closest(".pt");
+    if (g) select(g.dataset.run);
+  });
+  document.getElementById("points").addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const g = e.target.closest(".pt");
+    if (g){ e.preventDefault(); select(g.dataset.run); }
+  });
+
+  document.getElementById("tbody").addEventListener("click", e => {
+    const tr = e.target.closest("tr");
+    if (tr && !tr.classList.contains("dim")) select(tr.dataset.run);
+  });
+  document.getElementById("tbody").addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const tr = e.target.closest("tr");
+    if (tr && !tr.classList.contains("dim")){ e.preventDefault(); select(tr.dataset.run); }
+  });
+}
+
+buildChart();
+buildBreakdown();
+buildTable();
+buildLegend();
+wire();
+applyFilters();
+</script>
+</body>
+</html>

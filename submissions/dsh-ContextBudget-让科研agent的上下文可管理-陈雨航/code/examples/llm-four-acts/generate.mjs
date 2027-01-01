@@ -1,0 +1,30 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+const dir=fileURLToPath(new URL('./data/',import.meta.url)); mkdirSync(dir,{recursive:true});
+const write=(name,value)=>writeFileSync(join(dir,name),typeof value==='string'?value:JSON.stringify(value,null,2));
+const rules='教学模拟数据：没有运行真实 LLM 基准。\n所有实验使用同一虚构模型 teaching-llm、synthetic_prompts_v1，30 条请求，每条输入 512 tokens、输出 128 tokens，完成预热。\nTTFT=排队耗时+prefill 耗时；E2E=TTFT+decode 耗时。吞吐=总输出 tokens/观测窗口秒数；p95 使用 nearest-rank。\n并发数和最大批大小不同，不可仅凭散点相关性断言因果。图例必须同时标注两者。\n保留运行编号、指标单位、模拟标记和未验证事项；不能编造 GPU 利用率、OOM 或复跑结果。';
+write('evaluation-rules.txt',rules);
+const configs=[[1,1,40,2,12],[4,1,75,3,8],[4,4,65,3,6],[8,4,120,5,4.8],[8,8,150,5,4],[16,16,600,20,3]];
+const runs=[];
+configs.forEach(([concurrency,batch,base,step,window],index)=>{
+  const id=`llm_${String(index+1).padStart(3,'0')}`;
+  const config={synthetic:true,run_id:id,model:'teaching-llm',dataset:'synthetic_prompts_v1',requests:30,input_tokens_per_request:512,output_tokens_per_request:128,concurrency,max_batch_size:batch,warmup_complete:true,observation_window_seconds:window};
+  const requests=Array.from({length:30},(_,i)=>{
+    const ttft=index===5&&i===26?1400:index===5&&i===29?1450:base+i*step;
+    const prefill=index===5?120:30;
+    return {request_id:`q${String(i+1).padStart(3,'0')}`,queue_ms:ttft-prefill,prefill_ms:prefill,ttft_ms:ttft,decode_ms:640,e2e_ms:ttft+640,output_tokens:128};
+  });
+  const percentile=key=>requests.map(r=>r[key]).sort((a,b)=>a-b)[Math.ceil(.95*requests.length)-1];
+  const metrics={run_id:id,synthetic:true,concurrency,max_batch_size:batch,ttft_p95_ms:percentile('ttft_ms'),e2e_p95_ms:percentile('e2e_ms'),throughput_tokens_s:3840/window};
+  const log=['SYNTHETIC LLM INFERENCE TRACE — NOT A REAL BENCHMARK',`run_id=${id} concurrency=${concurrency} max_batch_size=${batch}`,'warmup_complete=true; units=ms'];
+  requests.forEach(r=>{log.push(`TRACE ${JSON.stringify(r)}`,`DEBUG ${r.request_id} scheduler_tick=illustrative cache_state=not_measured gpu_utilization=not_measured`, `DEBUG ${r.request_id} output_check=128_tokens_completed integrity=ok`);});
+  log.push(`SUMMARY ${JSON.stringify(metrics)}`,'END SYNTHETIC TRACE');
+  write(id+'.config.json',config); write(id+'.log',log.join('\n')+'\n'); runs.push({...metrics,config,requests});
+});
+write('runs.json',runs);
+const fields=['run_id','synthetic','concurrency','max_batch_size','ttft_p95_ms','e2e_p95_ms','throughput_tokens_s'];
+write('metrics.csv',fields.join(',')+'\n'+runs.map(r=>fields.map(k=>r[k]).join(',')).join('\n')+'\n');
+write('analysis-checks.txt','教学模拟分析检查\nPASS 6 个实验编号唯一；每个实验 30 条请求。\nPASS 每条请求满足 TTFT=queue+prefill，E2E=TTFT+decode。\nPASS p95 与逐请求记录一致，吞吐按观测窗口计算。\n注意：llm_006 同时改变并发与批大小，只能描述观察，不能归因。\n注意：没有 GPU 利用率与复跑数据，不允许补写。\n');
+write('figure-brief.txt','请做一个无需依赖的交互分析页：横轴 TTFT p95(ms)、纵轴输出吞吐(tokens/s)，6 个点；按并发和批大小筛选，点击点查看配置和指标，支持导出 SVG。\n页面显著标注“教学模拟数据”。llm_006 的吞吐较高但 TTFT 也高，点旁留出“待核对原始记录”的注释位。\n组会交付：散点图、配置对照、三条结论；可加入请求耗时拆分，但必须基于来源。\n');
+console.log('Generated 6 synthetic LLM runs. llm_006 q027: queue=1280, prefill=120, TTFT=1400 ms.');
