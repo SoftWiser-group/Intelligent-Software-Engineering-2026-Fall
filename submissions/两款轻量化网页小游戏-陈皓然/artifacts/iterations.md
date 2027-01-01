@@ -200,4 +200,4 @@ A 的 RC1 能定位责任链。助手第二次转达破限门条件时漏写「�
 
 水世界 v0.9.1 增加横屏引导、工作台快捷入口和长按选字保护。用户曾在手机上长按触发复制菜单。补录验证使用 Firefox 合成指针与模拟安全区，真机原生菜单和横屏锁定效果仍待实测。参见[横屏截图](figures/mobile.png)及[检查记录](records/checks.csv)中 B-MOBILE-091 的四项检查。
 
-补录表中的本地验证完成于 2026-12-22 04:50 UTC。随后在 05:45 UTC，同一提交的 15 个演示文件与当时线上文件的 SHA-256 一致，Chromium 触屏模拟完成了抛竿与回收。两个时点的记录见[验收选集](evidence.json)中的 `gamedemo-v091-mobile.json` 与 `gamedemo-v091-raft-public-check.json`。两次记录均未包含真机复测。
+2026 年 12 月 22 日，水世界 v0.9.1 先完成本地验证，随后复核线上版本。该提交的 15 个演示文件与当时线上文件的 SHA-256 一致，Chromium 触屏模拟完成了抛竿与回收。两次验证的具体时间与结果见[验收选集](evidence.json)中的 `gamedemo-v091-mobile.json` 与 `gamedemo-v091-raft-public-check.json`。两次记录均未包含真机复测。
